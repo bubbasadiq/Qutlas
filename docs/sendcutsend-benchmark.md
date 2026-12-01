@@ -1,6 +1,6 @@
 # SendCutSend customer-experience benchmark
 
-Checked 2026-10-19 using the cited public pages, page text, and a read-only REA browser capture. The account and checkout surfaces were not entered.
+Historical benchmark checked 2026-10-19 using the cited public pages, page text, and a read-only REA browser capture. The account and checkout surfaces were not entered. Statements about Qutlas implementation below describe that earlier point in time; see the [README](../README.md) for current behavior.
 
 ## Direct observations
 

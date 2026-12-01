@@ -1,54 +1,45 @@
-# Qutlas: Materials, Parts and Fabrication
+# Qutlas: materials and cutting
 
-Qutlas is a Next.js application for material discovery, priced catalogue sales, customer orders, and custom manufacturing enquiries in Nigeria.
+Qutlas helps customers request steel, wood and granite, including cut-to-size and custom work. Customers describe their requirements and can attach drawings. Staff review requests and prepare quotations outside the app; submitting a request is not an order or payment.
 
-## Current customer journeys
+## Customer workflow
 
-- **Material discovery:** steel, wood and granite pages with enquiry entry points.
-- **Catalogue:** the information catalogue is separate from purchasable products. `/api/catalogue` returns only active, published variants with a current approved price and an active supplier cost.
-- **Shop and cart:** select a verified variant, request its price from the server, and keep only variant IDs and quantities in browser storage. Prices are recalculated on restore, quantity change, and checkout.
-- **Checkout:** signed-in customers submit an idempotent order request. The server rechecks pricing, fulfilment rules, and stock, then creates the unpaid order and reserves stock transactionally.
-- **Customer accounts:** Supabase Auth sign-up/sign-in, customer profile storage, and order history.
-- **Admin:** role-checked APIs and staff UI for catalogue, supplier costs, pricing rules, inventory, orders, customers, enquiries, Qutters Lab, fulfilment, content, promotions, and staff roles.
-- **Payments:** optional Paystack initialization with a signature-verified webhook. An order remains unpaid unless the provider confirms it.
-- **Qutters Lab:** host and participant forms persist submissions separately from commerce enquiries.
-- **Project configurator:** submit a project brief and, when included, upload drawings or supporting files through signed Supabase Storage upload URLs.
+1. Browse the material examples or choose a service.
+2. Select a material and describe the job, dimensions, quantity and delivery needs.
+3. Optionally attach up to eight supported files, each no larger than 10 MB and together no larger than 40 MB.
+4. Submit the request and keep the reference. Staff must review the scope, availability, price and timing before agreeing to any work.
 
-## Important commercial boundaries
+The examples are not a stock list. No prices or availability are assumed. There is no instant quote, online checkout or customer-facing order tracking in the current workflow.
 
-No prices, supplier costs, inventory, delivery charges, or lead times are seeded. The shop remains empty until catalogue records, an active supplier price, an approved pricing rule, inventory, and applicable fulfilment rules are configured. Never activate products or publish commercial values without verified Qutlas inputs.
+## Staff review
 
-Orders are created with `pending_payment` status; a browser return is not proof of payment. Payment confirmation comes only from the verified provider webhook. Refunds, payment reconciliation, reservation expiry automation, supplier notification, and production capacity planning still require operational setup.
+Visit `/admin` and sign in with a Supabase Auth account assigned the `customer_support` or `super_admin` role. Staff can view enquiries, their contact and specification details, download completed attachments, and update the status. Signed download links expire after five minutes. A status change does **not** create or send a quotation or notify the customer. Staff must monitor the queue and contact customers through an agreed separate process.
 
-## Database Setup
+The staff workspace also contains **Quote rule drafts**, accessible to `pricing_manager` or `super_admin`. It saves immutable draft copies and previews prices for rectangular pieces cut from full stock sheets. Amounts are integers in the currency's minor unit; enter zero explicitly for a zero charge. The preview assumes a uniform grid, configured kerf and edge margins, charges for whole sheets and the full perimeter of each piece, adds setup and delivery, and rounds cutting and tax upward. It does not account for arbitrary shapes, drawing files, mixed cuts, finishing or manufacturing capabilities. It is an internal preview, **not a customer quote**.
 
-Commerce tables and security policies are defined in `supabase/migrations/202611010001_core_commerce.sql`. The migration has **not** been applied to the configured Supabase project. Apply it first to a local/isolated development database, validate it, and review it before any production rollout. The Supabase CLI was not available during implementation; no remote schema changes were made.
+Drafts cannot be approved or published yet. Binding instant quotes remain disabled until a tested approval workflow, authoritative calculation, transactional stock and capacity reservations, expiry/release, immutable customer quote snapshots, customer delivery, and the agreed commercial terms are implemented and validated. No pricing has been seeded.
 
-After applying the migration in development, create the initial super-admin role using a reviewed server-side process, then configure categories, products/variants, suppliers, supplier prices, approved pricing rules, inventory, and fulfilment rules through the admin tools. Do not use the legacy custom `public.users` table for authentication.
+## Setup
 
-## Environment
+Use an isolated Supabase project for development and tests. Review and run [supabase/enquiry-setup.sql](supabase/enquiry-setup.sql) in that project. It creates the enquiry table, staff roles and private upload bucket for a fresh project. `CREATE TABLE IF NOT EXISTS` does **not** upgrade an existing table: compare its columns, constraints, indexes, policies and bucket configuration with the script before using an existing project. The bucket must be private. Do not apply it to production without a reviewed migration and backup.
 
-The server-side enquiry routes require:
+To try draft quotation templates in an isolated project, run [supabase/quote-drafts-setup.sql](supabase/quote-drafts-setup.sql) after the enquiry setup, and assign a test user the `pricing_manager` role using the same reviewed server-side process. This development SQL and the draft workflow have not been tested against a running Supabase database. They do not create or alter production records.
 
-- `SUPABASE_URL`
-- `SUPABASE_SECRET_KEY`
-- `NEXT_PUBLIC_SUPABASE_URL`
-- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+Create a staff user through Supabase Auth, then assign `customer_support` through a reviewed server-side administrative process. For example, in the SQL editor, after replacing the UUID with the authorised user's Auth ID:
 
-Optional payments require `PAYSTACK_SECRET_KEY` and `NEXT_PUBLIC_SITE_URL`. Paystack support is currently limited to NGN. Without those values, order creation still works but payment initialization returns unavailable; no payment is simulated.
+```sql
+insert into public.qutlas_staff_roles (user_id, role)
+values ('00000000-0000-0000-0000-000000000000', 'customer_support');
+```
 
-Never commit `.env` files or service-role/secret keys. Use a separate Supabase project for integration testing. Avoid test submissions against production data.
-
-## Getting started
-
-Install dependencies using the package manager represented by `pnpm-lock.yaml`:
+Copy `.env.example` to `.env.local` and set `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. The secret key is server-only. Public credentials are needed for staff sign-in and customer file uploads; a request without files only needs server credentials.
 
 ```powershell
 corepack pnpm install
 corepack pnpm dev
 ```
 
-Open `http://localhost:3000` unless another process is using that port.
+Open `http://localhost:3000`. Never commit credentials or test against production customer data.
 
 ## Validation
 
@@ -59,26 +50,14 @@ corepack pnpm test
 corepack pnpm build
 ```
 
-## Main structure
+Before launch, test submission, retry, uploads, staff authorization and downloads against an isolated Supabase instance. Set up a monitored review routine, backups, file malware scanning, retention/deletion, abuse controls, privacy terms and operational monitoring. The repository does not implement these operations or automatic notifications.
 
-- `app/page.tsx`: homepage
-- `app/materials/`: material catalogue and material pages
-- `app/shop/`: shop catalogue
-- `app/checkout/`: cart review, authoritative order creation, and payment initialization
-- `app/account/`: customer sign-in and order history
-- `app/admin/`: staff dashboard and management UI
-- `app/lib/pricing.ts`: fixed-point pricing calculation
-- `app/lib/pricing-service.ts`: approved database cost/rule lookup
-- `app/api/orders/route.ts`: authenticated order creation and stock validation
-- `app/api/payments/paystack/route.ts`: verified payment webhook
-- `supabase/migrations/`: commerce schema and RPCs
-- `app/ProjectConfigurator.tsx`: project enquiry flow
-- `app/api/enquiries/route.ts`: server-side enquiry creation and upload preparation
-- `app/api/enquiries/[id]/complete/route.ts`: upload verification and completion
-- `app/site-data.ts`: material, service, and catalogue content
-- `app/storefront.css`: shared storefront styling
-- `docs/`: workflow notes and benchmark research
+## Structure and legacy code
 
-## Remaining Setup and Gaps
+- `app/materials/`, `app/services/`, `app/project/`: customer journey.
+- `app/ProjectConfigurator.tsx` and `app/api/enquiries/`: request and upload flow.
+- `app/admin/` and `app/api/admin/enquiry-*`: staff review.
+- `app/site-data.ts`: informational material examples.
+- `supabase/enquiry-setup.sql`: isolated enquiry setup.
 
-Before production use: apply and test the migration on an isolated database; configure verified commercial data and the first staff role; set Paystack and site URL if payments are enabled; configure a scheduled process to release expired unpaid reservations; set up backups, file malware scanning and retention, notification delivery, and monitoring. Promotion/content records are stored, but are not yet applied to storefront rendering or price calculations. The migration and end-to-end flows have not been tested against a local Supabase stack because the CLI was unavailable.
+The old `/shop` and `/checkout` URLs redirect to the request journey, and new order creation is disabled. Legacy account, order/payment callbacks and other commerce code remain temporarily; they are not part of the current offering. The redirects remove access to the old checkout, so confirm existing deployments, pending orders, payments and callbacks before deploying this change or removing the old commerce migration. Qutters Lab and the standalone HTML prototype are not part of the main navigation. Historical audit and benchmark notes in `docs/` describe earlier states, not the current offering.

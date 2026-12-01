@@ -3,7 +3,7 @@
 
 import Link from 'next/link';
 import { ChangeEvent, DragEvent, FormEvent, useState, useRef } from 'react';
-import { createClient } from '@supabase/supabase-js';
+import { getSupabaseBrowserClient } from './lib/supabase-browser';
 
 export type MaterialId = 'steel' | 'wood' | 'granite' | 'unsure';
 type StartMode = 'drawing' | 'description' | 'idea';
@@ -94,13 +94,14 @@ const acceptedExtensions = new Set([
 ]);
 
 const maxFileSize = 10 * 1024 * 1024;
+const maxTotalFileSize = 40 * 1024 * 1024;
 const maxFiles = 8;
 
-function createDraft(material: MaterialId, startMode: StartMode, itemName = ''): Draft {
+function createDraft(material: MaterialId, startMode: StartMode, itemName = '', need?: NeedType): Draft {
   return {
     material,
     startMode,
-    need: material === 'unsure' ? 'custom' : 'material',
+    need: need ?? (material === 'unsure' ? 'custom' : 'material'),
     itemName: itemName.trim().slice(0, 300),
     description: '',
     specs: {},
@@ -128,10 +129,12 @@ export default function ProjectConfigurator({
   initialMaterial = 'unsure',
   initialStartMode = 'description',
   initialItemName = '',
+  initialNeed = '',
 }: {
   initialMaterial?: string;
   initialStartMode?: string;
   initialItemName?: string;
+  initialNeed?: string;
 }) {
   const validMaterial = Object.prototype.hasOwnProperty.call(materialLabels, initialMaterial)
     ? (initialMaterial as MaterialId)
@@ -141,12 +144,14 @@ export default function ProjectConfigurator({
     ? (initialStartMode as StartMode)
     : 'description';
 
-  const [draft, setDraft] = useState(() => createDraft(validMaterial, validStart, initialItemName));
+  const validNeed = Object.prototype.hasOwnProperty.call(needLabels, initialNeed) ? initialNeed as NeedType : undefined;
+  const [draft, setDraft] = useState(() => createDraft(validMaterial, validStart, initialItemName, validNeed));
   const [step, setStep] = useState(0);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
   const [isDragging, setIsDragging] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
   const idempotencyKeyRef = useRef<{ fingerprint: string; key: string } | null>(null);
 
   const updateDraft = <K extends keyof Draft>(key: K, value: Draft[K]) => {
@@ -182,6 +187,8 @@ export default function ProjectConfigurator({
         rejected.push(`${file.name}: file must be no larger than 10 MB and cannot be empty`);
       } else if (draft.files.length + accepted.length >= maxFiles) {
         rejected.push(`${file.name}: up to ${maxFiles} files per project`);
+      } else if ([...draft.files, ...accepted].reduce((total, item) => total + item.size, 0) + file.size > maxTotalFileSize) {
+        rejected.push(`${file.name}: combined files must not exceed 40 MB`);
       } else {
         accepted.push(file);
       }
@@ -216,8 +223,8 @@ export default function ProjectConfigurator({
       return;
     }
 
-    if (step === 2 && (!draft.quantity || !Number.isFinite(Number(draft.quantity)) || Number(draft.quantity) < 1)) {
-      setError('Add a valid quantity of at least 1.');
+    if (step === 2 && (!draft.quantity || !Number.isSafeInteger(Number(draft.quantity)) || Number(draft.quantity) < 1 || Number(draft.quantity) > 1_000_000_000)) {
+      setError('Add a whole-number quantity between 1 and 1,000,000,000.');
       return;
     }
 
@@ -255,14 +262,10 @@ export default function ProjectConfigurator({
     let reference = '';
 
     try {
-      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-      const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-
-      if (!supabaseUrl || !supabaseKey) {
+      const supabase = draft.files.length > 0 ? getSupabaseBrowserClient() : null;
+      if (draft.files.length > 0 && !supabase) {
         throw new Error('The submission service is not configured. Please contact Qutlas Support.');
       }
-
-      const supabase = createClient(supabaseUrl, supabaseKey);
 
       const payload = {
         details: {
@@ -327,6 +330,7 @@ export default function ProjectConfigurator({
       reference = result.reference;
 
       if (draft.files.length > 0 && result.alreadyCompleted !== true) {
+        if (!supabase) throw new Error('The file upload service is not configured. Please contact Qutlas Support.');
         if (
           typeof result.enquiryId !== 'string' ||
           typeof result.uploadSecret !== 'string' ||
@@ -390,6 +394,7 @@ export default function ProjectConfigurator({
         `Your request has been submitted successfully. Your reference is ${reference}. Qutlas will review your requirements and follow up.`,
       );
 
+      setSubmitted(true);
       setDraft((current) => ({ ...current, files: [] }));
       idempotencyKeyRef.current = null;
     } catch (submissionError) {
@@ -588,8 +593,8 @@ export default function ProjectConfigurator({
                 )}
 
                 <p className="field-help">
-                  Your files will be uploaded securely with your project request.
-                  Maximum 8 files, 10 MB per file.
+                  Your files will be uploaded with your project request.
+                  Maximum 8 files, 10 MB per file and 40 MB total.
                 </p>
               </div>
             </div>
@@ -887,9 +892,9 @@ export default function ProjectConfigurator({
               <button
                 type="submit"
                 className="primary-button request-button"
-                disabled={isSubmitting}
+                disabled={isSubmitting || submitted}
               >
-                {isSubmitting ? 'Submitting your request...' : 'Request My Quote'}
+                {isSubmitting ? 'Submitting your request...' : submitted ? 'Request submitted' : 'Request My Quote'}
               </button>
 
               {status && (
@@ -897,6 +902,12 @@ export default function ProjectConfigurator({
                   {status}
                 </p>
               )}
+              {submitted && <button type="button" className="secondary-button" onClick={() => {
+                setDraft(createDraft(validMaterial, validStart, initialItemName, validNeed));
+                setSubmitted(false);
+                setStatus('');
+                setStep(0);
+              }}>Start another request</button>}
 
               <p className="submission-note">
                 Your request will be recorded securely. Keep your reference number
@@ -913,7 +924,7 @@ export default function ProjectConfigurator({
                 type="button"
                 className="secondary-button"
                 onClick={previousStep}
-                disabled={isSubmitting}
+                disabled={isSubmitting || submitted}
               >
                 ← Back
               </button>

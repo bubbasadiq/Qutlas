@@ -19,7 +19,8 @@ export default async function ServicePage({ params }: ServicePageProps) {
   const service = services.find((item) => item.id === id);
   if (!service) notFound();
 
-  return <ContentPage eyebrow="Services" title={service.name} description={service.description} action={`Request ${service.name.toLowerCase()}`} actionHref={`/project?startMode=${service.kind === 'project' ? 'idea' : 'description'}`} sections={[
+  const needs: Record<string, string> = { 'material-supply': 'material', 'cut-to-size': 'cut', 'custom-manufacturing': 'component', 'project-sourcing': 'project' };
+  return <ContentPage eyebrow="Services" title={service.name} description={service.description} action={`Request ${service.name.toLowerCase()}`} actionHref={`/project?startMode=${service.kind === 'project' ? 'idea' : 'description'}&need=${needs[service.id]}`} sections={[
     { title: 'Describe the job', body: 'Start with a material, drawing, list, or description. Add dimensions, quantities, and location where you know them.' },
     { title: 'Review before quotation', body: 'Qutlas checks the requested scope and relevant supply or workshop availability before a price or timing is confirmed.' },
     { title: 'Move forward with an agreed scope', body: 'Review the written quotation and confirmed details before approving the work. No price or production slot is assumed at the enquiry stage.' },

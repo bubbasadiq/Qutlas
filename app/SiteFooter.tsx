@@ -8,9 +8,7 @@ export default function SiteFooter() {
       <Link className="footer-brand" href="/" aria-label="Qutlas home"><img src="/icon_logo.png" alt="Qutlas" /></Link>
       <nav aria-label="Footer navigation">
         <Link href="/materials">Materials</Link>
-        <Link href="/shop">Shop</Link>
-        <Link href="/project">Make a project</Link>
-        <Link href="/qutters-lab">Qutters Lab</Link>
+        <Link href="/project">Request a quote</Link>
         <Link href="/resources">Resources</Link>
         <Link href="/business">For business</Link>
         <Link href="/about">About</Link>

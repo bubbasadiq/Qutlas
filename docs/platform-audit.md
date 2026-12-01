@@ -1,5 +1,7 @@
 # Qutlas Platform Audit
 
+Historical audit: this describes earlier implementations and plans, not the current quotation-only customer journey. See the [README](../README.md) for current setup and limitations.
+
 **Audit date:** 2026-11-01  
 **Primary checkout:** `C:\Users\bubba\Projects\qutlas`  
 **Baseline:** `95b740a6d0d1ce6d9920aab5e95e4a125205bfbe` (`new fixx`, 2026-10-29)  

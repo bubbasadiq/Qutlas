@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { calculateVariantPrice, PriceUnavailableError } from '../../../lib/pricing-service';
+import { isEnquiryStatus } from '../../../lib/enquiry-review';
 import { authorizeStaff, STAFF_ROLES, type StaffRole } from '../../../lib/supabase-server';
 
 export const runtime = 'nodejs';
@@ -153,6 +154,10 @@ export async function PATCH(request: Request, context: RouteContext) {
   const unknownFields = Object.keys(body).filter((key) => !access.config.fields.includes(key));
   if (unknownFields.length) return NextResponse.json({ error: `Unsupported fields: ${unknownFields.join(', ')}` }, { status: 400 });
   if (!Object.keys(body).length) return NextResponse.json({ error: 'At least one field is required.' }, { status: 400 });
+
+  if (access.resource === 'enquiries' && !isEnquiryStatus(body.status)) {
+    return NextResponse.json({ error: 'A valid enquiry status is required.' }, { status: 400 });
+  }
 
   if (access.resource === 'products' && body.status === 'active') {
     const { data: variants, error: variantError } = await access.staff.admin

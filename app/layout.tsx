@@ -3,11 +3,10 @@ import type { Viewport } from "next";
 import SiteFooter from "./SiteFooter";
 import SiteHeader from "./SiteHeader";
 import "./storefront.css";
-import { ShopCartProvider } from './ShopCart';
 
 export const metadata: Metadata = {
   title: "Qutlas | Materials, parts and making",
-  description: "Source steel, wood and granite. Develop components, explore Qutters Lab, and turn project requirements into things you can make.",
+  description: "Request steel, wood and granite, cut to size or customised for your project.",
   openGraph: {
     title: "Qutlas | From raw material to real things.",
     description: "Source steel, wood and granite. Start with a material, drawing or idea.",
@@ -28,10 +27,8 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body>
-        <ShopCartProvider>
-          <SiteHeader />
-          {children}
-        </ShopCartProvider>
+        <SiteHeader />
+        {children}
         <SiteFooter />
       </body>
     </html>
