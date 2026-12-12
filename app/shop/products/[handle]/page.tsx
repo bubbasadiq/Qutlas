@@ -5,6 +5,9 @@ import { Breadcrumbs, departmentsFrom, ProductGrid, ShopUnavailable } from '../.
 import ProductBuy from '../../ProductBuy';
 import ProductGallery from '../../ProductGallery';
 
+// Built once per deploy from Shopify data; the scheduled rebuild refreshes it.
+export const dynamic = 'force-static';
+
 export const dynamicParams = false;
 
 export async function generateStaticParams() {

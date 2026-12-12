@@ -2,6 +2,9 @@ import Link from 'next/link';
 import { getCollectionCards, getMenu, shopConfigured } from '../lib/shopify';
 import { BulkQuoteBand, departmentsFrom, ProductGrid, SearchForm, ShopUnavailable } from './components';
 
+// Built once per deploy from Shopify data; the scheduled rebuild refreshes it.
+export const dynamic = 'force-static';
+
 export const metadata = {
   title: 'Shop tools and hardware | Qutlas',
   description: 'Power tools, hand tools, measuring, safety gear and workshop equipment. Prices include 7.5% VAT, with delivery across Nigeria.',
