@@ -3,7 +3,7 @@
 
 import Link from 'next/link';
 import { ChangeEvent, DragEvent, FormEvent, useState, useRef } from 'react';
-import { createClient } from '@supabase/supabase-js';
+import { makeReference, maxAttachmentBytes, sendEmailForm } from './lib/email-form';
 
 export type MaterialId = 'steel' | 'wood' | 'granite' | 'unsure';
 type StartMode = 'drawing' | 'description' | 'idea';
@@ -147,7 +147,6 @@ export default function ProjectConfigurator({
   const [status, setStatus] = useState('');
   const [isDragging, setIsDragging] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const idempotencyKeyRef = useRef<{ fingerprint: string; key: string } | null>(null);
 
   const updateDraft = <K extends keyof Draft>(key: K, value: Draft[K]) => {
     setDraft((current) => ({ ...current, [key]: value }));
@@ -252,158 +251,50 @@ export default function ProjectConfigurator({
     setStatus('');
     setIsSubmitting(true);
 
-    let reference = '';
-
     try {
-      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-      const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+      const totalBytes = draft.files.reduce((sum, file) => sum + file.size, 0);
+      const attach = totalBytes <= maxAttachmentBytes;
+      const reference = makeReference('QT');
+      const specs = Object.entries(draft.specs).filter(([, value]) => value.trim()).map(([key, value]) => `${key}: ${value}`).join('\n');
+      const fileNames = draft.files.map((file) => file.name).join(', ');
 
-      if (!supabaseUrl || !supabaseKey) {
-        throw new Error('The submission service is not configured. Please contact Qutlas Support.');
-      }
-
-      const supabase = createClient(supabaseUrl, supabaseKey);
-
-      const payload = {
-        details: {
-          material: draft.material,
-          startMode: draft.startMode,
-          need: draft.need,
-          itemName: draft.itemName,
-          description: draft.description,
-          specs: draft.specs,
-          quantity: draft.quantity,
-          quantityUnit: draft.quantityUnit,
-          name: draft.name,
-          company: draft.company,
-          phone: draft.phone,
-          email: draft.email,
-          location: draft.location,
-          delivery: draft.delivery,
-          contactMethod: draft.contactMethod,
-          instructions: draft.instructions,
+      await sendEmailForm({
+        subject: `Project request ${reference}: ${draft.itemName || draft.need}`,
+        replyTo: draft.email,
+        fields: {
+          Reference: reference,
+          Name: draft.name,
+          Company: draft.company,
+          Email: draft.email,
+          Phone: draft.phone,
+          'Preferred contact': draft.contactMethod,
+          Location: draft.location,
+          Delivery: draft.delivery,
+          Material: draft.material,
+          'Starting point': draft.startMode,
+          'Request type': draft.need,
+          Item: draft.itemName,
+          Description: draft.description,
+          Specifications: specs,
+          Quantity: `${draft.quantity} ${draft.quantityUnit}`.trim(),
+          Instructions: draft.instructions,
+          Files: fileNames ? `${fileNames}${attach ? ' (attached)' : ' (too large to attach, ask the customer to email them)'}` : '',
         },
-        files: draft.files.map((file) => ({
-          name: file.name,
-          size: file.size,
-          type: file.type,
-        })),
-      };
-      const requestBody = JSON.stringify(payload);
-      const fingerprint = requestBody;
-
-      // A retry of identical details reuses its key. Editing the form or file
-      // list creates a new key, matching the API's idempotency contract.
-      if (!idempotencyKeyRef.current || idempotencyKeyRef.current.fingerprint !== fingerprint) {
-        idempotencyKeyRef.current = {
-          fingerprint,
-          key: globalThis.crypto.randomUUID(),
-        };
-      }
-
-      const response = await fetch('/api/enquiries', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Idempotency-Key': idempotencyKeyRef.current.key,
-        },
-        body: requestBody,
+        files: attach ? draft.files : [],
       });
 
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          typeof result.error === 'string'
-            ? result.error
-            : 'We could not save your request. Please try again.',
-        );
-      }
-
-      if (typeof result.reference !== 'string' || !result.reference) {
-        throw new Error('The server did not return an enquiry reference.');
-      }
-
-      reference = result.reference;
-
-      if (draft.files.length > 0 && result.alreadyCompleted !== true) {
-        if (
-          typeof result.enquiryId !== 'string' ||
-          typeof result.uploadSecret !== 'string' ||
-          !Array.isArray(result.uploads) ||
-          result.uploads.length !== draft.files.length
-        ) {
-          throw new Error(
-            `Your request ${reference} was saved, but the file upload instructions were incomplete. Please contact Qutlas Support and quote your reference.`,
-          );
-        }
-
-        for (let index = 0; index < draft.files.length; index++) {
-          const file = draft.files[index];
-          const upload = result.uploads[index];
-
-          if (
-            !upload ||
-            typeof upload.path !== 'string' ||
-            typeof upload.token !== 'string'
-          ) {
-            throw new Error(
-              `Your request ${reference} was saved, but the upload instructions were invalid. Please contact Qutlas Support and quote your reference.`,
-            );
-          }
-
-          const { error: uploadError } = await supabase.storage
-            .from('qutlas-project-files')
-            .uploadToSignedUrl(upload.path, upload.token, file, {
-              contentType: file.type || 'application/octet-stream',
-              upsert: true,
-            });
-
-          if (uploadError) {
-            console.error('Qutlas file upload failed:', uploadError);
-
-            throw new Error(
-              `Your request ${reference} was saved, but "${file.name}" could not be uploaded. Please contact Qutlas Support and quote your reference.`,
-            );
-          }
-        }
-
-        const completionResponse = await fetch(
-          `/api/enquiries/${encodeURIComponent(result.enquiryId)}/complete`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ uploadSecret: result.uploadSecret }),
-          },
-        );
-
-        const completion = await completionResponse.json();
-
-        if (!completionResponse.ok || completion.completed !== true) {
-          throw new Error(
-            `Your request ${reference} was saved, but we could not confirm all file uploads. Please contact Qutlas Support and quote your reference.`,
-          );
-        }
-      }
-
       setStatus(
-        `Your request has been submitted successfully. Your reference is ${reference}. Qutlas will review your requirements and follow up.`,
+        attach || !draft.files.length
+          ? `Your request has been sent. Your reference is ${reference}. Qutlas will review your requirements and reply by email.`
+          : `Your request has been sent. Your reference is ${reference}. Your files were too large to attach, so please reply to our email with them attached.`,
       );
-
       setDraft((current) => ({ ...current, files: [] }));
-      idempotencyKeyRef.current = null;
     } catch (submissionError) {
-      console.error('Qutlas enquiry submission failed:', submissionError);
-
       setError(
         submissionError instanceof Error
           ? submissionError.message
           : 'Something went wrong. Please try again.',
       );
-
-      if (reference) {
-        setStatus(`Your enquiry reference is ${reference}.`);
-      }
     } finally {
       setIsSubmitting(false);
     }

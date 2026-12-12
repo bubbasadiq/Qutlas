@@ -1,8 +1,6 @@
 import Link from 'next/link';
-import { getCollectionProducts, getMenu, shopConfigured } from '../lib/shopify';
+import { getCollectionCards, getMenu, shopConfigured } from '../lib/shopify';
 import { BulkQuoteBand, departmentsFrom, ProductGrid, SearchForm, ShopUnavailable } from './components';
-
-export const revalidate = 300;
 
 export const metadata = {
   title: 'Shop tools and hardware | Qutlas',
@@ -19,7 +17,7 @@ export default async function ShopPage() {
   if (!shopConfigured) return <ShopUnavailable />;
   const [menu, ...rowProducts] = await Promise.all([
     getMenu().catch(() => []),
-    ...rows.map((row) => getCollectionProducts(row.handle, 8).catch(() => [])),
+    ...rows.map((row) => getCollectionCards(row.handle, 8).then((collection) => collection?.products ?? [])),
   ]);
   const departments = departmentsFrom(menu);
 

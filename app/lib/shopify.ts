@@ -1,9 +1,10 @@
-// Server-side client for the Shopify Storefront API.
+// Client for the Shopify Storefront API, used both when the site is built and in the browser.
 // Products, prices, stock and checkout live in Shopify; this site only renders them.
+// The Storefront public access token is designed to be visible in the browser.
 
-const domain = process.env.SHOPIFY_STORE_DOMAIN;
-const token = process.env.SHOPIFY_STOREFRONT_ACCESS_TOKEN;
-const apiVersion = process.env.SHOPIFY_STOREFRONT_API_VERSION || '2026-10';
+const domain = process.env.NEXT_PUBLIC_SHOPIFY_STORE_DOMAIN;
+const token = process.env.NEXT_PUBLIC_SHOPIFY_STOREFRONT_ACCESS_TOKEN;
+const apiVersion = process.env.NEXT_PUBLIC_SHOPIFY_STOREFRONT_API_VERSION || '2026-10';
 
 export const shopConfigured = Boolean(domain && token);
 
@@ -72,9 +73,9 @@ export { formatMoney } from './money';
 
 export class ShopifyError extends Error {}
 
-type FetchOptions = { variables?: Record<string, unknown>; revalidate?: number | false; tags?: string[] };
+type FetchOptions = { variables?: Record<string, unknown> };
 
-async function storefront<T>(query: string, { variables, revalidate = 300, tags }: FetchOptions = {}): Promise<T> {
+async function storefront<T>(query: string, { variables }: FetchOptions = {}): Promise<T> {
   if (!shopConfigured) throw new ShopifyError('The shop is not connected yet.');
   const origin = domain!.startsWith('http') ? domain : `https://${domain}`;
   const response = await fetch(`${origin}/api/${apiVersion}/graphql.json`, {
@@ -84,11 +85,13 @@ async function storefront<T>(query: string, { variables, revalidate = 300, tags 
       'X-Shopify-Storefront-Access-Token': token as string,
     },
     body: JSON.stringify({ query, variables }),
-    ...(revalidate === false ? { cache: 'no-store' as const } : { next: { revalidate, tags } }),
+    cache: 'no-store',
   });
   const body = (await response.json().catch(() => null)) as { data?: T; errors?: { message: string }[] } | null;
   if (!response.ok || !body || body.errors?.length || !body.data) {
-    throw new ShopifyError(body?.errors?.map((error) => error.message).join('; ') || `Shopify returned ${response.status}.`);
+    // Technical detail goes to the console; buyers see a plain message.
+    console.error('Shopify Storefront API error', response.status, body?.errors);
+    throw new ShopifyError('The shop is not responding right now. Please try again in a moment.');
   }
   return body.data;
 }
@@ -105,19 +108,11 @@ export async function getMenu(handle = 'main-menu'): Promise<MenuItem[]> {
   const data = await storefront<{ menu: { items: MenuItem[] } | null }>(`
     query Menu($handle: String!) {
       menu(handle: $handle) { items { title url items { title url items { title url } } } }
-    }`, { variables: { handle }, tags: ['menu'] });
+    }`, { variables: { handle } });
   return data.menu?.items ?? [];
 }
 
 export type ProductSort = 'featured' | 'price-asc' | 'price-desc' | 'newest' | 'name';
-
-const collectionSort: Record<ProductSort, { sortKey: string; reverse: boolean }> = {
-  featured: { sortKey: 'COLLECTION_DEFAULT', reverse: false },
-  'price-asc': { sortKey: 'PRICE', reverse: false },
-  'price-desc': { sortKey: 'PRICE', reverse: true },
-  newest: { sortKey: 'CREATED', reverse: true },
-  name: { sortKey: 'TITLE', reverse: false },
-};
 
 const searchSort: Record<ProductSort, { sortKey: string; reverse: boolean }> = {
   featured: { sortKey: 'RELEVANCE', reverse: false },
@@ -127,33 +122,6 @@ const searchSort: Record<ProductSort, { sortKey: string; reverse: boolean }> = {
   name: { sortKey: 'TITLE', reverse: false },
 };
 
-export function parseSort(value: string | string[] | undefined): ProductSort {
-  const sort = Array.isArray(value) ? value[0] : value;
-  return sort && sort in collectionSort ? (sort as ProductSort) : 'featured';
-}
-
-export async function getCollection(handle: string, sort: ProductSort, after?: string) {
-  const { sortKey, reverse } = collectionSort[sort];
-  const data = await storefront<{
-    collection: {
-      title: string;
-      description: string;
-      image: ShopImage | null;
-      products: { pageInfo: PageInfo; nodes: ProductCard[] };
-    } | null;
-  }>(`
-    query Collection($handle: String!, $after: String, $sortKey: ProductCollectionSortKeys, $reverse: Boolean) {
-      collection(handle: $handle) {
-        title description image { ${IMAGE} }
-        products(first: 24, after: $after, sortKey: $sortKey, reverse: $reverse) {
-          pageInfo { hasNextPage endCursor }
-          nodes { ${CARD} }
-        }
-      }
-    }`, { variables: { handle, after: after || null, sortKey, reverse }, tags: ['products'] });
-  return data.collection;
-}
-
 export async function searchProducts(query: string, sort: ProductSort, after?: string) {
   const { sortKey, reverse } = searchSort[sort];
   const data = await storefront<{ products: { pageInfo: PageInfo; nodes: ProductCard[] } }>(`
@@ -162,46 +130,100 @@ export async function searchProducts(query: string, sort: ProductSort, after?: s
         pageInfo { hasNextPage endCursor }
         nodes { ${CARD} }
       }
-    }`, { variables: { query, after: after || null, sortKey, reverse }, revalidate: 60, tags: ['products'] });
+    }`, { variables: { query, after: after || null, sortKey, reverse } });
   return data.products;
 }
 
-export async function getCollectionProducts(handle: string, count: number) {
-  const data = await storefront<{ collection: { products: { nodes: ProductCard[] } } | null }>(`
-    query CollectionProducts($handle: String!, $count: Int!) {
-      collection(handle: $handle) { products(first: $count) { nodes { ${CARD} } } }
-    }`, { variables: { handle, count }, tags: ['products'] });
-  return data.collection?.products.nodes ?? [];
-}
+// Build time: the whole catalogue in a few large requests, shared by every page in a build worker.
 
-export async function getProduct(handle: string) {
-  const data = await storefront<{ product: Product | null }>(`
-    query Product($handle: String!) {
-      product(handle: $handle) {
-        ${CARD.replace('variants(first: 1) { nodes { sku } }', '')}
-        vendor descriptionHtml description
-        images(first: 10) { nodes { ${IMAGE} } }
-        options { name optionValues { name } }
-        variants(first: 100) {
-          nodes {
-            id title sku availableForSale
-            price { amount currencyCode }
-            selectedOptions { name value }
-            image { ${IMAGE} }
-          }
+const FULL_PRODUCT = `
+  id handle title productType availableForSale vendor descriptionHtml description
+  featuredImage { ${IMAGE} }
+  priceRange { minVariantPrice { amount currencyCode } maxVariantPrice { amount currencyCode } }
+  images(first: 8) { nodes { ${IMAGE} } }
+  options { name optionValues { name } }
+  variants(first: 30) {
+    nodes {
+      id title sku availableForSale
+      price { amount currencyCode }
+      selectedOptions { name value }
+      image { ${IMAGE} }
+    }
+  }
+  collections(first: 10) { nodes { handle title } }
+`;
+
+export type CollectionSummary = { handle: string; title: string; description: string; productHandles: string[] };
+
+let cataloguePromise: Promise<{ products: Product[]; collections: CollectionSummary[] }> | null = null;
+
+async function loadCatalogue() {
+  const products: Product[] = [];
+  let after: string | null = null;
+  do {
+    const data: { products: { pageInfo: PageInfo; nodes: Product[] } } = await storefront(`
+      query AllProducts($after: String) {
+        products(first: 100, after: $after, sortKey: TITLE) {
+          pageInfo { hasNextPage endCursor }
+          nodes { ${FULL_PRODUCT} }
         }
-        collections(first: 10) { nodes { handle title } }
-      }
-    }`, { variables: { handle }, tags: ['products'] });
-  return data.product;
+      }`, { variables: { after } });
+    products.push(...data.products.nodes);
+    after = data.products.pageInfo.hasNextPage ? data.products.pageInfo.endCursor : null;
+  } while (after);
+
+  const list = await storefront<{ collections: { nodes: { handle: string; title: string; description: string }[] } }>(`
+    query AllCollections { collections(first: 100) { nodes { handle title description } } }`);
+
+  const collections: CollectionSummary[] = [];
+  for (const collection of list.collections.nodes) {
+    const productHandles: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const data: { collection: { products: { pageInfo: PageInfo; nodes: { handle: string }[] } } | null } = await storefront(`
+        query CollectionHandles($handle: String!, $after: String) {
+          collection(handle: $handle) {
+            products(first: 250, after: $after, sortKey: COLLECTION_DEFAULT) { pageInfo { hasNextPage endCursor } nodes { handle } }
+          }
+        }`, { variables: { handle: collection.handle, after: cursor } });
+      productHandles.push(...(data.collection?.products.nodes.map((node) => node.handle) ?? []));
+      cursor = data.collection?.products.pageInfo.hasNextPage ? data.collection.products.pageInfo.endCursor : null;
+    } while (cursor);
+    collections.push({ ...collection, productHandles });
+  }
+  return { products, collections };
 }
 
-export async function getRecommendations(productId: string) {
-  const data = await storefront<{ productRecommendations: ProductCard[] | null }>(`
-    query Recommendations($productId: ID!) {
-      productRecommendations(productId: $productId) { ${CARD} }
-    }`, { variables: { productId }, tags: ['products'] });
-  return (data.productRecommendations ?? []).slice(0, 4);
+export function getCatalogue() {
+  if (!cataloguePromise) cataloguePromise = loadCatalogue();
+  return cataloguePromise;
+}
+
+export function toCard(product: Product): ProductCard {
+  return {
+    id: product.id,
+    handle: product.handle,
+    title: product.title,
+    productType: product.productType,
+    availableForSale: product.availableForSale,
+    featuredImage: product.featuredImage,
+    priceRange: product.priceRange,
+    variants: { nodes: product.variants.nodes.slice(0, 1).map((variant) => ({ sku: variant.sku })) },
+  };
+}
+
+export async function getCollectionCards(handle: string, limit?: number) {
+  const { products, collections } = await getCatalogue();
+  const collection = collections.find((item) => item.handle === handle);
+  if (!collection) return null;
+  const byHandle = new Map(products.map((product) => [product.handle, product]));
+  const cards = collection.productHandles.map((productHandle) => byHandle.get(productHandle)).filter((product): product is Product => Boolean(product)).map(toCard);
+  return { ...collection, products: limit ? cards.slice(0, limit) : cards };
+}
+
+export async function getRelated(product: Product, count = 4) {
+  const { products } = await getCatalogue();
+  return products.filter((item) => item.productType === product.productType && item.handle !== product.handle).slice(0, count).map(toCard);
 }
 
 // Cart. Always uncached: it belongs to one visitor.
@@ -234,7 +256,7 @@ function unwrap(payload: CartPayload) {
 }
 
 export async function getCart(cartId: string) {
-  const data = await storefront<{ cart: Cart | null }>(`query Cart($cartId: ID!) { cart(id: $cartId) { ${CART} } }`, { variables: { cartId }, revalidate: false });
+  const data = await storefront<{ cart: Cart | null }>(`query Cart($cartId: ID!) { cart(id: $cartId) { ${CART} } }`, { variables: { cartId } });
   return data.cart;
 }
 
@@ -242,7 +264,7 @@ export async function createCart(lines: { merchandiseId: string; quantity: numbe
   const data = await storefront<{ cartCreate: CartPayload }>(`
     mutation CartCreate($lines: [CartLineInput!]) {
       cartCreate(input: { lines: $lines }) { cart { ${CART} } userErrors { message } }
-    }`, { variables: { lines }, revalidate: false });
+    }`, { variables: { lines } });
   return unwrap(data.cartCreate);
 }
 
@@ -250,7 +272,7 @@ export async function addCartLines(cartId: string, lines: { merchandiseId: strin
   const data = await storefront<{ cartLinesAdd: CartPayload }>(`
     mutation CartLinesAdd($cartId: ID!, $lines: [CartLineInput!]!) {
       cartLinesAdd(cartId: $cartId, lines: $lines) { cart { ${CART} } userErrors { message } }
-    }`, { variables: { cartId, lines }, revalidate: false });
+    }`, { variables: { cartId, lines } });
   return unwrap(data.cartLinesAdd);
 }
 
@@ -258,7 +280,7 @@ export async function updateCartLine(cartId: string, lineId: string, quantity: n
   const data = await storefront<{ cartLinesUpdate: CartPayload }>(`
     mutation CartLinesUpdate($cartId: ID!, $lines: [CartLineUpdateInput!]!) {
       cartLinesUpdate(cartId: $cartId, lines: $lines) { cart { ${CART} } userErrors { message } }
-    }`, { variables: { cartId, lines: [{ id: lineId, quantity }] }, revalidate: false });
+    }`, { variables: { cartId, lines: [{ id: lineId, quantity }] } });
   return unwrap(data.cartLinesUpdate);
 }
 
@@ -266,7 +288,7 @@ export async function removeCartLine(cartId: string, lineId: string) {
   const data = await storefront<{ cartLinesRemove: CartPayload }>(`
     mutation CartLinesRemove($cartId: ID!, $lineIds: [ID!]!) {
       cartLinesRemove(cartId: $cartId, lineIds: $lineIds) { cart { ${CART} } userErrors { message } }
-    }`, { variables: { cartId, lineIds: [lineId] }, revalidate: false });
+    }`, { variables: { cartId, lineIds: [lineId] } });
   return unwrap(data.cartLinesRemove);
 }
 

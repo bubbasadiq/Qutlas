@@ -1,27 +1,6 @@
 import Link from 'next/link';
-import { formatMoney } from '../lib/money';
-import { shopHref, type MenuItem, type ProductCard } from '../lib/shopify';
-import ProductImage from './ProductImage';
-
-export function ProductTile({ product, priority = false }: { product: ProductCard; priority?: boolean }) {
-  const { minVariantPrice, maxVariantPrice } = product.priceRange;
-  const ranged = minVariantPrice.amount !== maxVariantPrice.amount;
-  const sku = product.variants.nodes[0]?.sku;
-  return (
-    <Link className="shop-tile" href={`/shop/products/${product.handle}`}>
-      <div className="shop-tile-image"><ProductImage image={product.featuredImage} title={product.title} sku={sku} sizes="(max-width: 720px) 50vw, 25vw" priority={priority} /></div>
-      <div className="shop-tile-copy">
-        <h3>{product.title}</h3>
-        <p className="shop-tile-price">{ranged ? `From ${formatMoney(minVariantPrice)}` : formatMoney(minVariantPrice)}</p>
-        {!product.availableForSale && <p className="shop-tile-stock">Sold out</p>}
-      </div>
-    </Link>
-  );
-}
-
-export function ProductGrid({ products }: { products: ProductCard[] }) {
-  return <div className="shop-grid">{products.map((product, index) => <ProductTile key={product.id} product={product} priority={index < 4} />)}</div>;
-}
+import { shopHref, type MenuItem } from '../lib/shopify';
+export { ProductGrid } from './ProductGrid';
 
 export function Breadcrumbs({ trail }: { trail: { label: string; href?: string }[] }) {
   return (
@@ -31,15 +10,7 @@ export function Breadcrumbs({ trail }: { trail: { label: string; href?: string }
   );
 }
 
-export function SearchForm({ defaultValue = '' }: { defaultValue?: string }) {
-  return (
-    <form className="shop-search" action="/shop/search" role="search">
-      <label className="sr-only" htmlFor="shop-search-input">Search the shop</label>
-      <input id="shop-search-input" name="q" type="search" defaultValue={defaultValue} placeholder="Search by product name or item number" autoComplete="off" />
-      <button type="submit" className="primary-button">Search</button>
-    </form>
-  );
-}
+export { SearchForm } from './SearchForm';
 
 export function departmentsFrom(menu: MenuItem[]) {
   const shop = menu.find((item) => item.title.toLowerCase() === 'shop');

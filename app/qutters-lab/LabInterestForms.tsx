@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
+import { makeReference, sendEmailForm } from '../lib/email-form';
 
 type FormKind = 'host' | 'participant';
 
@@ -17,30 +18,31 @@ function InterestForm({ kind }: { kind: FormKind }) {
     setNotice('');
     const form = event.currentTarget;
     const fields = new FormData(form);
-    const response = await fetch('/api/qutters-lab', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        submissionType: kind,
-        name: isHost ? fields.get('organisation') : fields.get('name'),
-        email: fields.get('email'),
-        organisation: isHost ? fields.get('organisation') : '',
-        location: fields.get('location'),
-        organisationType: fields.get('organisationType'),
-        interest: fields.get('interest'),
-        message: fields.get('message'),
-        website: fields.get('website'),
-      }),
-    }).catch(() => null);
-    const result: unknown = await response?.json().catch(() => null);
-    setBusy(false);
-    if (!response?.ok || typeof result !== 'object' || result === null || !('reference' in result) || typeof result.reference !== 'string') {
-      setError(typeof result === 'object' && result !== null && 'error' in result && typeof result.error === 'string'
-        ? result.error
-        : 'We could not save your interest. Please try again.');
+    if (String(fields.get('website') ?? '').trim()) { setBusy(false); return; }
+    const reference = makeReference('QL');
+    const value = (name: string) => String(fields.get(name) ?? '');
+    try {
+      await sendEmailForm({
+        subject: `Qutters Lab ${isHost ? 'hosting' : 'participant'} interest ${reference}`,
+        replyTo: value('email'),
+        fields: {
+          Reference: reference,
+          Type: isHost ? 'Host a lab' : 'Take part',
+          [isHost ? 'Institution or hub' : 'Name']: isHost ? value('organisation') : value('name'),
+          Email: value('email'),
+          Location: value('location'),
+          'Organisation type': value('organisationType'),
+          Interest: value('interest'),
+          Message: value('message'),
+        },
+      });
+    } catch (sendError) {
+      setBusy(false);
+      setError(sendError instanceof Error ? sendError.message : 'We could not send your details. Please try again.');
       return;
     }
-    setNotice(`Your interest was saved. Reference: ${result.reference}.`);
+    setBusy(false);
+    setNotice(`Thank you. Your interest was sent. Reference: ${reference}.`);
     form.reset();
   };
 

@@ -1,18 +1,29 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { getMenu, getProduct, getRecommendations, shopConfigured } from '../../../lib/shopify';
+import { getCatalogue, getMenu, getRelated, shopConfigured } from '../../../lib/shopify';
 import { Breadcrumbs, departmentsFrom, ProductGrid, ShopUnavailable } from '../../components';
 import ProductBuy from '../../ProductBuy';
 import ProductGallery from '../../ProductGallery';
 
-export const revalidate = 300;
+export const dynamicParams = false;
+
+export async function generateStaticParams() {
+  if (!shopConfigured) return [{ handle: 'unavailable' }];
+  const { products } = await getCatalogue();
+  return products.map((product) => ({ handle: product.handle }));
+}
+
+async function getProduct(handle: string) {
+  const { products } = await getCatalogue();
+  return products.find((product) => product.handle === handle) ?? null;
+}
 
 type Props = { params: Promise<{ handle: string }> };
 
 export async function generateMetadata({ params }: Props) {
   if (!shopConfigured) return { title: 'Shop | Qutlas' };
   const { handle } = await params;
-  const product = await getProduct(handle).catch(() => null);
+  const product = await getProduct(handle);
   if (!product) return { title: 'Product not found | Qutlas' };
   const description = product.description.slice(0, 155);
   return {
@@ -28,7 +39,7 @@ export default async function ProductPage({ params }: Props) {
   const product = await getProduct(handle);
   if (!product) notFound();
 
-  const [menu, recommendations] = await Promise.all([getMenu().catch(() => []), getRecommendations(product.id).catch(() => [])]);
+  const [menu, recommendations] = await Promise.all([getMenu().catch(() => []), getRelated(product)]);
   const departments = departmentsFrom(menu);
   const collectionHandles = new Set(product.collections.nodes.map((collection) => `/shop/${collection.handle}`));
   const department = departments.find((item) => collectionHandles.has(item.href));
