@@ -3,7 +3,6 @@ import type { Viewport } from "next";
 import SiteFooter from "./SiteFooter";
 import SiteHeader from "./SiteHeader";
 import "./storefront.css";
-import { ShopCartProvider } from './ShopCart';
 import { ShopifyCartProvider } from './shop/ShopifyCart';
 import './shop/shop.css';
 
@@ -31,10 +30,8 @@ export default function RootLayout({
     <html lang="en">
       <body>
         <ShopifyCartProvider>
-          <ShopCartProvider>
-            <SiteHeader />
-            {children}
-          </ShopCartProvider>
+          <SiteHeader />
+          {children}
         </ShopifyCartProvider>
         <SiteFooter />
       </body>

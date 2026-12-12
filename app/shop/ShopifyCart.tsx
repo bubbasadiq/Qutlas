@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import type { Cart } from '../lib/shopify';
+import { addCartLines, createCart, getCart, removeCartLine, updateCartLine, type Cart } from '../lib/shopify';
 
 type CartContextValue = {
   cart: Cart | null;
@@ -15,17 +15,22 @@ type CartContextValue = {
 
 const CartContext = createContext<CartContextValue | null>(null);
 
-async function send(method: 'GET' | 'POST' | 'PATCH', body?: unknown) {
-  const response = await fetch('/api/cart', {
-    method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-    cache: 'no-store',
-  });
-  const result = (await response.json().catch(() => null)) as { cart?: Cart | null; error?: string } | null;
-  if (!response.ok || !result) throw new Error(result?.error || 'The cart could not be updated. Try again.');
-  return result.cart ?? null;
+const CART_KEY = 'qutlas-cart-id';
+
+function storedCartId() {
+  try { return window.localStorage.getItem(CART_KEY); } catch { return null; }
 }
+
+function storeCartId(id: string | null) {
+  try {
+    if (id) window.localStorage.setItem(CART_KEY, id);
+    else window.localStorage.removeItem(CART_KEY);
+  } catch {
+    // The cart still works for this visit when browser storage is blocked.
+  }
+}
+
+const message = (error: unknown) => error instanceof Error && error.message ? error.message : 'The cart could not be updated. Try again.';
 
 export function ShopifyCartProvider({ children }: { children: ReactNode }) {
   const [cart, setCart] = useState<Cart | null>(null);
@@ -35,29 +40,47 @@ export function ShopifyCartProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
-    send('GET')
-      .then((loaded) => { if (!cancelled) setCart(loaded); })
+    const id = storedCartId();
+    (id ? getCart(id) : Promise.resolve(null))
+      .then((loaded) => {
+        if (cancelled) return;
+        // A cart that has been checked out or has expired comes back empty; start fresh next time.
+        if (id && !loaded) storeCartId(null);
+        setCart(loaded);
+      })
       .catch(() => { /* An unreachable cart shows as empty; adding an item retries. */ })
       .finally(() => { if (!cancelled) setReady(true); });
     return () => { cancelled = true; };
   }, []);
 
-  const run = useCallback(async (method: 'POST' | 'PATCH', body: unknown) => {
+  const run = useCallback(async (change: () => Promise<Cart>) => {
     setBusy(true);
     setError('');
     try {
-      setCart(await send(method, body));
+      const updated = await change();
+      storeCartId(updated.id);
+      setCart(updated);
       return true;
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : 'The cart could not be updated. Try again.');
+      setError(message(failure));
       return false;
     } finally {
       setBusy(false);
     }
   }, []);
 
-  const add = useCallback((variantId: string, quantity: number) => run('POST', { variantId, quantity }), [run]);
-  const setQuantity = useCallback(async (lineId: string, quantity: number) => { await run('PATCH', { lineId, quantity }); }, [run]);
+  const add = useCallback((variantId: string, quantity: number) => run(async () => {
+    const lines = [{ merchandiseId: variantId, quantity }];
+    const id = storedCartId();
+    const existing = id ? await getCart(id).catch(() => null) : null;
+    return existing ? addCartLines(existing.id, lines) : createCart(lines);
+  }), [run]);
+
+  const setQuantity = useCallback(async (lineId: string, quantity: number) => {
+    const id = cart?.id;
+    if (!id) return;
+    await run(() => (quantity <= 0 ? removeCartLine(id, lineId) : updateCartLine(id, lineId, Math.min(999, quantity))));
+  }, [cart?.id, run]);
 
   return <CartContext.Provider value={{ cart, ready, busy, error, add, setQuantity }}>{children}</CartContext.Provider>;
 }

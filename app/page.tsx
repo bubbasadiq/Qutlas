@@ -20,7 +20,7 @@ const useCases = [
 export default function Home() {
   return <main>
     <section className="hero-band" aria-labelledby="hero-title">
-      <div className="hero-copy"><h1 id="hero-title">From raw material<br />to <em>real things.</em></h1><div className="hero-actions"><a className="primary-button" href="/shop">Shop tools and hardware</a><a className="text-action" href="/project">Start a project</a></div></div>
+      <div className="hero-copy"><h1 id="hero-title">From raw material<br />to <em>real things.</em></h1><div className="hero-actions"><Link className="primary-button" href="/shop">Shop tools and hardware</Link><a className="text-action" href="/project">Start a project</a></div></div>
       <figure className="hero-image"><img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b4/Mechanical_workshop.jpg/1280px-Mechanical_workshop.jpg" alt="Working fabrication shop with materials and equipment." /></figure>
     </section>
 
@@ -36,6 +36,6 @@ export default function Home() {
 
     <section className="business-band" id="business" aria-labelledby="business-title"><div className="business-mark" aria-hidden="true">Q.</div><div className="business-copy"><p className="eyebrow">For teams and organisations</p><h2 id="business-title">Bring the whole requirement together.</h2><p>For procurement teams, workshops, design studios, manufacturers and project leads. Organise materials, components and custom work around one clear brief.</p></div><div className="business-actions"><a className="light-button" href="/business">Explore business requests</a></div></section>
 
-    <section className="final-cta section"><div><p className="eyebrow">Start anywhere</p><h2>What do you want to make?</h2><p>Choose a material, share a drawing, or tell us what you have in mind.</p></div><div className="final-actions"><a className="primary-button" href="/project">Start a project</a><a className="text-action" href="/shop">Explore materials</a></div></section>
+    <section className="final-cta section"><div><p className="eyebrow">Start anywhere</p><h2>What do you want to make?</h2><p>Choose a material, share a drawing, or tell us what you have in mind.</p></div><div className="final-actions"><a className="primary-button" href="/project">Start a project</a><Link className="text-action" href="/shop">Explore the shop</Link></div></section>
   </main>;
 }

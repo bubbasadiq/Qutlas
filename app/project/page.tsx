@@ -1,10 +1,8 @@
-import ProjectConfigurator from '../ProjectConfigurator';
+import { Suspense } from 'react';
+import ProjectFromQuery from './ProjectFromQuery';
 
-type ProjectPageProps = {
-  searchParams: Promise<{ material?: string; startMode?: string; item?: string }>;
-};
+export const metadata = { title: 'Start a project | Qutlas' };
 
-export default async function ProjectPage({ searchParams }: ProjectPageProps) {
-  const { material = 'unsure', startMode = 'description', item = '' } = await searchParams;
-  return <ProjectConfigurator initialMaterial={material} initialStartMode={startMode} initialItemName={item} />;
+export default function ProjectPage() {
+  return <Suspense fallback={null}><ProjectFromQuery /></Suspense>;
 }
