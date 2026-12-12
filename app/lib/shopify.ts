@@ -85,7 +85,8 @@ async function storefront<T>(query: string, { variables }: FetchOptions = {}): P
       'X-Shopify-Storefront-Access-Token': token as string,
     },
     body: JSON.stringify({ query, variables }),
-    cache: 'no-store',
+    // At build time the response is part of the static page; in the browser (cart, search) it must be live.
+    cache: typeof window === 'undefined' ? 'force-cache' : 'no-store',
   });
   const body = (await response.json().catch(() => null)) as { data?: T; errors?: { message: string }[] } | null;
   if (!response.ok || !body || body.errors?.length || !body.data) {
