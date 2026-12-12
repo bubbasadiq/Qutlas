@@ -4,6 +4,8 @@ import SiteFooter from "./SiteFooter";
 import SiteHeader from "./SiteHeader";
 import "./storefront.css";
 import { ShopCartProvider } from './ShopCart';
+import { ShopifyCartProvider } from './shop/ShopifyCart';
+import './shop/shop.css';
 
 export const metadata: Metadata = {
   title: "Qutlas | Materials, parts and making",
@@ -28,10 +30,12 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body>
-        <ShopCartProvider>
-          <SiteHeader />
-          {children}
-        </ShopCartProvider>
+        <ShopifyCartProvider>
+          <ShopCartProvider>
+            <SiteHeader />
+            {children}
+          </ShopCartProvider>
+        </ShopifyCartProvider>
         <SiteFooter />
       </body>
     </html>
