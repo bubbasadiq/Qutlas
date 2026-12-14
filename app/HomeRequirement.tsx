@@ -1,0 +1,47 @@
+'use client';
+
+import { useRouter } from 'next/navigation';
+import { useState } from 'react';
+
+const examples = [
+  ['Steel gate', 'A steel gate, 3m wide and 2m high, with a sliding track and a lock.'],
+  ['Robot chassis plate', 'A 3mm steel base plate, 300 x 200mm, with mounting holes for four motors.'],
+  ['Granite countertop', 'A granite kitchen countertop, 2.4m long and 600mm deep, with a cut-out for a sink.'],
+  ['Hotel bar frame', 'A steel frame for a hotel bar counter, 4m long, powder coated black.'],
+  ['Clinic trolley', 'A steel trolley for a clinic, two shelves, with wheels.'],
+  ['Farm feed trough', 'Galvanised steel feed troughs for goats, 2m long, set of 10.'],
+];
+
+// The homepage requirement box. It hands the text to the project form, where drawings and photos can be attached.
+export default function HomeRequirement() {
+  const router = useRouter();
+  const [text, setText] = useState('');
+  const go = (startMode: 'description' | 'drawing') => {
+    const params = new URLSearchParams({ startMode });
+    if (text.trim()) params.set('brief', text.trim());
+    router.push(`/project?${params.toString()}`);
+  };
+
+  return (
+    <>
+      <form className="home-ask" onSubmit={(event) => { event.preventDefault(); go('description'); }}>
+        <label htmlFor="requirement" className="sr-only">Describe what you need</label>
+        <textarea id="requirement" rows={4} value={text} onChange={(event) => setText(event.target.value)} placeholder="Describe it in your own words. For example: a steel gate, 3m wide, with a sliding track." />
+        <div className="home-ask-actions">
+          <button type="button" className="home-ask-attach" onClick={() => go('drawing')}>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" /><path d="M14 3v6h6" /></svg>
+            Attach a drawing
+          </button>
+          <button type="button" className="home-ask-attach" onClick={() => go('drawing')}>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2" /><circle cx="12" cy="13" r="3.5" /><path d="M8 6l1.5-2h5L16 6" /></svg>
+            Add a photo
+          </button>
+          <button type="submit" className="home-ask-send">Send my requirement</button>
+        </div>
+      </form>
+      <div className="home-examples" aria-label="Examples">
+        {examples.map(([label, example]) => <button key={label} type="button" onClick={() => setText(example)}>{label}</button>)}
+      </div>
+    </>
+  );
+}

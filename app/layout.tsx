@@ -7,6 +7,7 @@ import { departmentsFrom } from './shop/components';
 import { ShopifyCartProvider } from './shop/ShopifyCart';
 import './shop/shop.css';
 import './home.css';
+import './materials/steel/steel.css';
 
 export const metadata: Metadata = {
   title: 'Qutlas | Tools, lighting and steel, delivered across Nigeria',

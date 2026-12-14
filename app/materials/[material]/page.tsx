@@ -5,7 +5,7 @@ import { materials, materialUseCases } from '../../site-data';
 type MaterialPageProps = { params: Promise<{ material: string }> };
 
 export function generateStaticParams() {
-  return materials.map(({ id }) => ({ material: id }));
+  return materials.filter(({ id }) => id !== 'steel').map(({ id }) => ({ material: id }));
 }
 
 export async function generateMetadata({ params }: MaterialPageProps) {

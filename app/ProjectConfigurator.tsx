@@ -96,13 +96,13 @@ const acceptedExtensions = new Set([
 const maxFileSize = 10 * 1024 * 1024;
 const maxFiles = 8;
 
-function createDraft(material: MaterialId, startMode: StartMode, itemName = ''): Draft {
+function createDraft(material: MaterialId, startMode: StartMode, itemName = '', description = ''): Draft {
   return {
     material,
     startMode,
     need: material === 'unsure' ? 'custom' : 'material',
     itemName: itemName.trim().slice(0, 300),
-    description: '',
+    description: description.trim().slice(0, 4000),
     specs: {},
     quantity: '1',
     quantityUnit: 'pieces',
@@ -128,10 +128,12 @@ export default function ProjectConfigurator({
   initialMaterial = 'unsure',
   initialStartMode = 'description',
   initialItemName = '',
+  initialDescription = '',
 }: {
   initialMaterial?: string;
   initialStartMode?: string;
   initialItemName?: string;
+  initialDescription?: string;
 }) {
   const validMaterial = Object.prototype.hasOwnProperty.call(materialLabels, initialMaterial)
     ? (initialMaterial as MaterialId)
@@ -141,7 +143,7 @@ export default function ProjectConfigurator({
     ? (initialStartMode as StartMode)
     : 'description';
 
-  const [draft, setDraft] = useState(() => createDraft(validMaterial, validStart, initialItemName));
+  const [draft, setDraft] = useState(() => createDraft(validMaterial, validStart, initialItemName, initialDescription));
   const [step, setStep] = useState(0);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');

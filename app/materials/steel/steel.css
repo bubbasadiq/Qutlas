@@ -1,0 +1,77 @@
+/* Steel cut to size: instant pricing page */
+.steel-page { max-width: 1240px; margin: 0 auto; padding: clamp(1.5rem, 3vw, 2.5rem) 5vw clamp(3rem, 6vw, 5rem); }
+.steel-page h1 { margin: .5rem 0 .6rem; color: var(--navy-dark); font: 800 clamp(2rem, 4.5vw, 3.2rem)/1.05 var(--display); letter-spacing: -.015em; }
+.steel-intro { max-width: 700px; margin: 0 0 2rem; color: #4a4b60; font-size: 1.05rem; line-height: 1.6; }
+
+.steel-pricer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 380px); gap: 1.25rem; align-items: start; }
+.steel-main { display: grid; gap: 1.25rem; min-width: 0; }
+.steel-card, .steel-summary { padding: clamp(1.1rem, 2.5vw, 1.6rem); border: 1px solid #e2dfd6; border-radius: 10px; background: var(--white); }
+.steel-card h2, .steel-summary h2 { margin: 0 0 1rem; color: var(--navy-dark); font: 700 1.35rem/1.2 var(--display); }
+.steel-summary { position: sticky; top: 92px; }
+
+.steel-kinds { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1.2rem; }
+.steel-kinds button { min-height: 44px; padding: 0 1rem; border: 1px solid #d6d3c9; border-radius: 999px; background: var(--white); color: var(--navy-dark); font-size: .92rem; font-weight: 500; cursor: pointer; }
+.steel-kinds button.is-on { border-color: var(--navy-dark); background: var(--navy-dark); color: var(--white); }
+
+.steel-fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: .9rem 1rem; }
+.steel-field { display: grid; gap: .35rem; color: var(--navy-dark); font-size: .88rem; font-weight: 500; }
+.steel-wide { grid-column: 1 / -1; }
+.steel-field select, .steel-field input, .steel-field textarea { width: 100%; min-height: 46px; box-sizing: border-box; padding: .6rem .75rem; border: 1px solid #c9c8ce; border-radius: 6px; background: var(--white); color: var(--ink); font-size: 1rem; font-weight: 400; }
+.steel-field textarea { min-height: 0; resize: vertical; }
+.steel-input { display: flex; }
+.steel-input input { border-radius: 6px 0 0 6px; }
+.steel-input span { display: grid; place-items: center; padding: 0 .75rem; border: 1px solid #c9c8ce; border-left: 0; border-radius: 0 6px 6px 0; background: #f4f2ec; color: #5a5b6e; font-size: .85rem; font-weight: 400; }
+.steel-input input:only-child { border-radius: 6px; }
+
+.steel-add-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .8rem 1.2rem; margin-top: 1.3rem; padding-top: 1.1rem; border-top: 1px solid #efede6; }
+.steel-add-row p { margin: 0; }
+.steel-line-price { color: #4a4b60; }
+.steel-line-price strong { color: var(--navy-dark); font: 700 1.25rem var(--display); }
+.steel-add-row .primary-button[disabled], .steel-pay[disabled] { opacity: .45; cursor: not-allowed; }
+
+.steel-empty { margin: 0; color: #6b6c80; }
+.steel-lines { margin: 0; padding: 0; list-style: none; }
+.steel-lines li { display: flex; justify-content: space-between; gap: 1rem; padding: .9rem 0; border-bottom: 1px solid #efede6; }
+.steel-lines li:first-child { padding-top: 0; }
+.steel-lines h3 { margin: 0 0 .15rem; color: var(--navy-dark); font-size: 1rem; font-weight: 600; }
+.steel-lines p { margin: 0; color: #4a4b60; font-size: .92rem; }
+.steel-line-end { display: grid; justify-items: end; align-content: start; gap: .3rem; white-space: nowrap; }
+.steel-line-end strong { color: var(--navy-dark); font: 700 1.05rem var(--display); }
+.steel-line-end button { padding: .3rem 0; border: 0; background: none; color: #6b6c80; font-size: .85rem; text-decoration: underline; cursor: pointer; }
+.steel-note { color: #6b6c80; font-size: .85rem !important; line-height: 1.5; }
+
+.steel-options { display: flex; flex-wrap: wrap; gap: .5rem 1.4rem; margin: 1.2rem 0 0; padding: 0; border: 0; }
+.steel-options legend { width: 100%; margin-bottom: .4rem; padding: 0; color: var(--navy-dark); font-weight: 600; }
+.steel-options label { display: flex; align-items: center; gap: .5rem; min-height: 40px; color: var(--ink); font-size: .95rem; cursor: pointer; }
+.steel-options input { width: 18px; height: 18px; accent-color: var(--navy); }
+
+.steel-summary dl { margin: 0; }
+.steel-summary dl > div { display: flex; justify-content: space-between; gap: 1rem; padding: .45rem 0; color: #4a4b60; }
+.steel-summary dd { margin: 0; color: var(--navy-dark); font-weight: 500; }
+.steel-summary .steel-grand { margin-top: .4rem; padding-top: .8rem; border-top: 1px solid #e2dfd6; color: var(--navy-dark); font-weight: 600; }
+.steel-grand dd { font: 800 1.6rem var(--display); }
+.steel-date { margin: .8rem 0 0; padding: .8rem .9rem; border-radius: 6px; background: #fff4dc; color: var(--navy-dark); font-size: .95rem; line-height: 1.45; }
+.steel-error { margin: .6rem 0 0; color: #a3261b; font-size: .92rem; }
+.steel-checkout { display: grid; gap: .8rem; margin-top: 1.2rem; padding-top: 1.2rem; border-top: 1px solid #e2dfd6; }
+.steel-pay { width: 100%; min-height: 52px; font-size: 1.02rem; font-weight: 600; }
+.steel-checkout .steel-note { margin: 0; }
+.steel-ask { display: inline-block; margin-top: 1rem; color: var(--navy); font-weight: 500; }
+
+.steel-done { max-width: 720px; padding: clamp(1.4rem, 3vw, 2rem); border: 1px solid #e2dfd6; border-radius: 10px; background: var(--white); }
+.steel-done h2 { margin: 0 0 .7rem; color: var(--navy-dark); font: 700 1.6rem/1.2 var(--display); }
+.steel-done p { color: #4a4b60; }
+.steel-done-actions { display: flex; flex-wrap: wrap; gap: .8rem; margin-top: 1.2rem; }
+
+.steel-how { max-width: 820px; margin-top: clamp(2.5rem, 5vw, 4rem); }
+.steel-how h2 { margin: 0 0 .8rem; color: var(--navy-dark); font: 700 1.5rem var(--display); }
+.steel-how ul { margin: 0; padding-left: 1.2rem; display: grid; gap: .5rem; color: #4a4b60; line-height: 1.6; }
+
+@media (max-width: 960px) {
+  .steel-pricer { grid-template-columns: minmax(0, 1fr); }
+  .steel-summary { position: static; }
+}
+@media (max-width: 520px) {
+  .steel-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
+  .steel-kinds button { flex: 1 1 auto; padding: 0 .8rem; font-size: .88rem; }
+  .steel-add-row .primary-button { width: 100%; }
+}

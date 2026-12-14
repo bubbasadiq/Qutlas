@@ -1,17 +1,18 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=Rubik:wght@300;400;500;600&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=Inter:wght@300;400;500;600&display=swap");
 
 :root {
-  --navy: #2B2F8C;
-  --navy-dark: #1f2268;
-  --amber: #FFAA00;
+  --navy: #2A2A72;
+  --navy-dark: #171936;
+  --amber: #FFA400;
   --amber-light: #ffc040;
-  --paper: #F0EDE6;
+  --paper: #F4F2EC;
   --white: #FFFFFF;
-  --ink: #080C22;
+  --ink: #171936;
   --quiet: #727281;
   --line: rgba(31, 34, 104, 0.17);
-  --serif: "DM Serif Display", Georgia, serif;
-  --body: "Rubik", sans-serif;
+  --serif: "Archivo", system-ui, sans-serif;
+  --display: "Archivo", system-ui, sans-serif;
+  --body: "Inter", system-ui, sans-serif;
   --mono: var(--body);
   --qutlas-radius: 8px;
 }
@@ -482,7 +483,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 
 /* Qutlas interface pass: clearer hierarchy, broader use cases, and Qutters Lab */
-:root { --navy: #2B2F8C; --navy-dark: #1F2268; --amber: #FFAA00; --amber-light: #FFC040; --paper: #F0EDE6; --ink: #080C22; --quiet: #687680; --line: rgba(31,34,104,.16); }
+:root { --navy: #2A2A72; --navy-dark: #1F2268; --amber: #FFA400; --amber-light: #FFC040; --paper: #F4F2EC; --ink: #171936; --quiet: #687680; --line: rgba(31,34,104,.16); }
 html { scroll-behavior: smooth; scroll-padding-top: 92px; }
 body { font-weight: 400; }
 .site-header { grid-template-columns: 124px minmax(0,1fr) auto auto; gap: clamp(.5rem,1vw,1rem); padding-inline: clamp(1rem,3.4vw,3.5rem); }
@@ -650,16 +651,16 @@ body { font-weight: 400; }
 
 /* QUTLAS BRAND AND TYPOGRAPHY CORRECTION */
 :root {
-  --navy: #2B2F8C;
+  --navy: #2A2A72;
   --navy-d: #1F2268;
   --navy-l: #363BA8;
-  --amber: #FFAA00;
+  --amber: #FFA400;
   --amb-d: #DD9200;
   --amb-l: #FFC040;
   --cream: #F0EDE6;
   --white: #FFFFFF;
-  --ink: #080C22;
-  --paper: #F0EDE6;
+  --ink: #171936;
+  --paper: #F4F2EC;
 }
 
 body {
@@ -674,16 +675,16 @@ body {
    ========================================================= */
 
 :root {
-  --navy: #2B2F8C;
+  --navy: #2A2A72;
   --navy-d: #1F2268;
   --navy-l: #363BA8;
-  --amber: #FFAA00;
+  --amber: #FFA400;
   --amb-d: #DD9200;
   --amb-l: #FFC040;
   --cream: #F0EDE6;
   --white: #FFFFFF;
-  --ink: #080C22;
-  --paper: #F0EDE6;
+  --ink: #171936;
+  --paper: #F4F2EC;
 
   --qutlas-card-radius: 8px;
   --qutlas-card-padding: 24px;
@@ -703,13 +704,13 @@ header,
 footer,
 .site-footer,
 .siteFooter {
-  --navy: #2B2F8C;
+  --navy: #2A2A72;
   --navy-d: #1F2268;
   --navy-l: #363BA8;
-  --amber: #FFAA00;
+  --amber: #FFA400;
   --cream: #F0EDE6;
   --white: #FFFFFF;
-  --ink: #080C22;
+  --ink: #171936;
 }
 
 footer,
@@ -761,13 +762,13 @@ footer a:hover,
 .project-hero,
 .qutters-hero,
 [class~="hero"] {
-  --navy: #2B2F8C;
+  --navy: #2A2A72;
   --navy-d: #1F2268;
   --navy-l: #363BA8;
-  --amber: #FFAA00;
+  --amber: #FFA400;
   --cream: #F0EDE6;
   --white: #FFFFFF;
-  --ink: #080C22;
+  --ink: #171936;
 }
 
 .hero h1,

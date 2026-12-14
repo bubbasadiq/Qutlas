@@ -11,12 +11,17 @@ export function makeReference(prefix: string) {
   return `${prefix}-${date}-${random}`;
 }
 
-export async function sendEmailForm({ subject, replyTo, fields, files = [] }: { subject: string; replyTo?: string; fields: Record<string, string>; files?: File[] }) {
+export async function sendEmailForm({ subject, replyTo, fields, files = [], autoresponse }: { subject: string; replyTo?: string; fields: Record<string, string>; files?: File[]; autoresponse?: string }) {
   const body = new FormData();
   body.set('_subject', subject);
   body.set('_template', 'table');
   body.set('_captcha', 'false');
   if (replyTo) body.set('_replyto', replyTo);
+  // FormSubmit sends this text to the address in the 'email' field as a receipt.
+  if (replyTo && autoresponse) {
+    body.set('email', replyTo);
+    body.set('_autoresponse', autoresponse);
+  }
   for (const [key, value] of Object.entries(fields)) if (value.trim()) body.set(key, value);
   files.forEach((file, index) => body.append(index === 0 ? 'attachment' : `attachment${index + 1}`, file, file.name));
 

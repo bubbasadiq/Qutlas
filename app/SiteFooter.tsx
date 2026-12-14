@@ -10,7 +10,7 @@ export default function SiteFooter({ departments, brands }: { departments: NavDe
       <div className="footer-top">
         <div className="footer-about">
           <Link className="footer-brand" href="/" aria-label="Qutlas home"><img src="/icon_logo.png" alt="Qutlas" /></Link>
-          <p>Tools, lighting and steel from Ladja Steel Limited, Abuja.</p>
+          <p>All you need to cut last.</p>
           <a className="footer-email" href={`mailto:${businessEmail}`}>{businessEmail}</a>
         </div>
         <nav className="footer-column" aria-label="Shop">
@@ -21,7 +21,8 @@ export default function SiteFooter({ departments, brands }: { departments: NavDe
         <nav className="footer-column" aria-label="Steel, wood and granite">
           <h2>Steel, wood and granite</h2>
           {materials.map((material) => <Link key={material.id} href={`/materials/${material.id}`}>{material.name}</Link>)}
-          <Link href="/project">Get a quote</Link>
+          <Link href="/materials/steel">Price steel cut to size</Link>
+          <Link href="/project">Send a requirement</Link>
           <Link href="/business">Trade and bulk</Link>
         </nav>
         <nav className="footer-column" aria-label="Help">
