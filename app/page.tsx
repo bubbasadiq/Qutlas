@@ -1,41 +1,131 @@
 import Link from 'next/link';
+import { getHomeData } from './lib/home';
+import { ProductGrid } from './shop/ProductGrid';
+import ProductImage from './shop/ProductImage';
+import { SearchForm } from './shop/SearchForm';
 import { materials } from './site-data';
 
-const steps = [
-  ['01', 'Start anywhere', 'Choose a material, share a drawing, or describe the thing you want to make.'],
-  ['02', 'Define the requirement', 'Add dimensions, grade or quality where known, quantity and intended use.'],
-  ['03', 'Review the details', 'We review the request and confirm what can be supplied or made, along with price and timing.'],
-  ['04', 'Make it real', 'Proceed when the scope, price, delivery and production details are agreed.'],
+export const dynamic = 'force-static';
+
+const quickLinks = [
+  { label: 'Cordless tools', href: '/shop/cordless-power-tools' },
+  { label: 'Hand tools', href: '/shop/hand-tools' },
+  { label: 'Lighting', href: '/shop/lighting-and-electrical' },
+  { label: 'Safety and workwear', href: '/shop/safety-and-workwear' },
+  { label: 'Steel cut to size', href: '/materials/steel' },
 ];
 
-const useCases = [
-  { number: '01', title: 'Construction & architecture', text: 'Materials, made-to-measure parts and project requirements.', tag: 'Build' },
-  { number: '02', title: 'Robotics & mechanics', text: 'Frames, brackets, plates, housings and mechanical components.', tag: 'Engineer' },
-  { number: '03', title: 'Product design', text: 'Turn a sketch, prototype or product idea into a clear request.', tag: 'Develop' },
-  { number: '04', title: 'Furniture & interiors', text: 'Material forms and components for furniture, fittings and spaces.', tag: 'Design' },
-  { number: '05', title: 'Makers & inventors', text: 'Start with what you know, even if you do not have a finished drawing.', tag: 'Explore' },
-  { number: '06', title: 'Repair & small industry', text: 'Find material and parts for maintenance, modification and practical work.', tag: 'Repair' },
+const promises = [
+  { title: 'Prices include VAT', text: 'The price you see is the price you pay for the item, with 7.5% VAT inside.' },
+  { title: 'Delivery across Nigeria', text: 'From ₦5,000 per order, shown at checkout before you pay.' },
+  { title: 'Pay your way', text: 'Card, bank transfer or USSD, secured by Paystack.' },
+  { title: 'Trade and bulk orders', text: 'Send your list for one quote on stock, pricing and delivery.' },
 ];
 
-export default function Home() {
-  return <main>
-    <section className="hero-band" aria-labelledby="hero-title">
-      <div className="hero-copy"><h1 id="hero-title">From raw material<br />to <em>real things.</em></h1><div className="hero-actions"><Link className="primary-button" href="/shop">Shop tools and hardware</Link><a className="text-action" href="/project">Start a project</a></div></div>
-      <figure className="hero-image"><img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b4/Mechanical_workshop.jpg/1280px-Mechanical_workshop.jpg" alt="Working fabrication shop with materials and equipment." /></figure>
-    </section>
+const quoteSteps = [
+  { title: 'Choose the material and form', text: 'Sheet, plate, tube, timber board or granite slab.' },
+  { title: 'Add sizes and quantities', text: 'Type them in, or attach a drawing or photo.' },
+  { title: 'Get a confirmed quote', text: 'We reply within one working day with price, cutting and delivery.' },
+];
 
-    <section className="section materials-section" id="materials" aria-labelledby="materials-title"><div className="section-heading"><div><p className="eyebrow">Choose a starting point</p><h2 id="materials-title">What are you working with?</h2></div><p>Shop products with verified prices. If a material or specification is not listed, Qutlas keeps it out of checkout until its cost and availability are confirmed.</p></div><div className="material-grid">{materials.map((material, index) => <a className={`material-card material-card-${material.id}`} href={`/materials/${material.id}`} key={material.id}><div className="material-photo"><img src={material.image} alt={material.alt} loading={index > 0 ? 'lazy' : 'eager'} /><span className="material-number">0{index + 1}</span></div><div className="material-copy"><div className="material-title-row"><h3>{material.name}</h3></div><p>{material.description}</p><small>{material.detail}</small><span className="material-link">Explore {material.name}</span></div></a>)}</div><div className="section-tail-link"><Link className="text-action" href="/shop">View priced products</Link></div></section>
+export default async function Home() {
+  const data = await getHomeData();
 
-    <section className="use-cases-section section" aria-labelledby="use-cases-title"><div className="section-heading"><div><p className="eyebrow">Made for different kinds of work</p><h2 id="use-cases-title">Whatever you are trying to make.</h2></div><p>Qutlas is not limited to one trade. The starting point is your requirement, the material and the thing you want to create.</p></div><div className="use-cases-grid">{useCases.map((item) => <article className="use-case" key={item.number}><span className="use-case-number">{item.number} / {item.tag}</span><h3>{item.title}</h3><p>{item.text}</p><a href="/project" aria-label={`Start a project for ${item.title}`}>Start a request</a></article>)}</div></section>
+  return (
+    <main className="home">
+      <section className="home-hero" aria-labelledby="home-title">
+        <div className="home-hero-copy">
+          <h1 id="home-title">Tools, lighting and steel, delivered across Nigeria.</h1>
+          <SearchForm id="home-search" className="home-search" buttonLabel="Search" />
+          <nav className="home-quick" aria-label="Popular departments">
+            {quickLinks.map((link) => <Link key={link.href} href={link.href}>{link.label}</Link>)}
+          </nav>
+        </div>
+        {data && data.wall.length > 0 && (
+          <div className="home-wall" aria-hidden="true">
+            {data.wall.map((product, index) => (
+              <Link key={product.id} href={`/shop/products/${product.handle}`} className={`home-wall-tile tile-${index}`} tabIndex={-1}>
+                <ProductImage image={product.featuredImage} title={product.title} sizes="180px" priority={index < 6} />
+              </Link>
+            ))}
+          </div>
+        )}
+      </section>
 
-    <section className="start-section" id="start" aria-labelledby="start-title"><div className="section-heading"><div><p className="eyebrow">No perfect brief required</p><h2 id="start-title">Start with what you have.</h2></div><p>A drawing helps, but it is not a prerequisite. You can describe the idea and build the specification as you go.</p></div><div className="start-grid"><a className="start-route" href="/project?startMode=drawing"><span className="route-icon" aria-hidden="true">01</span><div><h3>I have a drawing or design</h3><p>Share a drawing, reference image or project file and tell us what you need made.</p></div><span className="route-action">Start with a file</span></a><a className="start-route" href="/project?startMode=description"><span className="route-icon" aria-hidden="true">02</span><div><h3>I have an idea or requirement</h3><p>Describe the part or project in plain language. Add dimensions and quantity when you know them.</p></div><span className="route-action">Describe it</span></a></div></section>
+      <section className="home-promises" aria-label="Why buy from Qutlas">
+        {promises.map((item) => <div key={item.title}><h2>{item.title}</h2><p>{item.text}</p></div>)}
+      </section>
 
-    <section className="how-section section" id="how-it-works" aria-labelledby="how-title"><div className="how-intro"><p className="eyebrow">A clear process</p><h2 id="how-title">From a requirement to a result.</h2><p>We separate your initial idea from the details that must be confirmed before anything is ordered or made.</p><a className="text-action" href="/how-it-works">How Qutlas works</a></div><ol className="steps-list">{steps.map(([number, title, description]) => <li key={number}><span className="step-number">{number}</span><div><h3>{title}</h3><p>{description}</p></div></li>)}</ol></section>
+      {data && data.departments.length > 0 && (
+        <section className="home-section" aria-labelledby="departments-title">
+          <div className="home-section-head">
+            <h2 id="departments-title">Shop by department</h2>
+            <Link className="home-more" href="/shop">All {data.total} products</Link>
+          </div>
+          <div className="home-departments">
+            {data.departments.map((department) => (
+              <Link key={department.href} href={department.href} className="home-department">
+                <div className="home-department-image"><ProductImage image={department.image} title={department.title} sizes="200px" /></div>
+                <h3>{department.title}</h3>
+                <p>{department.count} products</p>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
-    <section className="lab-feature" aria-labelledby="lab-title"><div className="lab-feature-image"><img src="https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?auto=format&fit=crop&w=1400&q=85" alt="People working on a technical prototype at a workbench." loading="lazy" /></div><div className="lab-feature-copy"><p className="eyebrow">A Qutlas programme</p><h2 id="lab-title">A place to learn by making.</h2><p>Qutters Lab is a lab-space concept designed to come to hubs and institutions, connecting people with practical experimentation, prototyping and the confidence to build.</p><div className="lab-feature-actions"><a className="light-button" href="/qutters-lab">Explore Qutters Lab</a><a className="lab-text-link" href="/qutters-lab#host">Host a lab</a></div><small>Programme and host locations are subject to development and confirmation.</small></div></section>
+      {data?.rows.map((row) => (
+        <section className="home-section" key={row.handle} aria-labelledby={`row-${row.handle}`}>
+          <div className="home-section-head">
+            <h2 id={`row-${row.handle}`}>{row.title}</h2>
+            <Link className="home-more" href={`/shop/${row.handle}`}>See all</Link>
+          </div>
+          <ProductGrid products={row.products} />
+        </section>
+      ))}
 
-    <section className="business-band" id="business" aria-labelledby="business-title"><div className="business-mark" aria-hidden="true">Q.</div><div className="business-copy"><p className="eyebrow">For teams and organisations</p><h2 id="business-title">Bring the whole requirement together.</h2><p>For procurement teams, workshops, design studios, manufacturers and project leads. Organise materials, components and custom work around one clear brief.</p></div><div className="business-actions"><a className="light-button" href="/business">Explore business requests</a></div></section>
+      {data && data.brands.length > 0 && (
+        <section className="home-section" aria-labelledby="brands-title">
+          <div className="home-section-head"><h2 id="brands-title">Shop by brand</h2></div>
+          <div className="home-brands">
+            {data.brands.map((brand) => (
+              <Link key={brand.href} href={brand.href} className="home-brand">
+                <div className="home-brand-images">{brand.images.map((image) => <div key={image.url}><ProductImage image={image} title={brand.title} sizes="120px" /></div>)}</div>
+                <h3>{brand.title}</h3>
+                <p>{brand.count} products</p>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
-    <section className="final-cta section"><div><p className="eyebrow">Start anywhere</p><h2>What do you want to make?</h2><p>Choose a material, share a drawing, or tell us what you have in mind.</p></div><div className="final-actions"><a className="primary-button" href="/project">Start a project</a><Link className="text-action" href="/shop">Explore the shop</Link></div></section>
-  </main>;
+      <section className="home-materials" aria-labelledby="materials-title">
+        <div className="home-materials-copy">
+          <h2 id="materials-title">Steel, wood and granite, cut to your size.</h2>
+          <ol className="home-steps">
+            {quoteSteps.map((step, index) => <li key={step.title}><span>{index + 1}</span><div><h3>{step.title}</h3><p>{step.text}</p></div></li>)}
+          </ol>
+          <Link className="primary-button home-materials-cta" href="/project">Get a quote</Link>
+        </div>
+        <div className="home-materials-cards">
+          {materials.map((material) => (
+            <Link key={material.id} href={`/materials/${material.id}`} className="home-material">
+              <img src={material.image} alt={material.alt} loading="lazy" />
+              <span>{material.name}</span>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <section className="home-trade" aria-labelledby="trade-title">
+        <h2 id="trade-title">Buying for a site, a workshop or a company?</h2>
+        <ul>
+          <li>One quote for your whole list</li>
+          <li>Pricing for bulk and repeat orders</li>
+          <li>Delivery to site, anywhere in Nigeria</li>
+        </ul>
+        <Link className="primary-button" href="/business">Request a trade quote</Link>
+      </section>
+    </main>
+  );
 }
