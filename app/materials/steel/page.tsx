@@ -14,12 +14,11 @@ export default function SteelPage() {
       <p className="steel-intro">Enter your parts. You get the full price and a delivery date straight away, and we start buying your steel as soon as you pay. Mild steel, cut to size in Abuja.</p>
       <SteelPricer />
       <section className="steel-how" aria-labelledby="steel-how-title">
-        <h2 id="steel-how-title">How your price is worked out</h2>
+        <h2 id="steel-how-title">What your price covers</h2>
         <ul>
-          <li>We buy your steel from the market for your order. Lengths are charged as whole 6m lengths and sheet in quarter sheets of 1220 x 610mm, and the offcuts are delivered with your parts.</li>
-          <li>Cutting, sawing and bending are done on machines we rent from partner workshops. Each machine your order needs adds one booking and the transport to get your steel there.</li>
-          <li>Machine work is charged by the metre of cut, by the saw cut, by the bend and by the hole. VAT and the payment fee are included in the total.</li>
-          <li>Your date allows a day to buy the steel, a day for each machine and a day in reserve. If we cannot buy your steel at the price shown, we refund you in full.</li>
+          <li>Your price covers the steel, cutting, delivery and VAT. Nothing is added later.</li>
+          <li>Lengths are cut from 6m stock and sheet from quarter sheets. The offcuts are yours and come with your order.</li>
+          <li>If we cannot buy your steel at the price you paid, we refund you in full.</li>
           <li>Need a shape that is not a rectangle or a disc? <Link href="/project?material=steel">Send us the drawing</Link> and we will price it within one working day.</li>
         </ul>
       </section>

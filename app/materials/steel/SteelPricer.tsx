@@ -5,7 +5,7 @@ import { businessEmail, makeReference } from '../../lib/email-form';
 import { flushOutbox, sendOrder } from '../../lib/order-outbox';
 import { paystackPublicKey, whatsappLink, whatsappNumber } from '../../lib/site-config';
 import {
-  formatDay, formatNaira, kindNames, lineErrors, quoteOrder, ratesUpdated, sections, sheetGauges,
+  formatDay, formatNaira, kindNames, lineErrors, quoteOrder, sections, sheetGauges,
   type CutLine, type LengthLine, type OrderOptions, type SectionKind, type SheetLine, type StockKind,
 } from '../../lib/steel';
 import { steelRates } from '../../lib/steel-rates';
@@ -22,6 +22,16 @@ const firstSection = (kind: SectionKind) => sections.find((section) => section.k
 
 const newSheet = (): SheetLine => ({ type: 'sheet', thickness: 2, shape: 'rectangle', width: 500, length: 1000, holes: 0, holeDiameter: 10, bends: 0, quantity: 1 });
 const newLength = (kind: SectionKind): LengthLine => ({ type: 'length', sectionId: firstSection(kind), length: 1000, ends: 'square', holes: 0, quantity: 1 });
+
+// Customers see one price per part. Buying, machine bookings and the payment fee are shared across the parts
+// by value, so the parts add up to the total; the cost detail goes to the order email, not the page.
+function partPrices(order: ReturnType<typeof quoteOrder>) {
+  const partsTotal = order.total - order.primer - (order.delivery ?? 0);
+  const base = order.lines.reduce((sum, line) => sum + line.price, 0) || 1;
+  const shares = order.lines.map((line) => Math.round((partsTotal * line.price) / base / 10) * 10);
+  const allButLast = shares.slice(0, -1).reduce((sum, share) => sum + share, 0);
+  return { partsTotal, prices: shares.map((share, index) => (index === shares.length - 1 ? partsTotal - allButLast : share)) };
+}
 
 const toNumber = (value: string) => (value.trim() === '' ? NaN : Number(value));
 
@@ -84,13 +94,13 @@ export default function SteelPricer() {
 
   const draftErrors = lineErrors(draft);
   const order = useMemo(() => quoteOrder(lines, options, now ?? new Date()), [lines, options, now]);
-  // What adding this part would do to the order total, so shared costs are shown honestly.
-  const draftAdds = useMemo(() => {
+  // The price this part would show in the cut list once added.
+  const draftPrice = useMemo(() => {
     if (draftErrors.length) return null;
-    const withDraft = quoteOrder([...lines, draft], options, now ?? new Date());
-    return { amount: withDraft.total - order.total, weightKg: withDraft.lines[withDraft.lines.length - 1]?.weightKg ?? 0 };
-  }, [draft, draftErrors.length, lines, options, now, order.total]);
-  const machineNames = order.machines.map((id) => steelRates.machines[id].name.toLowerCase());
+    const prices = partPrices(quoteOrder([...lines, draft], options, now ?? new Date())).prices;
+    return prices[prices.length - 1];
+  }, [draft, draftErrors.length, lines, options, now]);
+  const { partsTotal, prices: shown } = useMemo(() => partPrices(order), [order]);
 
   const chooseKind = (next: StockKind) => {
     setKind(next);
@@ -108,13 +118,11 @@ export default function SteelPricer() {
 
   const orderText = (reference: string) => [
     `Steel order ${reference}`,
-    ...order.lines.map((line, index) => `${index + 1}. ${line.title}: ${line.detail}. ${formatNaira(line.price)}`),
+    ...order.lines.map((line, index) => `${index + 1}. ${line.title}: ${line.detail}. ${formatNaira(shown[index])}`),
     options.primer ? `Red oxide primer: ${formatNaira(order.primer)}` : 'Finish: as supplied, no primer',
     options.delivery === 'abuja' ? `Delivery in Abuja: ${order.delivery === null ? 'to be confirmed' : formatNaira(order.delivery)}` : 'Collection from the Qutlas workshop',
     `Total: ${formatNaira(order.total)}, including VAT`,
-    `Buying, transport and machine bookings: ${formatNaira(order.setup)}`,
-    `Steel bought: ${order.buying.join('; ')}. Offcuts come with the order.`,
-    `Weight: about ${Math.round(order.weightKg)}kg`,
+    'Offcuts come with the order.',
     `${options.delivery === 'abuja' ? 'Delivery' : 'Ready to collect'}: ${formatDay(order.arrivalDate)}`,
   ].join('\n');
 
@@ -139,6 +147,7 @@ export default function SteelPricer() {
           `Market trip, handling and bookings: ${formatNaira(order.setupCost)} (cost)`,
           `Estimated cost for the tracker: ${formatNaira(order.setupCost + order.lines.reduce((sum, line) => sum + line.materialCost + line.processCost, 0))}`,
           `Promised for: ${formatDay(order.arrivalDate)}`,
+          `Steel to buy: ${order.buying.join('; ')}. About ${Math.round(order.weightKg)}kg delivered.`,
           `Machines to book: ${order.machines.length ? order.machines.map((id) => steelRates.machines[id].name).join(', ') : 'none'}`,
           `Rates dated ${steelRates.updated}. Contingency ${steelRates.contingency * 100}%, margin ${steelRates.margin * 100}%.`,
         ].join('\n'),
@@ -278,8 +287,8 @@ export default function SteelPricer() {
           )}
 
           <div className="steel-add-row" aria-live="polite">
-            {draftErrors.length ? <p className="steel-error">{draftErrors[0]}</p> : draftAdds && (
-              <p className="steel-line-price">{lines.length ? 'Adds ' : ''}<strong>{formatNaira(draftAdds.amount)}</strong> {lines.length ? 'to your order' : 'with buying, machine bookings and delivery'}, about {draftAdds.weightKg.toFixed(1)}kg</p>
+            {draftErrors.length ? <p className="steel-error">{draftErrors[0]}</p> : draftPrice !== null && (
+              <p className="steel-line-price"><strong>{formatNaira(draftPrice)}</strong> for {draft.quantity === 1 ? 'this part' : `these ${draft.quantity} parts`}</p>
             )}
             <button type="button" className="primary-button" onClick={addLine} disabled={draftErrors.length > 0}>Add to cut list</button>
           </div>
@@ -294,10 +303,9 @@ export default function SteelPricer() {
                   <div>
                     <h3>{line.title}</h3>
                     <p>{line.detail}</p>
-                    <p className="steel-note">About {line.weightKg.toFixed(1)}kg</p>
                   </div>
                   <div className="steel-line-end">
-                    <strong>{formatNaira(line.price)}</strong>
+                    <strong>{formatNaira(shown[index] ?? line.price)}</strong>
                     <button type="button" onClick={() => removeLine(index)} aria-label={`Remove ${line.title}`}>Remove</button>
                   </div>
                 </li>
@@ -322,22 +330,14 @@ export default function SteelPricer() {
         <h2 id="steel-total">Your price</h2>
         {lines.length === 0 ? <p className="steel-empty">Your total and delivery date appear here.</p> : (
           <>
+            <p className="steel-big">{formatNaira(order.total)}</p>
+            {now && <p className="steel-date">{options.delivery === 'abuja' ? 'Delivered by' : 'Ready to collect by'} <strong>{formatDay(order.arrivalDate)}</strong></p>}
             <dl>
-              <div><dt>Steel and machine work</dt><dd>{formatNaira(order.steel)}</dd></div>
-              <div><dt>Buying, transport and machine bookings</dt><dd>{formatNaira(order.setup)}</dd></div>
+              <div><dt>Parts</dt><dd>{formatNaira(partsTotal)}</dd></div>
               {options.primer && <div><dt>Primer</dt><dd>{formatNaira(order.primer)}</dd></div>}
-              <div><dt>{options.delivery === 'abuja' ? 'Delivery in Abuja' : 'Collection'}</dt><dd>{order.delivery === null ? 'Ask us' : order.delivery ? formatNaira(order.delivery) : 'Free'}</dd></div>
-              <div><dt>Payment fee</dt><dd>{formatNaira(order.fee)}</dd></div>
-              <div className="steel-grand"><dt>Total</dt><dd>{formatNaira(order.total)}</dd></div>
+              <div><dt>{options.delivery === 'abuja' ? 'Delivery' : 'Collection'}</dt><dd>{order.delivery === null ? 'Ask us' : order.delivery ? formatNaira(order.delivery) : 'Free'}</dd></div>
             </dl>
-            <p className="steel-note">Includes {formatNaira(order.vatIncluded)} VAT.</p>
-            <div className="steel-buying">
-              <h3>What we buy for you</h3>
-              <ul>{order.buying.map((item) => <li key={item}>{item}</li>)}</ul>
-              <p>{machineNames.length ? `Worked on the ${machineNames.join(' and the ')}. ` : ''}Offcuts come with your order, about {Math.round(order.weightKg)}kg in all.</p>
-            </div>
-            {now && <p className="steel-date">{options.delivery === 'abuja' ? 'Delivered' : 'Ready to collect'} by <strong>{formatDay(order.arrivalDate)}</strong>. Orders paid after noon start the next working day.</p>}
-            <p className="steel-note">Prices set on {formatDay(ratesUpdated)}. If we cannot buy your steel at this price, we refund you in full.</p>
+            <p className="steel-note">VAT included. Offcuts come with your order. If we cannot buy your steel at this price, we refund you in full.</p>
             {order.belowMinimum && <p className="steel-error">The smallest order is {formatNaira(steelRates.minimumOrder)}. Add more parts to continue.</p>}
             {order.delivery === null && <p className="steel-error">This order is over 1 tonne. Send it on WhatsApp or by email and we will price delivery.</p>}
           </>
@@ -353,7 +353,7 @@ export default function SteelPricer() {
             <button type="submit" className="primary-button steel-pay" disabled={stage.kind === 'paying' || stage.kind === 'sending'}>
               {stage.kind === 'paying' ? 'Opening payment' : stage.kind === 'sending' ? 'Sending your order' : paystackPublicKey ? `Pay ${formatNaira(order.total)}` : 'Place order'}
             </button>
-            <p className="steel-note">{paystackPublicKey ? 'Card, bank transfer or USSD, secured by Paystack. Cutting starts once payment clears.' : 'We will call to confirm, then send a payment link. Cutting starts once you pay.'}</p>
+            <p className="steel-note">{paystackPublicKey ? 'Card, bank transfer or USSD, secured by Paystack. We buy your steel once payment clears.' : 'We will call to confirm, then send a payment link. We buy your steel once you pay.'}</p>
             {showMissing && missing.length > 0 && <p className="steel-error" role="alert">Please add {missing.join(', ')}.</p>}
             {stage.kind === 'error' && <p className="steel-error" role="alert">{stage.message}</p>}
           </form>
