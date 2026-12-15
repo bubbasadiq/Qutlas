@@ -54,7 +54,7 @@ export default async function CollectionPage({ params }: Props) {
       {collection.products.length ? <CollectionBrowser products={collection.products} /> : (
         <div className="shop-empty">
           <h2>Nothing here yet</h2>
-          <p>We are adding stock to this category. <Link href="/shop">Browse the rest of the shop</Link> or <Link href="/business">ask us to source it</Link>.</p>
+          <p>Products are on their way. <Link href="/shop">Browse the shop</Link> or <Link href="/project">send a requirement</Link>.</p>
         </div>
       )}
     </main>

@@ -2,7 +2,6 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import { materials } from './site-data';
 import { HeaderCartLink } from './shop/ShopifyCart';
 import { SearchForm } from './shop/SearchForm';
 
@@ -69,12 +68,14 @@ export default function SiteHeader({ departments, brands }: { departments: NavDe
           <button type="button" className="nav-trigger" aria-expanded={openMenu === 'materials'} aria-controls="materials-menu" onClick={() => toggle('materials')}>Steel, wood and granite <span className="dropdown-chevron" aria-hidden="true" /></button>
           {openMenu === 'materials' && (
             <div className="nav-popover" id="materials-menu">
-              {materials.map((material) => <Link href={`/materials/${material.id}`} key={material.id} onClick={close}>{material.name}<small>{material.detail}</small></Link>)}
-              <Link className="popover-all" href="/project" onClick={close}>Get a quote</Link>
+              <Link href="/materials/steel" onClick={close}>Steel cut to size</Link>
+              <Link href="/materials/wood" onClick={close}>Wood</Link>
+              <Link href="/materials/granite" onClick={close}>Granite</Link>
+              <Link className="popover-all" href="/project" onClick={close}>Send a requirement</Link>
             </div>
           )}
         </div>
-        <Link href="/business" onClick={close}>Trade and bulk</Link>
+        <Link href="/business" onClick={close}>Trade</Link>
       </nav>
 
       <SearchForm id="header-search" className="header-search" buttonLabel="Search" />
@@ -90,11 +91,13 @@ export default function SiteHeader({ departments, brands }: { departments: NavDe
           </div></details>
           <details><summary>Brands</summary><div>{brands.map((brand) => <Link href={brand.href} key={brand.href} onClick={close}>{brand.title}</Link>)}</div></details>
           <details><summary>Steel, wood and granite</summary><div>
-            {materials.map((material) => <Link href={`/materials/${material.id}`} key={material.id} onClick={close}>{material.name}</Link>)}
-            <Link href="/project" onClick={close}>Get a quote</Link>
+            <Link href="/materials/steel" onClick={close}>Steel cut to size</Link>
+            <Link href="/materials/wood" onClick={close}>Wood</Link>
+            <Link href="/materials/granite" onClick={close}>Granite</Link>
+            <Link href="/project" onClick={close}>Send a requirement</Link>
           </div></details>
-          <Link href="/business" onClick={close}>Trade and bulk</Link>
-          <Link href="/delivery-and-returns" onClick={close}>Delivery, payment and returns</Link>
+          <Link href="/business" onClick={close}>Trade</Link>
+          <Link href="/delivery-and-returns" onClick={close}>Delivery and returns</Link>
           <Link href="/faqs" onClick={close}>Questions</Link>
         </nav>
       )}

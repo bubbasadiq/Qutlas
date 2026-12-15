@@ -8,13 +8,14 @@ import { ShopifyCartProvider } from './shop/ShopifyCart';
 import './shop/shop.css';
 import './home.css';
 import './materials/steel/steel.css';
+import './pages.css';
 
 export const metadata: Metadata = {
-  title: 'Qutlas | Tools, lighting and steel, delivered across Nigeria',
-  description: 'Shop power tools, hand tools, lighting and safety gear with prices that include VAT, or get steel, wood and granite cut to size. Delivery across Nigeria.',
+  title: 'Qutlas | Tell us what you need. We make it.',
+  description: 'Steel, wood and granite made to your sizes, steel priced in seconds, and tools and equipment delivered across Nigeria.',
   openGraph: {
-    title: 'Qutlas | Tools, lighting and steel, delivered across Nigeria',
-    description: 'Power tools, hand tools, lighting and safety gear, plus steel, wood and granite cut to size.',
+    title: 'Qutlas | Tell us what you need. We make it.',
+    description: 'Steel, wood and granite made to your sizes, and tools and equipment delivered across Nigeria.',
     type: 'website',
   },
 };

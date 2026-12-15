@@ -1,6 +1,5 @@
 import Link from 'next/link';
 import type { NavBrand, NavDepartment } from './SiteHeader';
-import { materials } from './site-data';
 
 const businessEmail = process.env.NEXT_PUBLIC_BUSINESS_EMAIL || 'hello@qutlas.com';
 
@@ -20,16 +19,17 @@ export default function SiteFooter({ departments, brands }: { departments: NavDe
         </nav>
         <nav className="footer-column" aria-label="Steel, wood and granite">
           <h2>Steel, wood and granite</h2>
-          {materials.map((material) => <Link key={material.id} href={`/materials/${material.id}`}>{material.name}</Link>)}
-          <Link href="/materials/steel">Price steel cut to size</Link>
+          <Link href="/materials/steel">Steel cut to size</Link>
+          <Link href="/materials/wood">Wood</Link>
+          <Link href="/materials/granite">Granite</Link>
           <Link href="/project">Send a requirement</Link>
-          <Link href="/business">Trade and bulk</Link>
         </nav>
         <nav className="footer-column" aria-label="Help">
           <h2>Help</h2>
-          <Link href="/delivery-and-returns">Delivery, payment and returns</Link>
+          <Link href="/business">Trade accounts</Link>
+          <Link href="/delivery-and-returns">Delivery and returns</Link>
           <Link href="/faqs">Questions</Link>
-          <Link href="/about">About Qutlas</Link>
+          <Link href="/about">About</Link>
           <Link href="/qutters-lab">Qutters Lab</Link>
           <a href={`mailto:${businessEmail}`}>Contact us</a>
         </nav>

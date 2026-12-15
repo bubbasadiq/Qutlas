@@ -7,16 +7,16 @@ import { materials } from './site-data';
 export const dynamic = 'force-static';
 
 const ways = [
-  { title: 'Make something', text: 'Parts and products from your description, drawing or photo. Cut, bent, drilled, welded and finished.', action: 'Send a requirement', href: '/project' },
-  { title: 'Steel cut to size', text: 'Sheet, plate, angle, flat bar, tube and pipe in your sizes. Priced in seconds, paid online, cut in Abuja.', action: 'Price my steel', href: '/materials/steel' },
-  { title: 'Shop the catalogue', text: 'Tools, hardware, lighting and equipment, ready to buy on their own and delivered across Nigeria.', action: 'Browse the catalogue', href: '/shop' },
+  { title: 'Make something', text: 'Parts and products from your description, drawing or photo, made and finished.', action: 'Send a requirement', href: '/project' },
+  { title: 'Steel cut to size', text: 'Sheet, plate, angle, flat bar, tube and pipe in your sizes, priced in seconds.', action: 'Price my steel', href: '/materials/steel' },
+  { title: 'Shop tools and equipment', text: 'Tools, hardware, lighting and equipment, delivered across Nigeria.', action: 'Browse the shop', href: '/shop' },
 ];
 
 const steps = [
-  { title: 'Send it', text: 'Describe it in words, or add a drawing, sketch or photo. No CAD needed.' },
-  { title: 'We price it', text: 'Steel cut to size is priced on the spot. Anything else comes back within one working day.' },
+  { title: 'Send it', text: 'In words, a drawing, a sketch or a photo.' },
+  { title: 'We price it', text: 'Steel on the spot. Everything else within one working day.' },
   { title: 'We make it', text: 'Cut, bent, welded and finished, to fit your specifications.' },
-  { title: 'You build', text: 'Delivered to you, ready to use. Nothing left for you to cut.' },
+  { title: 'You build', text: 'Delivered ready to use, with nothing left to cut.' },
 ];
 
 const fields = [
@@ -28,11 +28,6 @@ const fields = [
   { title: 'Furniture and interiors', text: 'Table frames, granite tops, shelving, doors and fittings.' },
 ];
 
-const forms: Record<string, string[]> = {
-  steel: ['Sheet', 'Plate', 'Angle', 'Flat bar', 'Square tube', 'Round pipe'],
-  wood: ['Boards', 'Plywood', 'Beams', 'Panels'],
-  granite: ['Slabs', 'Countertops', 'Tiles', 'Steps'],
-};
 
 export default async function Home() {
   const data = await getHomeData();
@@ -44,7 +39,7 @@ export default async function Home() {
         <div className="home-hero-inner">
           <h1 id="home-title">Tell us what you need.<br />We will make it.</h1>
           <HomeRequirement />
-          <p className="home-hero-alt">Not making anything? <Link href="/materials/steel">Price steel cut to size</Link> or <Link href="/shop">shop the catalogue</Link>.</p>
+          <p className="home-hero-alt">Not making anything? <Link href="/materials/steel">Price steel cut to size</Link> or <Link href="/shop">browse the shop</Link>.</p>
         </div>
       </section>
 
@@ -61,7 +56,7 @@ export default async function Home() {
       <section className="home-block" aria-labelledby="how-title">
         <h2 id="how-title" className="home-h2">How it works</h2>
         <ol className="home-how">
-          {steps.map((step, index) => <li key={step.title}><span>{String(index + 1).padStart(2, '0')}</span><h3>{step.title}</h3><p>{step.text}</p></li>)}
+          {steps.map((step, index) => <li key={step.title}><span>{index + 1}</span><h3>{step.title}</h3><p>{step.text}</p></li>)}
         </ol>
       </section>
 
@@ -82,13 +77,10 @@ export default async function Home() {
         <div className="home-mats">
           {materials.map((material) => (
             <div key={material.id} className="home-mat">
-              <img src={material.image} alt={material.alt} loading="lazy" />
               <div>
                 <h3>{material.name}</h3>
-                <ul>{(forms[material.id] ?? []).map((form) => <li key={form}>{form}</li>)}</ul>
-                {material.id === 'steel'
-                  ? <Link className="home-mat-action" href="/materials/steel">Price my steel now</Link>
-                  : <Link className="home-mat-action is-quiet" href={`/project?material=${material.id}`}>Request {material.name.toLowerCase()}</Link>}
+                <ul>{material.forms.map((form) => <li key={form}>{form}</li>)}</ul>
+                <Link className={material.id === 'steel' ? 'primary-button' : 'secondary-button'} href={material.href}>{material.id === 'steel' ? 'Price my steel' : `See ${material.name.toLowerCase()}`}</Link>
               </div>
             </div>
           ))}
@@ -98,7 +90,7 @@ export default async function Home() {
       {products.length > 0 && (
         <section className="home-block" aria-labelledby="catalogue-title">
           <div className="home-block-head">
-            <h2 id="catalogue-title" className="home-h2">The catalogue</h2>
+            <h2 id="catalogue-title" className="home-h2">The shop</h2>
             <Link className="home-more" href="/shop">All {data?.total} products</Link>
           </div>
           {data && data.departments.length > 0 && (
@@ -117,7 +109,7 @@ export default async function Home() {
           <li>Pricing for bulk and repeat orders</li>
           <li>Delivery to site</li>
         </ul>
-        <Link className="primary-button" href="/business">Open a trade account</Link>
+        <Link className="primary-button" href="/business">Get a trade quote</Link>
       </section>
 
       <section className="home-name" aria-label="The name">
