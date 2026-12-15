@@ -1,6 +1,8 @@
 // Instant pricing for steel cut to size. Pure functions, no network: the same code runs in the browser and in tests.
 import { steelRates, type SteelRates } from './steel-rates.ts';
 
+export const ratesUpdated = new Date(`${steelRates.updated}T00:00:00Z`);
+
 export type SectionKind = 'angle' | 'flat' | 'tube' | 'pipe';
 export type StockKind = 'sheet' | SectionKind;
 
@@ -73,25 +75,32 @@ export type CutLine = SheetLine | LengthLine;
 export type LineQuote = {
   title: string;
   detail: string;
-  weightKg: number;
-  materialCost: number;
-  processCost: number;
-  price: number; // including margin and VAT
+  weightKg: number; // weight of the finished parts
+  materialCost: number; // this line's share of the steel bought
+  processCost: number; // machine work charged by the machine owner, and our drilling
+  price: number; // material and work, with contingency, margin and VAT
   minutes: number;
-  stockNote: string;
 };
 
 export type OrderOptions = { primer: boolean; delivery: 'collect' | 'abuja' };
 
+export type MachineId = 'cutter' | 'saw' | 'brake';
+
 export type OrderQuote = {
   lines: LineQuote[];
-  weightKg: number;
-  goods: number; // lines plus primer, including VAT
+  buying: string[]; // what we buy from the market for this order
+  machines: MachineId[];
+  weightKg: number; // everything delivered, offcuts included
+  steel: number; // the lines, including VAT
+  setup: number; // market trip, handling and machine bookings, including VAT
+  setupCost: number; // the same, at cost
   primer: number;
+  goods: number; // steel + setup + primer
   delivery: number | null; // null: too heavy for the standard rates
   fee: number;
   total: number;
   vatIncluded: number;
+  workDays: number;
   readyDate: Date;
   arrivalDate: Date;
   belowMinimum: boolean;
@@ -159,82 +168,65 @@ export function packBars(pieces: number[], barLength: number, kerf: number) {
 
 const ceilTo = (value: number, step: number) => Math.ceil(value / step) * step;
 
-function sell(cost: number, rates: SteelRates) {
-  return cost * (1 + rates.margin) * (1 + rates.vat);
-}
+const uplift = (rates: SteelRates) => (1 + rates.contingency) * (1 + rates.margin) * (1 + rates.vat);
 
-export function quoteSheetLine(line: SheetLine, rates: SteelRates = steelRates): LineQuote {
-  const gauge = sheetGauges.find((item) => item.thickness === line.thickness)!;
+type Work = { process: number; minutes: number; machines: MachineId[] };
+
+function sheetWork(line: SheetLine, rates: SteelRates): Work & { fullSheet: boolean; needM2: number; rawM2: number } {
   const disc = line.shape === 'disc';
-  const areaM2 = disc ? Math.PI * (line.width / 2000) ** 2 : (line.width * line.length) / 1e6;
-  const boxM2 = disc ? (line.width / 1000) ** 2 : areaM2;
-  const fullSheet = !disc && Math.min(line.width, line.length) === rates.stock.sheet.width && Math.max(line.width, line.length) === rates.stock.sheet.length;
-  const chargedM2 = fullSheet ? areaM2 : boxM2 * (1 + rates.stock.nestAllowance);
-  const weightKg = areaM2 * gauge.kgPerM2 * line.quantity;
-  const materialCost = chargedM2 * gauge.kgPerM2 * rates.materialPerKg[gauge.rateKey] * line.quantity;
-
+  const rawM2 = disc ? Math.PI * (line.width / 2000) ** 2 : (line.width * line.length) / 1e6;
+  const boxM2 = disc ? (line.width / 1000) ** 2 : rawM2;
+  const { width: W, length: L } = rates.stock.sheet;
+  const fullSheet = !disc && Math.min(line.width, line.length) === W && Math.max(line.width, line.length) === L;
+  const needM2 = (fullSheet ? rawM2 : boxM2 * (1 + rates.stock.nestAllowance)) * line.quantity;
   const outline = fullSheet ? 0 : disc ? Math.PI * line.width : 2 * (line.width + line.length);
-  const holeCut = line.holes * Math.PI * line.holeDiameter;
-  const cutMetres = ((outline + holeCut) / 1000) * line.quantity;
+  const cutMetres = ((outline + line.holes * Math.PI * line.holeDiameter) / 1000) * line.quantity;
   const pierces = ((fullSheet ? 0 : 1) + line.holes) * line.quantity;
   const bends = line.bends * line.quantity;
   const cutRate = findRate(rates.cutPerMetre, 'upTo', line.thickness);
   const bendRate = bends ? findRate(rates.bendPerBend, 'upTo', line.thickness) : 0;
-  const processCost = cutMetres * cutRate + pierces * rates.piercePerHole + bends * bendRate + rates.setupPerLine;
-
   const m = rates.minutes;
-  const minutes = cutMetres * m.perCutMetre + pierces * m.perPierce + bends * m.perBend + m.perLine;
-  const sheetArea = (rates.stock.sheet.width * rates.stock.sheet.length) / 1e6;
-  const sheets = Math.max(1, Math.ceil((chargedM2 * line.quantity) / sheetArea - 1e-9));
-
-  const size = disc ? `${line.width}mm disc` : `${line.width} x ${line.length}mm`;
-  const extras = [line.holes ? `${line.holes} hole${line.holes > 1 ? 's' : ''} of ${line.holeDiameter}mm` : '', line.bends ? `${line.bends} bend${line.bends > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ');
+  const machines: MachineId[] = [];
+  if (cutMetres > 0) machines.push('cutter');
+  if (bends > 0) machines.push('brake');
   return {
-    title: `${gauge.label}, ${size}`,
-    detail: `${line.quantity} piece${line.quantity > 1 ? 's' : ''}${extras ? `, ${extras} each` : ''}`,
-    weightKg,
-    materialCost,
-    processCost,
-    price: ceilTo(sell(materialCost + processCost, rates), 10),
-    minutes,
-    stockNote: fullSheet ? `${line.quantity} full sheet${line.quantity > 1 ? 's' : ''}, no cutting` : `Nested on ${sheets} sheet${sheets > 1 ? 's' : ''}`,
+    process: cutMetres * cutRate + pierces * rates.piercePerHole + bends * bendRate,
+    minutes: cutMetres * m.perCutMetre + pierces * m.perPierce + bends * m.perBend,
+    machines,
+    fullSheet,
+    needM2,
+    rawM2: rawM2 * line.quantity,
   };
 }
 
-export function quoteLengthLine(line: LengthLine, rates: SteelRates = steelRates): LineQuote {
-  const section = sections.find((item) => item.id === line.sectionId)!;
-  const { barLength, kerf, keepOffcutFrom } = rates.stock;
-  const packed = packBars(Array(line.quantity).fill(line.length), barLength, kerf);
-  const scrapMm = packed.offcuts.filter((offcut) => offcut < keepOffcutFrom).reduce((sum, offcut) => sum + offcut, 0);
-  const usedMm = line.length * line.quantity + packed.cuts * kerf;
-  const weightKg = ((line.length * line.quantity) / 1000) * section.kgPerM;
-  const materialCost = ((usedMm + scrapMm) / 1000) * section.kgPerM * rates.materialPerKg[section.kind];
-
-  const sawRate = findRate(rates.sawCut, 'upToKgPerM', section.kgPerM);
-  const mitres = line.ends === 'mitre-both' ? 2 : line.ends === 'mitre-one' ? 1 : 0;
-  const mitreCuts = mitres * line.quantity;
+function lengthWork(line: LengthLine, section: Section, rates: SteelRates): Work {
+  const cuts = line.length < rates.stock.barLength ? line.quantity : 0;
+  const mitres = (line.ends === 'mitre-both' ? 2 : line.ends === 'mitre-one' ? 1 : 0) * line.quantity;
   const holes = line.holes * line.quantity;
-  const processCost = packed.cuts * sawRate + mitreCuts * sawRate * (1 + rates.mitreExtra) + holes * rates.drillPerHole + rates.setupPerLine;
-
+  const sawRate = findRate(rates.sawCut, 'upToKgPerM', section.kgPerM);
   const m = rates.minutes;
-  const minutes = (packed.cuts + mitreCuts) * m.perSawCut + holes * m.perHole + m.perLine;
-  const endNames = { square: 'square ends', 'mitre-one': 'one end mitred at 45°', 'mitre-both': 'both ends mitred at 45°' };
-  const kept = packed.offcuts.filter((offcut) => offcut >= keepOffcutFrom).length;
   return {
-    title: `${kindNames[section.kind] === 'Square and rectangular tube' ? 'Tube' : kindNames[section.kind]} ${section.label}`,
-    detail: `${line.quantity} x ${line.length}mm, ${endNames[line.ends]}${line.holes ? `, ${line.holes} hole${line.holes > 1 ? 's' : ''} each` : ''}`,
-    weightKg,
-    materialCost,
-    processCost,
-    price: ceilTo(sell(materialCost + processCost, rates), 10),
-    minutes,
-    stockNote: `Cut from ${packed.bars} length${packed.bars > 1 ? 's' : ''} of ${barLength / 1000}m${scrapMm ? `, ${Math.round(scrapMm)}mm scrap charged` : ''}${kept ? `, offcuts over ${keepOffcutFrom}mm kept by us` : ''}`,
+    process: cuts * sawRate + mitres * sawRate * (1 + rates.mitreExtra) + holes * rates.drillPerHole,
+    minutes: (cuts + mitres) * m.perSawCut + holes * m.perHole,
+    machines: cuts + mitres > 0 ? ['saw'] : [],
   };
 }
 
-export function quoteLine(line: CutLine, rates: SteelRates = steelRates) {
-  return line.type === 'sheet' ? quoteSheetLine(line, rates) : quoteLengthLine(line, rates);
+const endNames = { square: 'square ends', 'mitre-one': 'one end mitred at 45°', 'mitre-both': 'both ends mitred at 45°' };
+
+function describe(line: CutLine) {
+  if (line.type === 'sheet') {
+    const gauge = sheetGauges.find((item) => item.thickness === line.thickness)!;
+    const size = line.shape === 'disc' ? `${line.width}mm disc` : `${line.width} x ${line.length}mm`;
+    const extras = [line.holes ? `${line.holes} hole${line.holes > 1 ? 's' : ''} of ${line.holeDiameter}mm` : '', line.bends ? `${line.bends} bend${line.bends > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ');
+    return { title: `${gauge.label}, ${size}`, detail: `${line.quantity} piece${line.quantity > 1 ? 's' : ''}${extras ? `, ${extras} each` : ''}` };
+  }
+  const section = sections.find((item) => item.id === line.sectionId)!;
+  const kind = section.kind === 'tube' ? 'Tube' : kindNames[section.kind];
+  return { title: `${kind} ${section.label}`, detail: `${line.quantity} x ${line.length}mm, ${endNames[line.ends]}${line.holes ? `, ${line.holes} hole${line.holes > 1 ? 's' : ''} each` : ''}` };
 }
+
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 export function isWorkingDay(date: Date) {
   const day = date.getUTCDay();
@@ -268,14 +260,88 @@ export function paystackFee(amount: number, rates: SteelRates = steelRates) {
 
 export function quoteOrder(lines: CutLine[], options: OrderOptions, now = new Date(), rates: SteelRates = steelRates): OrderQuote {
   const errors = lines.flatMap((line) => lineErrors(line, rates));
-  const quotes = errors.length ? [] : lines.map((line) => quoteLine(line, rates));
-  const weightKg = quotes.reduce((sum, line) => sum + line.weightKg, 0);
-  const linesTotal = quotes.reduce((sum, line) => sum + line.price, 0);
-  const primer = options.primer ? ceilTo(sell(weightKg * rates.primerPerKg, rates), 10) : 0;
-  const goods = linesTotal + primer;
+  const valid = errors.length ? [] : lines;
+  const up = uplift(rates);
+  const machines = new Set<MachineId>();
+  const buying: string[] = [];
+  const material = valid.map(() => 0);
+  const process = valid.map(() => 0);
+  const minutes = valid.map(() => 0);
+  const weights = valid.map(() => 0);
+  let boughtKg = 0;
+
+  // Sheet: group by thickness, buy in quarter sheets, share the cost by the area each line needs.
+  const { width: W, length: L } = rates.stock.sheet;
+  const quarterM2 = (W * L) / 1e6 / rates.stock.sheetBuyStep;
+  const stepLength = L / rates.stock.sheetBuyStep;
+  for (const gauge of sheetGauges) {
+    const members = valid.map((line, index) => ({ line, index })).filter((item): item is { line: SheetLine; index: number } => item.line.type === 'sheet' && item.line.thickness === gauge.thickness);
+    if (!members.length) continue;
+    let need = 0;
+    let minUnits = 1;
+    const works = members.map(({ line, index }) => {
+      const work = sheetWork(line, rates);
+      need += work.needM2;
+      const long = line.shape === 'disc' ? line.width : Math.max(line.width, line.length);
+      minUnits = Math.max(minUnits, Math.ceil(long / stepLength - 1e-9));
+      process[index] = work.process;
+      minutes[index] = work.minutes;
+      weights[index] = work.rawM2 * gauge.kgPerM2;
+      work.machines.forEach((machine) => machines.add(machine));
+      return { index, work };
+    });
+    const units = Math.max(minUnits, Math.ceil(need / quarterM2 - 1e-9));
+    const kg = units * quarterM2 * gauge.kgPerM2;
+    boughtKg += kg;
+    const cost = kg * rates.materialPerKg[gauge.rateKey];
+    works.forEach(({ index, work }) => { material[index] = (cost * work.needM2) / need; });
+    const full = Math.floor(units / rates.stock.sheetBuyStep);
+    const rest = units % rates.stock.sheetBuyStep;
+    buying.push(`${gauge.label}: ${[full ? plural(full, 'full sheet') : '', rest ? plural(rest, 'quarter sheet') : ''].filter(Boolean).join(' and ')}`);
+  }
+
+  // Lengths: group by section, pack every piece onto whole 6m lengths, share the cost by length used.
+  for (const section of sections) {
+    const members = valid.map((line, index) => ({ line, index })).filter((item): item is { line: LengthLine; index: number } => item.line.type === 'length' && item.line.sectionId === section.id);
+    if (!members.length) continue;
+    const pieces = members.flatMap(({ line }) => Array(line.quantity).fill(line.length) as number[]);
+    const packed = packBars(pieces, rates.stock.barLength, rates.stock.kerf);
+    const kg = ((packed.bars * rates.stock.barLength) / 1000) * section.kgPerM;
+    boughtKg += kg;
+    const cost = kg * rates.materialPerKg[section.kind];
+    const used = members.reduce((sum, { line }) => sum + line.length * line.quantity, 0);
+    for (const { line, index } of members) {
+      const work = lengthWork(line, section, rates);
+      material[index] = (cost * line.length * line.quantity) / used;
+      process[index] = work.process;
+      minutes[index] = work.minutes;
+      weights[index] = ((line.length * line.quantity) / 1000) * section.kgPerM;
+      work.machines.forEach((machine) => machines.add(machine));
+    }
+    buying.push(`${kindNames[section.kind] === 'Square and rectangular tube' ? 'Tube' : kindNames[section.kind]} ${section.label}: ${plural(packed.bars, `length`)} of ${rates.stock.barLength / 1000}m`);
+  }
+
+  const quotes: LineQuote[] = valid.map((line, index) => ({
+    ...describe(line),
+    weightKg: weights[index],
+    materialCost: material[index],
+    processCost: process[index],
+    price: ceilTo((material[index] + process[index]) * up, 10),
+    minutes: minutes[index],
+  }));
+
+  const machineList = (['cutter', 'saw', 'brake'] as MachineId[]).filter((machine) => machines.has(machine));
+  const setupCost = valid.length
+    ? rates.sourcing.trip + boughtKg * rates.sourcing.handlingPerKg + machineList.reduce((sum, id) => sum + rates.machines[id].booking * rates.bookingShare + rates.machines[id].transport, 0)
+    : 0;
+  const setup = valid.length ? ceilTo(setupCost * up, 10) : 0;
+  const steel = quotes.reduce((sum, line) => sum + line.price, 0);
+  const partsKg = weights.reduce((sum, kg) => sum + kg, 0);
+  const primer = options.primer && valid.length ? ceilTo(partsKg * rates.primerPerKg * up, 10) : 0;
+  const goods = steel + setup + primer;
 
   let delivery: number | null = 0;
-  if (options.delivery === 'abuja') delivery = rates.abujaDelivery.find((band) => weightKg <= band.upToKg)?.fee ?? null;
+  if (options.delivery === 'abuja' && valid.length) delivery = rates.abujaDelivery.find((band) => boughtKg <= band.upToKg)?.fee ?? null;
 
   const beforeFee = goods + (delivery ?? 0);
   // Gross up so the fee Paystack takes is covered by the customer's payment.
@@ -283,21 +349,30 @@ export function quoteOrder(lines: CutLine[], options: OrderOptions, now = new Da
   const fee = beforeFee ? Math.min(grossed - beforeFee, rates.paystack.cap) : 0;
   const total = beforeFee ? ceilTo(beforeFee + fee, 100) : 0;
 
-  const minutes = quotes.reduce((sum, line) => sum + line.minutes, 0);
-  const workDays = Math.max(1, Math.ceil(minutes / rates.minutes.perDay)) + (options.primer ? 1 : 0);
+  // Lead time: a day to buy the steel, a day for each machine shop, extra days for long jobs, and a buffer.
+  const totalMinutes = minutes.reduce((sum, value) => sum + value, 0);
+  const d = rates.days;
+  const machineDays = Math.max(machineList.length * d.perMachine, Math.ceil(totalMinutes / rates.minutes.perDay));
+  const workDays = d.sourcing + machineDays + d.buffer + (options.primer ? d.primer : 0);
   const start = lagosDay(now, rates.orderCutoffHour);
   const readyDate = addWorkingDays(start, workDays);
-  const arrivalDate = options.delivery === 'abuja' ? addWorkingDays(readyDate, 1) : readyDate;
+  const arrivalDate = options.delivery === 'abuja' ? addWorkingDays(readyDate, d.delivery) : readyDate;
 
   return {
     lines: quotes,
-    weightKg,
-    goods,
+    buying,
+    machines: machineList,
+    weightKg: boughtKg,
+    steel,
+    setup,
+    setupCost,
     primer,
+    goods,
     delivery,
     fee: total - beforeFee,
     total,
     vatIncluded: Math.round((goods * rates.vat) / (1 + rates.vat)),
+    workDays,
     readyDate,
     arrivalDate,
     belowMinimum: quotes.length > 0 && total < rates.minimumOrder,

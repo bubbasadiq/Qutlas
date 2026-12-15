@@ -5,7 +5,7 @@ import { businessEmail, makeReference } from '../../lib/email-form';
 import { flushOutbox, sendOrder } from '../../lib/order-outbox';
 import { paystackPublicKey, whatsappLink, whatsappNumber } from '../../lib/site-config';
 import {
-  formatDay, formatNaira, kindNames, lineErrors, quoteLine, quoteOrder, sections, sheetGauges,
+  formatDay, formatNaira, kindNames, lineErrors, quoteOrder, ratesUpdated, sections, sheetGauges,
   type CutLine, type LengthLine, type OrderOptions, type SectionKind, type SheetLine, type StockKind,
 } from '../../lib/steel';
 import { steelRates } from '../../lib/steel-rates';
@@ -83,8 +83,14 @@ export default function SteelPricer() {
   }, []);
 
   const draftErrors = lineErrors(draft);
-  const draftQuote = draftErrors.length ? null : quoteLine(draft);
   const order = useMemo(() => quoteOrder(lines, options, now ?? new Date()), [lines, options, now]);
+  // What adding this part would do to the order total, so shared costs are shown honestly.
+  const draftAdds = useMemo(() => {
+    if (draftErrors.length) return null;
+    const withDraft = quoteOrder([...lines, draft], options, now ?? new Date());
+    return { amount: withDraft.total - order.total, weightKg: withDraft.lines[withDraft.lines.length - 1]?.weightKg ?? 0 };
+  }, [draft, draftErrors.length, lines, options, now, order.total]);
+  const machineNames = order.machines.map((id) => steelRates.machines[id].name.toLowerCase());
 
   const chooseKind = (next: StockKind) => {
     setKind(next);
@@ -106,6 +112,8 @@ export default function SteelPricer() {
     options.primer ? `Red oxide primer: ${formatNaira(order.primer)}` : 'Finish: as supplied, no primer',
     options.delivery === 'abuja' ? `Delivery in Abuja: ${order.delivery === null ? 'to be confirmed' : formatNaira(order.delivery)}` : 'Collection from the Qutlas workshop',
     `Total: ${formatNaira(order.total)}, including VAT`,
+    `Buying, transport and machine bookings: ${formatNaira(order.setup)}`,
+    `Steel bought: ${order.buying.join('; ')}. Offcuts come with the order.`,
     `Weight: about ${Math.round(order.weightKg)}kg`,
     `${options.delivery === 'abuja' ? 'Delivery' : 'Ready to collect'}: ${formatDay(order.arrivalDate)}`,
   ].join('\n');
@@ -126,7 +134,14 @@ export default function SteelPricer() {
         'Delivery address': options.delivery === 'abuja' ? customer.address : 'Collecting from the workshop',
         Notes: customer.notes,
         'Cut list': summary,
-        'Price check': order.lines.map((line, index) => `${index + 1}. material ${formatNaira(line.materialCost)} + processing ${formatNaira(line.processCost)} cost. ${line.stockNote}`).join('\n'),
+        'Cost check': [
+          ...order.lines.map((line, index) => `${index + 1}. steel ${formatNaira(line.materialCost)}, machine work ${formatNaira(line.processCost)} (cost)`),
+          `Market trip, handling and bookings: ${formatNaira(order.setupCost)} (cost)`,
+          `Estimated cost for the tracker: ${formatNaira(order.setupCost + order.lines.reduce((sum, line) => sum + line.materialCost + line.processCost, 0))}`,
+          `Promised for: ${formatDay(order.arrivalDate)}`,
+          `Machines to book: ${order.machines.length ? order.machines.map((id) => steelRates.machines[id].name).join(', ') : 'none'}`,
+          `Rates dated ${steelRates.updated}. Contingency ${steelRates.contingency * 100}%, margin ${steelRates.margin * 100}%.`,
+        ].join('\n'),
       },
       autoresponse: `Thank you for your order with Qutlas.\n\n${summary}\n\n${paystackReference ? 'Your payment has been received.' : 'We will call you to confirm the order and send a payment link.'} Questions? Reply to this email${whatsappNumber ? ' or message us on WhatsApp' : ''}.`,
     });
@@ -263,8 +278,8 @@ export default function SteelPricer() {
           )}
 
           <div className="steel-add-row" aria-live="polite">
-            {draftErrors.length ? <p className="steel-error">{draftErrors[0]}</p> : draftQuote && (
-              <p className="steel-line-price"><strong>{formatNaira(draftQuote.price)}</strong> for {draftQuote.detail.split(',')[0]}, about {draftQuote.weightKg.toFixed(1)}kg</p>
+            {draftErrors.length ? <p className="steel-error">{draftErrors[0]}</p> : draftAdds && (
+              <p className="steel-line-price">{lines.length ? 'Adds ' : ''}<strong>{formatNaira(draftAdds.amount)}</strong> {lines.length ? 'to your order' : 'with buying, machine bookings and delivery'}, about {draftAdds.weightKg.toFixed(1)}kg</p>
             )}
             <button type="button" className="primary-button" onClick={addLine} disabled={draftErrors.length > 0}>Add to cut list</button>
           </div>
@@ -279,7 +294,7 @@ export default function SteelPricer() {
                   <div>
                     <h3>{line.title}</h3>
                     <p>{line.detail}</p>
-                    <p className="steel-note">{line.stockNote}, about {line.weightKg.toFixed(1)}kg</p>
+                    <p className="steel-note">About {line.weightKg.toFixed(1)}kg</p>
                   </div>
                   <div className="steel-line-end">
                     <strong>{formatNaira(line.price)}</strong>
@@ -308,14 +323,21 @@ export default function SteelPricer() {
         {lines.length === 0 ? <p className="steel-empty">Your total and delivery date appear here.</p> : (
           <>
             <dl>
-              <div><dt>Steel and cutting</dt><dd>{formatNaira(order.goods - order.primer)}</dd></div>
+              <div><dt>Steel and machine work</dt><dd>{formatNaira(order.steel)}</dd></div>
+              <div><dt>Buying, transport and machine bookings</dt><dd>{formatNaira(order.setup)}</dd></div>
               {options.primer && <div><dt>Primer</dt><dd>{formatNaira(order.primer)}</dd></div>}
               <div><dt>{options.delivery === 'abuja' ? 'Delivery in Abuja' : 'Collection'}</dt><dd>{order.delivery === null ? 'Ask us' : order.delivery ? formatNaira(order.delivery) : 'Free'}</dd></div>
               <div><dt>Payment fee</dt><dd>{formatNaira(order.fee)}</dd></div>
               <div className="steel-grand"><dt>Total</dt><dd>{formatNaira(order.total)}</dd></div>
             </dl>
-            <p className="steel-note">Includes {formatNaira(order.vatIncluded)} VAT. Weight about {Math.round(order.weightKg)}kg.</p>
-            {now && <p className="steel-date">{options.delivery === 'abuja' ? 'Delivered' : 'Ready to collect'} <strong>{formatDay(order.arrivalDate)}</strong>. Orders paid after 2pm start the next working day.</p>}
+            <p className="steel-note">Includes {formatNaira(order.vatIncluded)} VAT.</p>
+            <div className="steel-buying">
+              <h3>What we buy for you</h3>
+              <ul>{order.buying.map((item) => <li key={item}>{item}</li>)}</ul>
+              <p>{machineNames.length ? `Worked on the ${machineNames.join(' and the ')}. ` : ''}Offcuts come with your order, about {Math.round(order.weightKg)}kg in all.</p>
+            </div>
+            {now && <p className="steel-date">{options.delivery === 'abuja' ? 'Delivered' : 'Ready to collect'} by <strong>{formatDay(order.arrivalDate)}</strong>. Orders paid after noon start the next working day.</p>}
+            <p className="steel-note">Prices set on {formatDay(ratesUpdated)}. If we cannot buy your steel at this price, we refund you in full.</p>
             {order.belowMinimum && <p className="steel-error">The smallest order is {formatNaira(steelRates.minimumOrder)}. Add more parts to continue.</p>}
             {order.delivery === null && <p className="steel-error">This order is over 1 tonne. Send it on WhatsApp or by email and we will price delivery.</p>}
           </>
