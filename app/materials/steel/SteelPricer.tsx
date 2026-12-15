@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { businessEmail, makeReference } from '../../lib/email-form';
+import { apiUrl, businessEmail, makeReference } from '../../lib/email-form';
 import { flushOutbox, sendOrder } from '../../lib/order-outbox';
 import { paystackPublicKey, whatsappLink, whatsappNumber } from '../../lib/site-config';
 import {
@@ -9,9 +9,11 @@ import {
   type CutLine, type LengthLine, type OrderOptions, type SectionKind, type SheetLine, type StockKind,
 } from '../../lib/steel';
 import { steelRates } from '../../lib/steel-rates';
+import { canOrder as orderIsPlaceable, costCheck, orderText as describeOrder, partPrices, type Customer } from '../../lib/steel-order';
 
 type PaystackTransaction = { reference: string };
-type PaystackPopup = { newTransaction: (options: Record<string, unknown>) => void };
+type PaystackCallbacks = { onSuccess: (transaction: PaystackTransaction) => void; onCancel: () => void; onError: (error: { message?: string }) => void };
+type PaystackPopup = { newTransaction: (options: Record<string, unknown>) => void; resumeTransaction: (accessCode: string, callbacks: PaystackCallbacks) => void };
 declare global {
   interface Window { PaystackPop?: new () => PaystackPopup }
 }
@@ -22,16 +24,6 @@ const firstSection = (kind: SectionKind) => sections.find((section) => section.k
 
 const newSheet = (): SheetLine => ({ type: 'sheet', thickness: 2, shape: 'rectangle', width: 500, length: 1000, holes: 0, holeDiameter: 10, bends: 0, quantity: 1 });
 const newLength = (kind: SectionKind): LengthLine => ({ type: 'length', sectionId: firstSection(kind), length: 1000, ends: 'square', holes: 0, quantity: 1 });
-
-// Customers see one price per part. Buying, machine bookings and the payment fee are shared across the parts
-// by value, so the parts add up to the total; the cost detail goes to the order email, not the page.
-function partPrices(order: ReturnType<typeof quoteOrder>) {
-  const partsTotal = order.total - order.primer - (order.delivery ?? 0);
-  const base = order.lines.reduce((sum, line) => sum + line.price, 0) || 1;
-  const shares = order.lines.map((line) => Math.round((partsTotal * line.price) / base / 10) * 10);
-  const allButLast = shares.slice(0, -1).reduce((sum, share) => sum + share, 0);
-  return { partsTotal, prices: shares.map((share, index) => (index === shares.length - 1 ? partsTotal - allButLast : share)) };
-}
 
 const toNumber = (value: string) => (value.trim() === '' ? NaN : Number(value));
 
@@ -46,8 +38,21 @@ function loadPaystack() {
   });
 }
 
-type Customer = { name: string; email: string; phone: string; address: string; notes: string };
-type Stage = { kind: 'idle' } | { kind: 'paying' } | { kind: 'sending' } | { kind: 'done'; reference: string; paid: boolean; summary: string; emailFailed?: boolean } | { kind: 'error'; message: string };
+type Stage = { kind: 'idle' } | { kind: 'paying' } | { kind: 'sending' } | { kind: 'done'; reference: string; paid: boolean; summary: string; emailFailed?: boolean; confirming?: boolean } | { kind: 'error'; message: string };
+type ServerOrder = { reference: string; summary: string; paying: boolean; accessCode?: string; error?: string };
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Asks the order server whether Paystack has the full amount for this order.
+async function confirmPayment(reference: string) {
+  for (const delay of [0, 2500, 5000]) {
+    await wait(delay);
+    const response = await fetch(`${apiUrl}/api/steel/orders/${encodeURIComponent(reference)}/payment`).catch(() => null);
+    const result = (await response?.json().catch(() => null)) as { paid?: boolean } | null;
+    if (result?.paid) return true;
+  }
+  return false;
+}
 
 const SAVED = 'qutlas-steel-cut-list';
 
@@ -116,21 +121,15 @@ export default function SteelPricer() {
   };
   const removeLine = (index: number) => setLines((current) => current.filter((_, position) => position !== index));
 
-  const orderText = (reference: string) => [
-    `Steel order ${reference}`,
-    ...order.lines.map((line, index) => `${index + 1}. ${line.title}: ${line.detail}. ${formatNaira(shown[index])}`),
-    options.primer ? `Red oxide primer: ${formatNaira(order.primer)}` : 'Finish: as supplied, no primer',
-    options.delivery === 'abuja' ? `Delivery in Abuja: ${order.delivery === null ? 'to be confirmed' : formatNaira(order.delivery)}` : 'Collection from the Qutlas workshop',
-    `Total: ${formatNaira(order.total)}, including VAT`,
-    'Offcuts come with the order.',
-    `${options.delivery === 'abuja' ? 'Delivery' : 'Ready to collect'}: ${formatDay(order.arrivalDate)}`,
-  ].join('\n');
+  const orderText = (reference: string) => describeOrder(order, options, reference);
 
-    const canOrder = lines.length > 0 && !order.belowMinimum && order.delivery !== null && order.errors.length === 0;
+  const canOrder = orderIsPlaceable(order, lines.length);
 
   const record = (reference: string, paystackReference: string | null) => {
     const summary = orderText(reference);
     return sendOrder(reference, {
+      kind: 'project',
+      reference,
       subject: `${paystackReference ? 'Paid' : 'New'} steel order ${reference}, ${formatNaira(order.total)}`,
       replyTo: customer.email,
       fields: {
@@ -142,15 +141,7 @@ export default function SteelPricer() {
         'Delivery address': options.delivery === 'abuja' ? customer.address : 'Collecting from the workshop',
         Notes: customer.notes,
         'Cut list': summary,
-        'Cost check': [
-          ...order.lines.map((line, index) => `${index + 1}. steel ${formatNaira(line.materialCost)}, machine work ${formatNaira(line.processCost)} (cost)`),
-          `Market trip, handling and bookings: ${formatNaira(order.setupCost)} (cost)`,
-          `Estimated cost for the tracker: ${formatNaira(order.setupCost + order.lines.reduce((sum, line) => sum + line.materialCost + line.processCost, 0))}`,
-          `Promised for: ${formatDay(order.arrivalDate)}`,
-          `Steel to buy: ${order.buying.join('; ')}. About ${Math.round(order.weightKg)}kg delivered.`,
-          `Machines to book: ${order.machines.length ? order.machines.map((id) => steelRates.machines[id].name).join(', ') : 'none'}`,
-          `Rates dated ${steelRates.updated}. Contingency ${steelRates.contingency * 100}%, margin ${steelRates.margin * 100}%.`,
-        ].join('\n'),
+        'Cost check': costCheck(order),
       },
       autoresponse: `Thank you for your order with Qutlas.\n\n${summary}\n\n${paystackReference ? 'Your payment has been received.' : 'We will call you to confirm the order and send a payment link.'} Questions? Reply to this email${whatsappNumber ? ' or message us on WhatsApp' : ''}.`,
     });
@@ -170,6 +161,7 @@ export default function SteelPricer() {
       setShowMissing(true);
       return;
     }
+    if (apiUrl) return payThroughServer();
     const reference = makeReference('QS');
     const summary = orderText(reference);
     if (!paystackPublicKey) {
@@ -208,13 +200,56 @@ export default function SteelPricer() {
     }
   };
 
+  // With the order server, the server prices the order, records it before payment and confirms payment with Paystack.
+  // A retry with the same cut list and details reuses the order instead of creating a second one.
+  const [placed, setPlaced] = useState<{ key: string; order: ServerOrder } | null>(null);
+  const payThroughServer = async () => {
+    const payload = JSON.stringify({ lines, options, customer });
+    setStage({ kind: 'sending' });
+    let current = placed?.key === payload ? placed.order : null;
+    if (!current) {
+      const response = await fetch(`${apiUrl}/api/steel/orders`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload }).catch(() => null);
+      const result = (await response?.json().catch(() => null)) as ServerOrder | null;
+      if (!response?.ok || !result?.reference) {
+        setStage({ kind: 'error', message: result?.error || `We could not place your order just now. Please try again${whatsappNumber ? ', or send it on WhatsApp' : `, or email ${businessEmail}`}.` });
+        return;
+      }
+      current = result;
+      setPlaced({ key: payload, order: result });
+    }
+    const placedOrder = current;
+    if (!placedOrder.paying || !placedOrder.accessCode) {
+      setStage({ kind: 'done', reference: placedOrder.reference, paid: false, summary: placedOrder.summary });
+      setLines([]);
+      setPlaced(null);
+      return;
+    }
+    setStage({ kind: 'paying' });
+    try {
+      await loadPaystack();
+      new window.PaystackPop!().resumeTransaction(placedOrder.accessCode, {
+        onSuccess: async () => {
+          setStage({ kind: 'sending' });
+          const confirmed = await confirmPayment(placedOrder.reference);
+          setStage({ kind: 'done', reference: placedOrder.reference, paid: true, summary: placedOrder.summary, confirming: !confirmed });
+          setLines([]);
+          setPlaced(null);
+        },
+        onCancel: () => setStage({ kind: 'idle' }),
+        onError: (error) => setStage({ kind: 'error', message: error?.message || 'Payment could not start. Please try again.' }),
+      });
+    } catch (error) {
+      setStage({ kind: 'error', message: error instanceof Error ? error.message : 'Payment could not start. Please try again.' });
+    }
+  };
+
   const askLink = whatsappLink(lines.length ? `Hello Qutlas, I have a question about this steel order:\n\n${orderText('(not placed yet)')}` : 'Hello Qutlas, I have a question about steel cut to size.');
 
   if (stage.kind === 'done') {
     return (
       <section className="steel-done" aria-live="polite">
-        <h2>{stage.paid ? 'Payment received. Your steel is in the queue.' : 'Order sent. We will call you to confirm.'}</h2>
-        <p>Your order number is <strong>{stage.reference}</strong>. {stage.emailFailed ? 'Paystack will email you a payment receipt.' : stage.paid ? `A receipt is on its way to ${customer.email}.` : `We will confirm it by phone and send a payment link to ${customer.email}.`}</p>
+        <h2>{stage.confirming ? 'Thank you. We are confirming your payment.' : stage.paid ? 'Payment received. Your steel is in the queue.' : 'Order sent. We will call you to confirm.'}</h2>
+        <p>Your order number is <strong>{stage.reference}</strong>. {stage.confirming ? `Paystack is still clearing it. We email ${customer.email} as soon as it does.` : stage.emailFailed ? 'Paystack will email you a payment receipt.' : stage.paid ? `A receipt is on its way to ${customer.email}.` : `We will confirm it by phone and send a payment link to ${customer.email}.`}</p>
         {stage.emailFailed && <p className="steel-error">Your payment went through, but your connection dropped before the order details reached us. We will try again the next time you open this page. To be safe, {whatsappNumber ? 'send the order to us on WhatsApp now' : `email your order number to ${businessEmail}`}.</p>}
         <div className="steel-done-actions">
           {whatsappNumber && <a className="primary-button" href={whatsappLink(`Hello Qutlas, here is my ${stage.paid ? 'paid ' : ''}order.\n\n${stage.summary}`)} target="_blank" rel="noreferrer">{stage.emailFailed ? 'Send the order on WhatsApp' : 'Follow up on WhatsApp'}</a>}

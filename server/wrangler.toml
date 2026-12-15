@@ -1,0 +1,13 @@
+name = "qutlas-orders"
+main = "src/worker.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+OPS_EMAIL = "hello@qutlas.com"
+FROM_EMAIL = "Qutlas <orders@qutlas.com>"
+SITE_URL = "https://qutlas.com"
+ALLOWED_ORIGINS = "https://qutlas.com,https://www.qutlas.com"
+
+# Secrets, set by the deploy workflow from GitHub secrets (never written here):
+# PAYSTACK_SECRET_KEY, RESEND_API_KEY, WHATSAPP_NUMBER

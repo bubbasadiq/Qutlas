@@ -23,6 +23,8 @@ function InterestForm({ kind }: { kind: FormKind }) {
     const value = (name: string) => String(fields.get(name) ?? '');
     try {
       await sendEmailForm({
+        kind: 'lab',
+        reference,
         subject: `Qutters Lab ${isHost ? 'hosting' : 'participant'} interest ${reference}`,
         replyTo: value('email'),
         fields: {
