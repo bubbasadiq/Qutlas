@@ -1,23 +1,37 @@
-// Sends a form to the Qutlas inbox by email through FormSubmit (formsubmit.co).
-// The very first submission to a new address triggers a one-time activation email to that inbox.
+// Sends a form to the Qutlas inbox. With the order server set up (NEXT_PUBLIC_API_URL), forms, files and
+// customer receipts go through it. Without it, forms fall back to FormSubmit (formsubmit.co), which cannot
+// send receipts from this site and whose first submission triggers a one-time activation email.
+import { makeReference } from './reference.ts';
 
+export { makeReference };
 export const businessEmail = process.env.NEXT_PUBLIC_BUSINESS_EMAIL || 'hello@qutlas.com';
-export const maxAttachmentBytes = 5 * 1024 * 1024;
+export const apiUrl = (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/+$/, '');
+export const maxAttachmentBytes = (apiUrl ? 20 : 5) * 1024 * 1024;
 
-export function makeReference(prefix: string) {
-  const now = new Date();
-  const date = `${String(now.getFullYear()).slice(2)}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
-  const random = Math.random().toString(36).slice(2, 6).toUpperCase();
-  return `${prefix}-${date}-${random}`;
-}
+export type FormKind = 'project' | 'lab';
 
-export async function sendEmailForm({ subject, replyTo, fields, files = [], autoresponse }: { subject: string; replyTo?: string; fields: Record<string, string>; files?: File[]; autoresponse?: string }) {
+const failure = () => new Error(`We could not send your details just now. Please try again, or email ${businessEmail}.`);
+
+export async function sendEmailForm({ kind, reference, subject, replyTo, fields, files = [], autoresponse }: { kind: FormKind; reference: string; subject: string; replyTo?: string; fields: Record<string, string>; files?: File[]; autoresponse?: string }) {
+  if (apiUrl) {
+    const body = new FormData();
+    body.set('kind', kind);
+    body.set('reference', reference);
+    body.set('subject', subject);
+    if (replyTo) body.set('replyTo', replyTo);
+    body.set('fields', JSON.stringify(Object.fromEntries(Object.entries(fields).filter(([, value]) => value.trim()))));
+    files.forEach((file) => body.append('file', file, file.name));
+    const response = await fetch(`${apiUrl}/api/forms`, { method: 'POST', body }).catch(() => null);
+    const result = (await response?.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+    if (!response?.ok || !result?.ok) throw result?.error ? new Error(result.error) : failure();
+    return;
+  }
+
   const body = new FormData();
   body.set('_subject', subject);
   body.set('_template', 'table');
   body.set('_captcha', 'false');
   if (replyTo) body.set('_replyto', replyTo);
-  // FormSubmit sends this text to the address in the 'email' field as a receipt.
   if (replyTo && autoresponse) {
     body.set('email', replyTo);
     body.set('_autoresponse', autoresponse);
@@ -31,7 +45,5 @@ export async function sendEmailForm({ subject, replyTo, fields, files = [], auto
     body,
   }).catch(() => null);
   const result = (await response?.json().catch(() => null)) as { success?: string | boolean; message?: string } | null;
-  if (!response?.ok || !result || String(result.success) !== 'true') {
-    throw new Error(`We could not send your details just now. Please try again, or email ${businessEmail}.`);
-  }
+  if (!response?.ok || !result || String(result.success) !== 'true') throw failure();
 }

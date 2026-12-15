@@ -280,6 +280,8 @@ export default function ProjectConfigurator({
       const fileNames = draft.files.map((file) => file.name).join(', ');
 
       await sendEmailForm({
+        kind: 'project',
+        reference,
         subject: `Project request ${reference}: ${draft.itemName || draft.need}`,
         replyTo: draft.email,
         fields: {
