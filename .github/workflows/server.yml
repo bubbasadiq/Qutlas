@@ -37,17 +37,19 @@ jobs:
         run: echo "Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets to deploy the order server."
       - name: Deploy to Cloudflare Workers
         if: env.CLOUDFLARE_API_TOKEN != ''
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          workingDirectory: server
-          wranglerVersion: '4'
-          secrets: |
-            PAYSTACK_SECRET_KEY
-            RESEND_API_KEY
-            WHATSAPP_NUMBER
+        working-directory: server
         env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm exec wrangler deploy
+      - name: Set the server's keys
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        working-directory: server
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PAYSTACK_SECRET_KEY: ${{ secrets.PAYSTACK_SECRET_KEY }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           WHATSAPP_NUMBER: ${{ vars.WHATSAPP_NUMBER }}
+        run: |
+          node -e 'const keys = ["PAYSTACK_SECRET_KEY", "RESEND_API_KEY", "WHATSAPP_NUMBER"]; const out = {}; for (const key of keys) if (process.env[key]) out[key] = process.env[key].trim(); require("fs").writeFileSync("/tmp/secrets.json", JSON.stringify(out)); console.log("Setting " + Object.keys(out).join(", "));'
+          pnpm exec wrangler secret bulk /tmp/secrets.json
+          rm -f /tmp/secrets.json
