@@ -96,13 +96,13 @@ const acceptedExtensions = new Set([
 const maxFileSize = 10 * 1024 * 1024;
 const maxFiles = 8;
 
-function createDraft(material: MaterialId, startMode: StartMode, itemName = ''): Draft {
+function createDraft(material: MaterialId, startMode: StartMode, itemName = '', description = ''): Draft {
   return {
     material,
     startMode,
     need: material === 'unsure' ? 'custom' : 'material',
     itemName: itemName.trim().slice(0, 300),
-    description: '',
+    description: description.trim().slice(0, 4000),
     specs: {},
     quantity: '1',
     quantityUnit: 'pieces',
@@ -128,10 +128,14 @@ export default function ProjectConfigurator({
   initialMaterial = 'unsure',
   initialStartMode = 'description',
   initialItemName = '',
+  initialDescription = '',
+  startAtDetails = false,
 }: {
   initialMaterial?: string;
   initialStartMode?: string;
   initialItemName?: string;
+  initialDescription?: string;
+  startAtDetails?: boolean;
 }) {
   const validMaterial = Object.prototype.hasOwnProperty.call(materialLabels, initialMaterial)
     ? (initialMaterial as MaterialId)
@@ -141,8 +145,9 @@ export default function ProjectConfigurator({
     ? (initialStartMode as StartMode)
     : 'description';
 
-  const [draft, setDraft] = useState(() => createDraft(validMaterial, validStart, initialItemName));
-  const [step, setStep] = useState(0);
+  const [draft, setDraft] = useState(() => createDraft(validMaterial, validStart, initialItemName, initialDescription));
+  // Visitors who already described the job on the homepage go straight to the details step.
+  const [step, setStep] = useState(startAtDetails ? 1 : 0);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
   const [isDragging, setIsDragging] = useState(false);
@@ -307,13 +312,8 @@ export default function ProjectConfigurator({
     <main className="project-page">
       <section className="project-shell" id="project-form" aria-labelledby="project-heading">
         <div className="project-heading">
-          <Link className="project-back" href="/">← Back to Qutlas</Link>
-          <p className="eyebrow">Project request</p>
-          <h1 id="project-heading">Start with what you have.</h1>
-          <p>
-            Choose a material, describe the job, and add the details you know.
-            You can leave uncertain specifications blank.
-          </p>
+          <h1 id="project-heading">Tell us what you need</h1>
+          <p>Describe it in your own words and add a drawing or photo if you have one. We reply with a price and delivery date within one working day.</p>
         </div>
 
         <ol className="progress-steps" aria-label="Project request progress">
@@ -323,7 +323,6 @@ export default function ProjectConfigurator({
               className={index === step ? 'is-current' : index < step ? 'is-complete' : ''}
               aria-current={index === step ? 'step' : undefined}
             >
-              <span>{String(index + 1).padStart(2, '0')}</span>
               {name}
             </li>
           ))}
@@ -333,10 +332,9 @@ export default function ProjectConfigurator({
           {step === 0 && (
             <div className="wizard-step">
               <div className="step-title">
-                <span>01</span>
                 <div>
                   <h2>What are you working with?</h2>
-                  <p>Not sure which material to choose? Tell us what you’re making.</p>
+                  <p>Not sure? Choose Not sure yet.</p>
                 </div>
               </div>
 
@@ -398,7 +396,6 @@ export default function ProjectConfigurator({
           {step === 1 && (
             <div className="wizard-step">
               <div className="step-title">
-                <span>02</span>
                 <div>
                   <h2>Describe the requirement</h2>
                   <p>
@@ -449,7 +446,7 @@ export default function ProjectConfigurator({
                   />
                   <span className="upload-mark" aria-hidden="true">+</span>
                   <strong>Drop files here or choose files</strong>
-                  <small>PDF, JPG, PNG, DXF, DWG, STEP, STP, CSV, or XLSX · up to 10 MB each</small>
+                  <small>PDF, JPG, PNG, DXF, DWG, STEP, CSV or XLSX, up to 10 MB each</small>
                 </label>
 
                 {draft.files.length > 0 && (
@@ -478,10 +475,7 @@ export default function ProjectConfigurator({
                   </ul>
                 )}
 
-                <p className="field-help">
-                  Your files will be uploaded securely with your project request.
-                  Maximum 8 files, 10 MB per file.
-                </p>
+                <p className="field-help">Up to 8 files. If they add up to more than 5 MB, we will ask you to email them.</p>
               </div>
             </div>
           )}
@@ -489,20 +483,16 @@ export default function ProjectConfigurator({
           {step === 2 && (
             <div className="wizard-step">
               <div className="step-title">
-                <span>03</span>
                 <div>
                   <h2>{materialLabels[draft.material]} details</h2>
-                  <p>
-                    Add what you know. If a detail is uncertain, leave it blank
-                    and describe the application instead.
-                  </p>
+                  <p>Add what you know. Leave the rest blank.</p>
                 </div>
               </div>
 
               {draft.material === 'unsure' ? (
                 <div className="not-sure-note">
-                  <strong>We can help identify the material.</strong>
-                  <p>Describe how the item will be used and any appearance, strength, or site requirements.</p>
+                  <strong>We will suggest the material.</strong>
+                  <p>Tell us how it will be used.</p>
                 </div>
               ) : (
                 <div className="spec-grid">
@@ -620,10 +610,9 @@ export default function ProjectConfigurator({
           {step === 3 && (
             <div className="wizard-step">
               <div className="step-title">
-                <span>04</span>
                 <div>
                   <h2>How can we reach you?</h2>
-                  <p>We’ll use these details to follow up about this project.</p>
+                  <p>We reply to you here within one working day.</p>
                 </div>
               </div>
 
@@ -706,10 +695,9 @@ export default function ProjectConfigurator({
           {step === 4 && (
             <div className="wizard-step review-step">
               <div className="step-title">
-                <span>05</span>
                 <div>
                   <h2>Review your project</h2>
-                  <p>Check the details before submitting your quote request.</p>
+                  <p>Check the details, then send.</p>
                 </div>
               </div>
 
@@ -770,17 +758,13 @@ export default function ProjectConfigurator({
                 )}
               </section>
 
-              <p className="price-note">
-                Get a quote for your project. Price and availability are reviewed against
-                the materials, specifications, quantity, and services you need.
-              </p>
 
               <button
                 type="submit"
                 className="primary-button request-button"
                 disabled={isSubmitting}
               >
-                {isSubmitting ? 'Submitting your request...' : 'Request My Quote'}
+                {isSubmitting ? 'Sending' : 'Send my requirement'}
               </button>
 
               {status && (
@@ -789,10 +773,6 @@ export default function ProjectConfigurator({
                 </p>
               )}
 
-              <p className="submission-note">
-                Your request will be recorded securely. Keep your reference number
-                for any follow-up with Qutlas.
-              </p>
             </div>
           )}
 
@@ -806,7 +786,7 @@ export default function ProjectConfigurator({
                 onClick={previousStep}
                 disabled={isSubmitting}
               >
-                ← Back
+                Back
               </button>
             ) : (
               <Link className="secondary-button" href="/">Cancel</Link>
@@ -819,7 +799,7 @@ export default function ProjectConfigurator({
                 onClick={nextStep}
                 disabled={isSubmitting}
               >
-                Continue <span aria-hidden="true">→</span>
+                Continue
               </button>
             )}
           </div>

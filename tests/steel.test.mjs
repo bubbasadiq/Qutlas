@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { addWorkingDays, lagosDay, lineErrors, packBars, quoteOrder, sections } from '../app/lib/steel.ts';
+import { steelRates as r } from '../app/lib/steel-rates.ts';
+
+const now = new Date('2026-12-15T08:00:00Z'); // Tuesday 9am Lagos
+const opts = { primer: false, delivery: 'collect' };
+const up = (1 + r.contingency) * (1 + r.margin) * (1 + r.vat);
+const rect = { type: 'sheet', thickness: 2, shape: 'rectangle', width: 500, length: 600, holes: 0, holeDiameter: 10, bends: 0, quantity: 1 };
+const angle = { type: 'length', sectionId: 'angle-50x50x5', length: 1500, ends: 'square', holes: 0, quantity: 3 };
+
+test('section weights follow mild steel density', () => {
+  assert.equal(sections.find((s) => s.id === 'angle-50x50x5').kgPerM, 3.729);
+  assert.equal(sections.find((s) => s.id === 'tube-50x50x2').kgPerM, 3.014);
+});
+
+test('packs pieces onto 6m lengths, allowing for the saw blade', () => {
+  assert.equal(packBars([1500, 1500, 1500, 1500], 6000, 3).bars, 2);
+  assert.deepEqual(packBars([1500, 1500, 1500], 6000, 3), { bars: 1, offcuts: [1491], cuts: 3 });
+  assert.deepEqual(packBars([6000, 6000], 6000, 3), { bars: 2, offcuts: [0, 0], cuts: 0 });
+});
+
+test('lengths are bought whole and lines of the same size share lengths', () => {
+  const q = quoteOrder([angle, { ...angle, length: 1400, quantity: 1 }], opts, now);
+  assert.equal(q.buying.length, 1);
+  assert.match(q.buying[0], /1 length of 6m/);
+  const kg = 6 * 3.729;
+  const steelCost = q.lines.reduce((sum, line) => sum + line.materialCost, 0);
+  assert.ok(Math.abs(steelCost - kg * r.materialPerKg.angle) < 0.01);
+  assert.ok(Math.abs(q.weightKg - kg) < 0.001);
+});
+
+test('sheet is bought in quarter sheets, never less than the largest part needs', () => {
+  assert.match(quoteOrder([rect], opts, now).buying[0], /1 quarter sheet/);
+  assert.match(quoteOrder([{ ...rect, width: 1000, length: 1200 }], opts, now).buying[0], /2 quarter sheets/);
+  assert.match(quoteOrder([{ ...rect, width: 1220, length: 2440 }], opts, now).buying[0], /1 full sheet$/);
+});
+
+test('each machine used adds one booking and transport, plus the market trip', () => {
+  const q = quoteOrder([rect], opts, now);
+  assert.deepEqual(q.machines, ['cutter']);
+  const quarterKg = (1.22 * 2.44 / 4) * 2 * 7.85;
+  const expected = r.sourcing.trip + quarterKg * r.sourcing.handlingPerKg + r.machines.cutter.booking * r.bookingShare + r.machines.cutter.transport;
+  assert.ok(Math.abs(q.setupCost - expected) < 0.01);
+  assert.equal(q.setup, Math.ceil((expected * up) / 10) * 10);
+  const bent = quoteOrder([{ ...rect, bends: 2 }, angle], opts, now);
+  assert.deepEqual(bent.machines, ['cutter', 'saw', 'brake']);
+});
+
+test('uncut full sheets and full lengths need no machine', () => {
+  const q = quoteOrder([{ ...rect, width: 1220, length: 2440 }, { ...angle, length: 6000, quantity: 2 }], opts, now);
+  assert.deepEqual(q.machines, []);
+  assert.equal(q.setupCost, r.sourcing.trip + q.weightKg * r.sourcing.handlingPerKg);
+});
+
+test('line prices carry contingency, margin and VAT', () => {
+  const q = quoteOrder([rect], opts, now);
+  const line = q.lines[0];
+  assert.equal(line.price, Math.ceil(((line.materialCost + line.processCost) * up) / 10) * 10);
+  assert.ok(line.processCost > 0);
+});
+
+test('mitres cost more than square ends', () => {
+  const square = quoteOrder([angle], opts, now).lines[0];
+  const mitred = quoteOrder([{ ...angle, ends: 'mitre-both' }], opts, now).lines[0];
+  assert.ok(mitred.price > square.price);
+});
+
+test('rejects parts that do not fit or cannot be made', () => {
+  assert.ok(lineErrors({ ...rect, width: 1300, length: 2500 }).length);
+  assert.ok(lineErrors({ ...rect, thickness: 8, bends: 2 }).length);
+  assert.ok(lineErrors({ ...angle, length: 6500 }).length);
+  assert.ok(lineErrors({ ...rect, bends: Number.NaN }).length);
+  assert.deepEqual(lineErrors(rect), []);
+});
+
+test('working days skip weekends and late orders start the next day', () => {
+  assert.equal(addWorkingDays(new Date(Date.UTC(2026, 11, 18)), 1).getUTCDay(), 1);
+  assert.equal(lagosDay(now, 12).getUTCDate(), 15);
+  assert.equal(lagosDay(new Date('2026-12-15T12:00:00Z'), 12).getUTCDate(), 16); // 1pm Lagos
+});
+
+test('lead time allows buying, each machine and a reserve day', () => {
+  const q = quoteOrder([{ ...rect, bends: 1 }], { primer: true, delivery: 'abuja' }, now);
+  assert.equal(q.workDays, r.days.sourcing + 2 * r.days.perMachine + r.days.buffer + r.days.primer);
+  assert.ok(q.arrivalDate > q.readyDate);
+});
+
+test('the total covers delivery and the Paystack fee and rounds up to ₦100', () => {
+  const q = quoteOrder([rect, angle], { primer: true, delivery: 'abuja' }, now);
+  assert.deepEqual(q.errors, []);
+  assert.equal(q.total % 100, 0);
+  const beforeFee = q.goods + q.delivery;
+  assert.ok(q.total - Math.min(q.total * 0.015 + 100, 2000) >= beforeFee - 0.5);
+});
+
+test('orders over a tonne get no instant delivery price', () => {
+  const heavy = { ...rect, thickness: 12, width: 1220, length: 2440, quantity: 20 };
+  assert.equal(quoteOrder([heavy], { primer: false, delivery: 'abuja' }, now).delivery, null);
+});

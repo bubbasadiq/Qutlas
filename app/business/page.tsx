@@ -1,16 +1,23 @@
-import ContentPage from '../ContentPage';
+import Page from '../PageFrame';
 
 const businessEmail = process.env.NEXT_PUBLIC_BUSINESS_EMAIL || 'hello@qutlas.com';
 
 export const metadata = {
-  title: 'For business | Qutlas',
-  description: 'Organise material and manufacturing requirements for a business or project.',
+  title: 'Trade accounts | Qutlas',
+  description: 'One quote for your whole list, pricing for bulk and repeat orders, and delivery to site.',
 };
 
 export default function BusinessPage() {
-  return <ContentPage eyebrow="For business" title="Source for the work ahead." description="For contractors, workshops, designers, manufacturers, and project teams sourcing materials or requesting made-to-measure work." action="Email business enquiries" actionHref={`mailto:${businessEmail}?subject=${encodeURIComponent('Business enquiry for Qutlas')}`} sections={[
-    { title: 'Bring a project list', body: 'Describe the items, materials, quantities, and destination in one project request. Add a bill of quantities or supporting files where available.' },
-    { title: 'Request repeat or larger requirements', body: 'Include expected quantities, project phases, and any delivery constraints so the scope can be reviewed.' },
-    { title: 'Discuss business requirements', body: `For account, procurement, or ongoing supply discussions, email ${businessEmail}.` },
-  ]} />;
+  return (
+    <Page
+      title="Trade accounts"
+      intro="For contractors, factories and companies buying in volume."
+      action={{ label: 'Send your list', href: `/project?startMode=drawing&brief=${encodeURIComponent('Trade order: ')}` }}
+      secondary={{ label: 'Email us', href: `mailto:${businessEmail}?subject=${encodeURIComponent('Trade account')}` }}
+      sections={[
+        { title: 'What you get', body: <ul><li>One quote for your whole list: steel, cut parts and shop items together</li><li>Pricing for bulk and repeat orders</li><li>Delivery to site</li></ul> },
+        { title: 'How to start', body: <p>Send your list with sizes and quantities, or attach your bill of quantities. We reply within one working day.</p> },
+      ]}
+    />
+  );
 }

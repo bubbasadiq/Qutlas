@@ -25,7 +25,7 @@ export function ShopUnavailable() {
   return (
     <main className="shop-page">
       <h1 className="shop-title">The shop is being set up</h1>
-      <p className="shop-lead">Our product catalogue will be online shortly. For anything you need now, email <a href="mailto:hello@qutlas.com">hello@qutlas.com</a> or <Link href="/business">send a bulk request</Link>.</p>
+      <p className="shop-lead">Products are on their way. For anything you need now, <Link href="/project">send a requirement</Link>.</p>
     </main>
   );
 }
@@ -34,10 +34,10 @@ export function BulkQuoteBand() {
   return (
     <section className="shop-bulk" aria-labelledby="shop-bulk-title">
       <div>
-        <h2 id="shop-bulk-title">Buying for a site or a workshop?</h2>
-        <p>Send us your list and quantities. We confirm stock, trade pricing and delivery in one quote.</p>
+        <h2 id="shop-bulk-title">Buying for a site or a company?</h2>
+        <p>One quote for your whole list, with bulk pricing and delivery to site.</p>
       </div>
-      <Link className="primary-button" href="/business">Request a bulk quote</Link>
+      <Link className="primary-button" href="/business">Get a trade quote</Link>
     </section>
   );
 }

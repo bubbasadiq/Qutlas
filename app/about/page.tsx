@@ -1,14 +1,23 @@
-import ContentPage from '../ContentPage';
+import Page from '../PageFrame';
 
 export const metadata = {
-  title: 'About Qutlas | Materials and manufacturing',
-  description: 'Qutlas brings material sourcing, component development and custom making into one clear starting point.',
+  title: 'About Qutlas',
+  description: 'Qutlas makes what you need to build, and sells the tools to build it with.',
 };
 
 export default function AboutPage() {
-  return <ContentPage eyebrow="About Qutlas" title="Materials and making, together." description="Qutlas helps customers organise material supply and custom manufacturing requirements through a single project request." action="Start a project" sections={[
-    { title: 'One place to explain the job', body: 'Customers can begin with steel, wood, granite, a drawing, or a straightforward description of what they need.' },
-    { title: 'Built around review and confirmation', body: 'Material availability, process, price, and timing must be confirmed for each requirement before an order is accepted.' },
-    { title: 'Built to connect ideas and making', body: 'Qutlas is designed for builders, engineers, designers, makers and organisations. Availability, delivery and production coverage are confirmed for each request.' },
-  ]} />;
+  return (
+    <Page
+      title="About Qutlas"
+      intro="We make what you need to build, and sell the tools to build it with."
+      action={{ label: 'Send a requirement', href: '/project' }}
+      secondary={{ label: 'Browse the shop', href: '/shop' }}
+      sections={[
+        { title: 'What we do', body: <p>We cut, bend, weld and finish steel, wood and granite to your sizes, and deliver it ready to use. Our shop carries tools, hardware, lighting and equipment.</p> },
+        { title: 'Who it is for', body: <p>Builders, engineers, designers, farms, clinics, hotels and anyone making or fixing something. One part or a whole project.</p> },
+        { title: 'The name', body: <p>Qutlas: all you need to cut last. When your parts arrive, there is nothing left for you to cut.</p> },
+        { title: 'Who we are', body: <p>Qutlas is run by Ladja Steel Limited, a Nigerian steel company.</p> },
+      ]}
+    />
+  );
 }

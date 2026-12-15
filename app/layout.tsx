@@ -1,39 +1,48 @@
-import type { Metadata } from "next";
-import type { Viewport } from "next";
-import SiteFooter from "./SiteFooter";
-import SiteHeader from "./SiteHeader";
-import "./storefront.css";
+import type { Metadata, Viewport } from 'next';
+import SiteFooter from './SiteFooter';
+import SiteHeader, { type NavBrand, type NavDepartment } from './SiteHeader';
+import './storefront.css';
+import { getMenu, shopConfigured, shopHref } from './lib/shopify';
+import { departmentsFrom } from './shop/components';
 import { ShopifyCartProvider } from './shop/ShopifyCart';
 import './shop/shop.css';
+import './home.css';
+import './materials/steel/steel.css';
+import './pages.css';
 
 export const metadata: Metadata = {
-  title: "Qutlas | Materials, parts and making",
-  description: "Source steel, wood and granite. Develop components, explore Qutters Lab, and turn project requirements into things you can make.",
+  title: 'Qutlas | Tell us what you need. We make it.',
+  description: 'Steel, wood and granite made to your sizes, steel priced in seconds, and tools and equipment delivered across Nigeria.',
   openGraph: {
-    title: "Qutlas | From raw material to real things.",
-    description: "Source steel, wood and granite. Start with a material, drawing or idea.",
-    type: "website",
+    title: 'Qutlas | Tell us what you need. We make it.',
+    description: 'Steel, wood and granite made to your sizes, and tools and equipment delivered across Nigeria.',
+    type: 'website',
   },
 };
 
-export const viewport: Viewport = {
-  width: "device-width",
-  initialScale: 1,
-};
+export const viewport: Viewport = { width: 'device-width', initialScale: 1 };
 
-export default function RootLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+// The menu comes from Shopify's main menu, so new departments and brands appear without a code change.
+async function navigation(): Promise<{ departments: NavDepartment[]; brands: NavBrand[] }> {
+  if (!shopConfigured) return { departments: [], brands: [] };
+  const menu = await getMenu().catch(() => []);
+  const brandsItem = menu.find((item) => item.title.toLowerCase() === 'brands');
+  return {
+    departments: departmentsFrom(menu),
+    brands: (brandsItem?.items ?? []).map((brand) => ({ title: brand.title, href: shopHref(brand.url) })),
+  };
+}
+
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const nav = await navigation();
   return (
     <html lang="en">
       <body>
         <ShopifyCartProvider>
-          <SiteHeader />
+          <SiteHeader departments={nav.departments} brands={nav.brands} />
           {children}
         </ShopifyCartProvider>
-        <SiteFooter />
+        <SiteFooter departments={nav.departments} brands={nav.brands} />
       </body>
     </html>
   );

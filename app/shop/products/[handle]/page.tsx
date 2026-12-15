@@ -10,6 +10,11 @@ export const dynamic = 'force-static';
 
 export const dynamicParams = false;
 
+// The item number already shows beside the price, so drop the closing "Jadever item no. X." line.
+function withoutItemNumber(html: string) {
+  return html.replace(/<p>\s*\w+ item no\. [^<]*<\/p>\s*$/i, '');
+}
+
 export async function generateStaticParams() {
   if (!shopConfigured) return [{ handle: 'unavailable' }];
   const { products } = await getCatalogue();
@@ -79,13 +84,18 @@ export default async function ProductPage({ params }: Props) {
         <div className="product-summary">
           <h1 className="product-title">{product.title}</h1>
           <ProductBuy product={{ title: product.title, options: product.options, variants: product.variants.nodes }} />
-          <p className="product-bulk">Buying 10 or more? <Link href="/business">Request a bulk quote</Link></p>
+          <ul className="product-promises">
+            <li><strong>Delivery across Nigeria</strong> from ₦5,000, shown at checkout. </li>
+            <li><strong>Pay by card, transfer or USSD</strong>, secured by Paystack.</li>
+            <li><strong>Damaged or wrong item?</strong> Replaced or refunded. <Link href="/delivery-and-returns">Returns</Link></li>
+          </ul>
+          <p className="product-bulk">Buying 10 or more? <Link href="/business">Get a trade quote</Link></p>
         </div>
       </div>
 
       <section className="product-details" aria-labelledby="product-details-title">
         <h2 id="product-details-title" className="sr-only">Product details</h2>
-        <div className="product-description" dangerouslySetInnerHTML={{ __html: product.descriptionHtml }} />
+        <div className="product-description" dangerouslySetInnerHTML={{ __html: withoutItemNumber(product.descriptionHtml) }} />
       </section>
 
       {recommendations.length > 0 && (

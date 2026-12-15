@@ -1,16 +1,25 @@
-import ContentPage from '../ContentPage';
+import Link from 'next/link';
+import Page from '../PageFrame';
 
-export const metadata = {
-  title: 'FAQs | Qutlas',
-  description: 'Answers about Qutlas material and custom manufacturing requests.',
-};
+export const metadata = { title: 'Questions | Qutlas', description: 'Answers about prices, delivery, payment, steel cut to size, trade orders and warranty.' };
+
+const email = process.env.NEXT_PUBLIC_BUSINESS_EMAIL || 'hello@qutlas.com';
 
 export default function FaqPage() {
-  return <ContentPage eyebrow="FAQs" title="Questions before you start?" description="A few details about preparing a Qutlas project request." action="Start a project" sections={[
-    { title: 'Do I need a CAD drawing?', body: 'No. You can start with a drawing, photo, sketch, bill of quantities, or a plain-language description.' },
-    { title: 'Can I request more than one material?', body: 'Use the project description and additional instructions to list a wider requirement. Add enough detail for the team to understand each item.' },
-    { title: 'Will I see a price immediately?', body: 'No. The site does not calculate live prices. Scope, material availability, processing, and delivery requirements need review before a quote can be confirmed.' },
-    { title: 'Does submitting the form send my request?', body: 'Yes. The project form sends your request to Qutlas and shows a reference when it has been saved. This is an enquiry, not an order or payment confirmation. Scope, availability, price, and timing still need review.' },
-    { title: 'Are my files uploaded?', body: 'Supported files you attach are uploaded to private project storage and checked after upload. They are part of your enquiry; uploading a file does not place an order.' },
-  ]} />;
+  return (
+    <Page
+      title="Questions"
+      sections={[
+        { title: 'Do prices include VAT?', body: <p>Yes. Every price includes 7.5% VAT.</p> },
+        { title: 'How do I pay?', body: <p>By card, bank transfer or USSD, through Paystack.</p> },
+        { title: 'How much is delivery?', body: <p>Shop orders: from ₦5,000, shown at checkout. Steel cut to size: shown before you pay. See <Link href="/delivery-and-returns">delivery and returns</Link>.</p> },
+        { title: 'Can you cut steel, wood or granite to size?', body: <p>Yes. <Link href="/materials/steel">Steel is priced on the spot</Link>. For wood, granite or anything made to a drawing, <Link href="/project">send a requirement</Link> and we reply within one working day.</p> },
+        { title: 'Do I need a drawing?', body: <p>No. Sizes and quantities are enough. A sketch or photo helps if you have one.</p> },
+        { title: 'Are your products genuine?', body: <p>Yes. We sell the manufacturers&apos; own ranges, with their item number on every product page.</p> },
+        { title: 'Do Jadever batteries fit all Jadever cordless tools?', body: <p>20V batteries (P20S) fit every 20V tool. 12V tools use the S12 battery. Each product page says which one it takes.</p> },
+        { title: 'Can I order in bulk?', body: <p>Yes. <Link href="/business">Send your list</Link> and we send one quote with bulk pricing and delivery.</p> },
+        { title: 'What about warranty?', body: <p>Products carry the manufacturer&apos;s warranty. If something is faulty, email <a href={`mailto:${email}`}>{email}</a> with your order number and photos.</p> },
+      ]}
+    />
+  );
 }
