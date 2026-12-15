@@ -2,7 +2,8 @@
 'use client';
 
 import Link from 'next/link';
-import { ChangeEvent, DragEvent, FormEvent, useState, useRef } from 'react';
+import { ChangeEvent, DragEvent, FormEvent, useEffect, useState, useRef } from 'react';
+import { clearPendingFiles, readPendingFiles } from './lib/pending-files';
 import { makeReference, maxAttachmentBytes, sendEmailForm } from './lib/email-form';
 
 export type MaterialId = 'steel' | 'wood' | 'granite' | 'unsure';
@@ -90,11 +91,32 @@ const startModes: { id: StartMode; title: string; body: string }[] = [
 ];
 
 const acceptedExtensions = new Set([
-  'pdf', 'jpg', 'jpeg', 'png', 'dxf', 'dwg', 'step', 'stp', 'csv', 'xlsx',
+  'pdf', 'jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'dxf', 'dwg', 'step', 'stp', 'csv', 'xlsx',
 ]);
 
 const maxFileSize = 10 * 1024 * 1024;
 const maxFiles = 8;
+
+function checkFiles(incoming: FileList | File[], existing: number) {
+  const accepted: File[] = [];
+  const rejected: string[] = [];
+
+  Array.from(incoming).forEach((file) => {
+    const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
+
+    if (!acceptedExtensions.has(extension)) {
+      rejected.push(`${file.name}: unsupported file type`);
+    } else if (file.size < 1 || file.size > maxFileSize) {
+      rejected.push(`${file.name}: file must be no larger than 10 MB and cannot be empty`);
+    } else if (existing + accepted.length >= maxFiles) {
+      rejected.push(`${file.name}: up to ${maxFiles} files per project`);
+    } else {
+      accepted.push(file);
+    }
+  });
+
+  return { accepted, rejected };
+}
 
 function createDraft(material: MaterialId, startMode: StartMode, itemName = '', description = ''): Draft {
   return {
@@ -145,10 +167,19 @@ export default function ProjectConfigurator({
     ? (initialStartMode as StartMode)
     : 'description';
 
-  const [draft, setDraft] = useState(() => createDraft(validMaterial, validStart, initialItemName, initialDescription));
+  // Drawings or photos picked on the homepage arrive already attached.
+  const [fromHome] = useState(() => checkFiles(readPendingFiles(), 0));
+  const [draft, setDraft] = useState(() => ({
+    ...createDraft(validMaterial, validStart, initialItemName, initialDescription),
+    files: fromHome.accepted,
+  }));
   // Visitors who already described the job on the homepage go straight to the details step.
   const [step, setStep] = useState(startAtDetails ? 1 : 0);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(fromHome.rejected.join('. '));
+
+  useEffect(() => {
+    clearPendingFiles();
+  }, []);
   const [status, setStatus] = useState('');
   const [isDragging, setIsDragging] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -174,22 +205,7 @@ export default function ProjectConfigurator({
   };
 
   const addFiles = (incoming: FileList | File[]) => {
-    const accepted: File[] = [];
-    const rejected: string[] = [];
-
-    Array.from(incoming).forEach((file) => {
-      const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
-
-      if (!acceptedExtensions.has(extension)) {
-        rejected.push(`${file.name}: unsupported file type`);
-      } else if (file.size < 1 || file.size > maxFileSize) {
-        rejected.push(`${file.name}: file must be no larger than 10 MB and cannot be empty`);
-      } else if (draft.files.length + accepted.length >= maxFiles) {
-        rejected.push(`${file.name}: up to ${maxFiles} files per project`);
-      } else {
-        accepted.push(file);
-      }
-    });
+    const { accepted, rejected } = checkFiles(incoming, draft.files.length);
 
     if (accepted.length) {
       updateDraft('files', [...draft.files, ...accepted]);
@@ -441,12 +457,12 @@ export default function ProjectConfigurator({
                   <input
                     type="file"
                     multiple
-                    accept=".pdf,.jpg,.jpeg,.png,.dxf,.dwg,.step,.stp,.csv,.xlsx"
+                    accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,.dxf,.dwg,.step,.stp,.csv,.xlsx,image/*"
                     onChange={onFileInput}
                   />
                   <span className="upload-mark" aria-hidden="true">+</span>
                   <strong>Drop files here or choose files</strong>
-                  <small>PDF, JPG, PNG, DXF, DWG, STEP, CSV or XLSX, up to 10 MB each</small>
+                  <small>Drawings, photos, PDF, DXF, DWG, STEP, CSV or XLSX, up to 10 MB each</small>
                 </label>
 
                 {draft.files.length > 0 && (
