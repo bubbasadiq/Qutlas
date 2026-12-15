@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { businessEmail, makeReference, sendEmailForm } from '../../lib/email-form';
+import { businessEmail, makeReference } from '../../lib/email-form';
+import { flushOutbox, sendOrder } from '../../lib/order-outbox';
 import { paystackPublicKey, whatsappLink, whatsappNumber } from '../../lib/site-config';
 import {
   formatDay, formatNaira, kindNames, lineErrors, quoteLine, quoteOrder, sections, sheetGauges,
@@ -36,7 +37,9 @@ function loadPaystack() {
 }
 
 type Customer = { name: string; email: string; phone: string; address: string; notes: string };
-type Stage = { kind: 'idle' } | { kind: 'paying' } | { kind: 'sending' } | { kind: 'done'; reference: string; paid: boolean; emailFailed?: boolean } | { kind: 'error'; message: string };
+type Stage = { kind: 'idle' } | { kind: 'paying' } | { kind: 'sending' } | { kind: 'done'; reference: string; paid: boolean; summary: string; emailFailed?: boolean } | { kind: 'error'; message: string };
+
+const SAVED = 'qutlas-steel-cut-list';
 
 export default function SteelPricer() {
   const [kind, setKind] = useState<StockKind>('sheet');
@@ -48,6 +51,30 @@ export default function SteelPricer() {
   const [now, setNow] = useState<Date | null>(null);
 
   // Dates depend on the visitor's clock, so they are only shown once the page is running in the browser.
+  // Keep the cut list if the visitor reloads or comes back later, and resend any order email that did not go out.
+  const [restored, setRestored] = useState(false);
+  useEffect(() => {
+    void Promise.resolve().then(() => {
+      try {
+        const saved = JSON.parse(window.localStorage.getItem(SAVED) || 'null') as { lines?: CutLine[]; options?: OrderOptions } | null;
+        if (saved?.lines?.length && saved.lines.every((line) => lineErrors(line).length === 0)) setLines(saved.lines);
+        if (saved?.options?.delivery) setOptions(saved.options);
+      } catch {
+        // ignore a damaged or blocked store
+      }
+      setRestored(true);
+      return flushOutbox();
+    });
+  }, []);
+  useEffect(() => {
+    if (!restored) return;
+    try {
+      window.localStorage.setItem(SAVED, JSON.stringify({ lines, options }));
+    } catch {
+      // storage blocked: the list just will not survive a reload
+    }
+  }, [lines, options, restored]);
+
   useEffect(() => {
     const tick = () => setNow(new Date());
     tick();
@@ -83,12 +110,11 @@ export default function SteelPricer() {
     `${options.delivery === 'abuja' ? 'Delivery' : 'Ready to collect'}: ${formatDay(order.arrivalDate)}`,
   ].join('\n');
 
-  const customerReady = customer.name.trim() && /\S+@\S+\.\S+/.test(customer.email) && customer.phone.replace(/\D/g, '').length >= 10 && (options.delivery === 'collect' || customer.address.trim());
-  const canOrder = lines.length > 0 && !order.belowMinimum && order.delivery !== null && order.errors.length === 0;
+    const canOrder = lines.length > 0 && !order.belowMinimum && order.delivery !== null && order.errors.length === 0;
 
-  const record = async (reference: string, paystackReference: string | null) => {
+  const record = (reference: string, paystackReference: string | null) => {
     const summary = orderText(reference);
-    await sendEmailForm({
+    return sendOrder(reference, {
       subject: `${paystackReference ? 'Paid' : 'New'} steel order ${reference}, ${formatNaira(order.total)}`,
       replyTo: customer.email,
       fields: {
@@ -106,16 +132,30 @@ export default function SteelPricer() {
     });
   };
 
+  const [showMissing, setShowMissing] = useState(false);
+  const missing = [
+    !customer.name.trim() && 'your name',
+    !/^\S+@\S+\.\S+$/.test(customer.email.trim()) && 'a valid email',
+    customer.phone.replace(/\D/g, '').length < 10 && 'a phone number',
+    options.delivery === 'abuja' && !customer.address.trim() && 'the delivery address',
+  ].filter(Boolean) as string[];
+
   const pay = async () => {
-    if (!canOrder || !customerReady) return;
+    if (!canOrder) return;
+    if (missing.length) {
+      setShowMissing(true);
+      return;
+    }
     const reference = makeReference('QS');
+    const summary = orderText(reference);
     if (!paystackPublicKey) {
       setStage({ kind: 'sending' });
-      try {
-        await record(reference, null);
-        setStage({ kind: 'done', reference, paid: false });
-      } catch (error) {
-        setStage({ kind: 'error', message: error instanceof Error ? error.message : 'Something went wrong. Please try again.' });
+      const sent = await record(reference, null);
+      if (sent) {
+        setStage({ kind: 'done', reference, paid: false, summary });
+        setLines([]);
+      } else {
+        setStage({ kind: 'error', message: `We could not send your order just now. Please try again${whatsappNumber ? ', or send it on WhatsApp' : `, or email ${businessEmail}`}.` });
       }
       return;
     }
@@ -132,15 +172,12 @@ export default function SteelPricer() {
         metadata: { order: reference, custom_fields: [{ display_name: 'Order', variable_name: 'order', value: reference }, { display_name: 'Phone', variable_name: 'phone', value: customer.phone }] },
         onSuccess: async (transaction: PaystackTransaction) => {
           setStage({ kind: 'sending' });
-          try {
-            await record(reference, transaction.reference);
-            setStage({ kind: 'done', reference, paid: true });
-          } catch {
-            setStage({ kind: 'done', reference, paid: true, emailFailed: true });
-          }
+          const sent = await record(reference, transaction.reference || reference);
+          setStage({ kind: 'done', reference, paid: true, summary, emailFailed: !sent });
           setLines([]);
         },
         onCancel: () => setStage({ kind: 'idle' }),
+        onError: (error: { message?: string }) => setStage({ kind: 'error', message: error?.message || 'Payment could not start. Please try again.' }),
       });
     } catch (error) {
       setStage({ kind: 'error', message: error instanceof Error ? error.message : 'Payment could not start. Please try again.' });
@@ -153,11 +190,11 @@ export default function SteelPricer() {
     return (
       <section className="steel-done" aria-live="polite">
         <h2>{stage.paid ? 'Payment received. Your steel is in the queue.' : 'Order sent. We will call you to confirm.'}</h2>
-        <p>Your order number is <strong>{stage.reference}</strong>. {stage.paid ? `A receipt is on its way to ${customer.email}.` : `We will confirm it by phone and send a payment link to ${customer.email}.`}</p>
-        {stage.emailFailed && <p>Your payment went through, but we could not send the order details. Please send your order number to {businessEmail}{whatsappNumber ? ' or on WhatsApp' : ''} so we can start cutting.</p>}
+        <p>Your order number is <strong>{stage.reference}</strong>. {stage.emailFailed ? 'Paystack will email you a payment receipt.' : stage.paid ? `A receipt is on its way to ${customer.email}.` : `We will confirm it by phone and send a payment link to ${customer.email}.`}</p>
+        {stage.emailFailed && <p className="steel-error">Your payment went through, but your connection dropped before the order details reached us. We will try again the next time you open this page. To be safe, {whatsappNumber ? 'send the order to us on WhatsApp now' : `email your order number to ${businessEmail}`}.</p>}
         <div className="steel-done-actions">
-          <button type="button" className="primary-button" onClick={() => setStage({ kind: 'idle' })}>Price another order</button>
-          {whatsappNumber && <a className="secondary-button" href={whatsappLink(`Hello Qutlas, about my steel order ${stage.reference}.`)} target="_blank" rel="noreferrer">Message us on WhatsApp</a>}
+          {whatsappNumber && <a className="primary-button" href={whatsappLink(`Hello Qutlas, here is my ${stage.paid ? 'paid ' : ''}order.\n\n${stage.summary}`)} target="_blank" rel="noreferrer">{stage.emailFailed ? 'Send the order on WhatsApp' : 'Follow up on WhatsApp'}</a>}
+          <button type="button" className="secondary-button" onClick={() => setStage({ kind: 'idle' })}>Price another order</button>
         </div>
       </section>
     );
@@ -171,9 +208,9 @@ export default function SteelPricer() {
       <div className="steel-main">
         <section className="steel-card" aria-labelledby="steel-add">
           <h2 id="steel-add">Add a part</h2>
-          <div className="steel-kinds" role="radiogroup" aria-label="What do you need">
+          <div className="steel-kinds" role="group" aria-label="What do you need">
             {kinds.map((item) => (
-              <button key={item} type="button" role="radio" aria-checked={kind === item} className={kind === item ? 'is-on' : ''} onClick={() => chooseKind(item)}>{kindNames[item]}</button>
+              <button key={item} type="button" aria-pressed={kind === item} className={kind === item ? 'is-on' : ''} onClick={() => chooseKind(item)}>{kindNames[item]}</button>
             ))}
           </div>
 
@@ -291,10 +328,11 @@ export default function SteelPricer() {
             <label className="steel-field">Phone<input type="tel" autoComplete="tel" value={customer.phone} onChange={(event) => setCustomer({ ...customer, phone: event.target.value })} required /></label>
             {options.delivery === 'abuja' && <label className="steel-field">Delivery address in Abuja<textarea rows={2} autoComplete="street-address" value={customer.address} onChange={(event) => setCustomer({ ...customer, address: event.target.value })} required /></label>}
             <label className="steel-field">Notes for the workshop, optional<textarea rows={2} value={customer.notes} onChange={(event) => setCustomer({ ...customer, notes: event.target.value })} /></label>
-            <button type="submit" className="primary-button steel-pay" disabled={!customerReady || stage.kind === 'paying' || stage.kind === 'sending'}>
+            <button type="submit" className="primary-button steel-pay" disabled={stage.kind === 'paying' || stage.kind === 'sending'}>
               {stage.kind === 'paying' ? 'Opening payment' : stage.kind === 'sending' ? 'Sending your order' : paystackPublicKey ? `Pay ${formatNaira(order.total)}` : 'Place order'}
             </button>
             <p className="steel-note">{paystackPublicKey ? 'Card, bank transfer or USSD, secured by Paystack. Cutting starts once payment clears.' : 'We will call to confirm, then send a payment link. Cutting starts once you pay.'}</p>
+            {showMissing && missing.length > 0 && <p className="steel-error" role="alert">Please add {missing.join(', ')}.</p>}
             {stage.kind === 'error' && <p className="steel-error" role="alert">{stage.message}</p>}
           </form>
         )}

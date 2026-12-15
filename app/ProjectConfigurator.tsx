@@ -129,11 +129,13 @@ export default function ProjectConfigurator({
   initialStartMode = 'description',
   initialItemName = '',
   initialDescription = '',
+  startAtDetails = false,
 }: {
   initialMaterial?: string;
   initialStartMode?: string;
   initialItemName?: string;
   initialDescription?: string;
+  startAtDetails?: boolean;
 }) {
   const validMaterial = Object.prototype.hasOwnProperty.call(materialLabels, initialMaterial)
     ? (initialMaterial as MaterialId)
@@ -144,7 +146,8 @@ export default function ProjectConfigurator({
     : 'description';
 
   const [draft, setDraft] = useState(() => createDraft(validMaterial, validStart, initialItemName, initialDescription));
-  const [step, setStep] = useState(0);
+  // Visitors who already described the job on the homepage go straight to the details step.
+  const [step, setStep] = useState(startAtDetails ? 1 : 0);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
   const [isDragging, setIsDragging] = useState(false);
