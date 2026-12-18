@@ -8,6 +8,7 @@ import { ShopifyCartProvider } from './shop/ShopifyCart';
 import './shop/shop.css';
 import './home.css';
 import './materials/steel/steel.css';
+import './design/design.css';
 import './pages.css';
 
 export const metadata: Metadata = {

@@ -1,13 +1,21 @@
 name = "qutlas-orders"
 main = "src/worker.ts"
 compatibility_date = "2026-12-01"
-workers_dev = true
+workers_dev = false
+routes = [{ pattern = "api.qutlas.com", custom_domain = true }]
 
 [vars]
 OPS_EMAIL = "hello@qutlas.com"
 FROM_EMAIL = "Qutlas <orders@qutlas.com>"
 SITE_URL = "https://qutlas.com"
 ALLOWED_ORIGINS = "https://qutlas.com,https://www.qutlas.com"
+ANTHROPIC_MODEL = "claude-sonnet-5-5"
 
 # Secrets, set by the deploy workflow from GitHub secrets (never written here):
-# PAYSTACK_SECRET_KEY, RESEND_API_KEY, WHATSAPP_NUMBER
+# PAYSTACK_SECRET_KEY, RESEND_API_KEY, WHATSAPP_NUMBER, ANTHROPIC_API_KEY
+
+# Each visitor can ask for up to 12 designs a minute.
+[[ratelimits]]
+name = "DESIGN_LIMIT"
+namespace_id = "1001"
+simple = { limit = 12, period = 60 }

@@ -28,3 +28,10 @@ Until `API_URL` is set, the site keeps working the old way.
 ## Running it elsewhere (for example Nobus)
 
 `node server/src/node.ts` on Node 22 or later, with the same settings as environment variables, behind HTTPS.
+
+## Design assistant
+
+The homepage box opens qutlas.com/design, where Claude draws the request with Qutlas stock and the steel engine
+prices it. It switches on when the `ANTHROPIC_API_KEY` secret is set (create one at console.anthropic.com, and set a
+monthly spend limit there). Each visitor can ask for 12 designs a minute. Without the key, the box goes to the
+requirement form as before.

@@ -31,25 +31,24 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: node --test tests/server.test.mjs tests/steel.test.mjs
+      - run: node --test tests/server.test.mjs tests/steel.test.mjs tests/design.test.mjs
       - name: Skip until Cloudflare is connected
         if: env.CLOUDFLARE_API_TOKEN == ''
         run: echo "Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets to deploy the order server."
       - name: Deploy to Cloudflare Workers
         if: env.CLOUDFLARE_API_TOKEN != ''
-        working-directory: server
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: pnpm exec wrangler deploy
+        run: pnpm exec wrangler deploy -c server/wrangler.toml
       - name: Set the server's keys
         if: env.CLOUDFLARE_API_TOKEN != ''
-        working-directory: server
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PAYSTACK_SECRET_KEY: ${{ secrets.PAYSTACK_SECRET_KEY }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           WHATSAPP_NUMBER: ${{ vars.WHATSAPP_NUMBER }}
         run: |
-          node -e 'const keys = ["PAYSTACK_SECRET_KEY", "RESEND_API_KEY", "WHATSAPP_NUMBER"]; const out = {}; for (const key of keys) if (process.env[key]) out[key] = process.env[key].trim(); require("fs").writeFileSync("/tmp/secrets.json", JSON.stringify(out)); console.log("Setting " + Object.keys(out).join(", "));'
-          pnpm exec wrangler secret bulk /tmp/secrets.json
+          node -e 'const keys = ["PAYSTACK_SECRET_KEY", "RESEND_API_KEY", "WHATSAPP_NUMBER", "ANTHROPIC_API_KEY"]; const out = {}; for (const key of keys) if (process.env[key]) out[key] = process.env[key].trim(); require("fs").writeFileSync("/tmp/secrets.json", JSON.stringify(out)); console.log("Setting " + Object.keys(out).join(", "));'
+          pnpm exec wrangler secret bulk /tmp/secrets.json -c server/wrangler.toml
           rm -f /tmp/secrets.json
