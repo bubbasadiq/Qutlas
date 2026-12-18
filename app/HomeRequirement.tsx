@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { ChangeEvent, useRef, useState } from 'react';
+import { apiUrl } from './lib/email-form';
 import { setPendingFiles } from './lib/pending-files';
 
 const examples = [
@@ -13,7 +14,8 @@ const examples = [
   ['Farm feed trough', 'Galvanised steel feed troughs for goats, 2m long, set of 10.'],
 ];
 
-// The homepage requirement box. It hands the text, and any drawing or photo picked here, to the project form.
+// The homepage requirement box. With the order server set up, the text opens the designer, which draws and prices it.
+// Drawings and photos picked here, or the text when the designer is off, go to the project form.
 export default function HomeRequirement() {
   const router = useRouter();
   const [text, setText] = useState('');
@@ -35,7 +37,11 @@ export default function HomeRequirement() {
 
   return (
     <>
-      <form className="home-ask" onSubmit={(event) => { event.preventDefault(); go('description'); }}>
+      <form className="home-ask" onSubmit={(event) => {
+        event.preventDefault();
+        if (apiUrl) router.push(`/design${text.trim() ? `?${new URLSearchParams({ brief: text.trim() }).toString()}` : ''}`);
+        else go('description');
+      }}>
         <label htmlFor="requirement" className="sr-only">Describe what you need</label>
         <textarea id="requirement" rows={4} value={text} onChange={(event) => setText(event.target.value)} placeholder="Describe it in your own words. For example: a steel gate, 3m wide, with a sliding track." />
         <div className="home-ask-actions">
@@ -49,7 +55,7 @@ export default function HomeRequirement() {
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2" /><circle cx="12" cy="13" r="3.5" /><path d="M8 6l1.5-2h5L16 6" /></svg>
             Add a photo
           </button>
-          <button type="submit" className="home-ask-send">Send my requirement</button>
+          <button type="submit" className="home-ask-send">{apiUrl ? 'Design and price it' : 'Send my requirement'}</button>
         </div>
       </form>
       <div className="home-examples" aria-label="Examples">

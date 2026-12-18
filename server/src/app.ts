@@ -5,6 +5,7 @@
 import { formatNaira } from '../../app/lib/steel.ts';
 import { canOrder, costCheck, orderText, parseOrder, quoteOrder } from '../../app/lib/steel-order.ts';
 import { makeReference } from '../../app/lib/reference.ts';
+import { parseDesignRequest, runDesign, type ModelCall } from './design.ts';
 
 export type Env = {
   PAYSTACK_SECRET_KEY?: string;
@@ -14,6 +15,9 @@ export type Env = {
   SITE_URL?: string;
   ALLOWED_ORIGINS?: string; // comma separated
   WHATSAPP_NUMBER?: string;
+  ANTHROPIC_API_KEY?: string;
+  ANTHROPIC_MODEL?: string;
+  DESIGN_LIMIT?: { limit: (options: { key: string }) => Promise<{ success: boolean }> };
 };
 
 const PAYSTACK = 'https://api.paystack.co';
@@ -275,6 +279,27 @@ async function submitForm(request: Request, env: Env) {
   return json({ ok: true, reference });
 }
 
+async function design(request: Request, env: Env) {
+  if (!env.ANTHROPIC_API_KEY) throw new Problem(503, 'The design assistant is not switched on yet.');
+  if (env.DESIGN_LIMIT) {
+    const visitor = request.headers.get('CF-Connecting-IP') || 'unknown';
+    const { success } = await env.DESIGN_LIMIT.limit({ key: visitor });
+    if (!success) throw new Problem(429, 'That is a lot of designs in a short time. Please wait a minute and try again.');
+  }
+  const parsed = parseDesignRequest(await request.json().catch(() => null));
+  if (!parsed) throw new Problem(400, 'Please describe what you need and try again.');
+  const callModel: ModelCall = async (body) => {
+    const response = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'x-api-key': env.ANTHROPIC_API_KEY as string, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    }).catch(() => null);
+    if (!response?.ok) throw new Problem(502, 'The design assistant is busy. Please try again in a moment.');
+    return response.json() as ReturnType<ModelCall>;
+  };
+  return json(await runDesign(parsed, callModel, env.ANTHROPIC_MODEL || 'claude-sonnet-5-5'));
+}
+
 export async function handle(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const cors = corsHeaders(request, env);
@@ -282,8 +307,9 @@ export async function handle(request: Request, env: Env): Promise<Response> {
 
   try {
     if (request.method === 'GET' && url.pathname === '/api/health') {
-      return json({ ok: true, payments: Boolean(env.PAYSTACK_SECRET_KEY), email: Boolean(env.RESEND_API_KEY && env.FROM_EMAIL) }, 200, cors);
+      return json({ ok: true, payments: Boolean(env.PAYSTACK_SECRET_KEY), email: Boolean(env.RESEND_API_KEY && env.FROM_EMAIL), design: Boolean(env.ANTHROPIC_API_KEY) }, 200, cors);
     }
+    if (request.method === 'POST' && url.pathname === '/api/design') return withCors(await design(request, env), cors);
     if (request.method === 'POST' && url.pathname === '/api/paystack/webhook') return await paystackWebhook(request, env);
     if (request.method === 'POST' && url.pathname === '/api/steel/orders') return withCors(await createSteelOrder(request, env), cors);
     const status = url.pathname.match(/^\/api\/steel\/orders\/([^/]+)\/payment$/);
