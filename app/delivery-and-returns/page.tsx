@@ -23,6 +23,7 @@ export default function DeliveryPage() {
         { title: 'Payment', body: <p>Card, bank transfer or USSD, through Paystack. Prices are in naira and include VAT.</p> },
         { title: 'Damaged, faulty or wrong items', body: <p>Email <a href={`mailto:${email}`}>{email}</a> within 14 days with your order number and photos. We replace it or refund you in full. Products also carry the manufacturer&apos;s warranty.</p> },
         { title: 'Returns', body: <p>Email us with your order number and the reason before sending anything back. Cut and made-to-order items can only be returned if they are damaged or not to the agreed size.</p> },
+        { title: 'Refunds', body: <p>Refunds go back through Paystack to the card or account you paid with. If we cannot buy your steel at the price you paid, we refund you in full. The full terms are in our <Link href="/terms">terms of sale</Link>.</p> },
       ]}
     />
   );

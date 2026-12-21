@@ -31,6 +31,8 @@ export default function SiteFooter({ departments, brands }: { departments: NavDe
           <Link href="/faqs">Questions</Link>
           <Link href="/about">About</Link>
           <Link href="/qutters-lab">Qutters Lab</Link>
+          <Link href="/terms">Terms of sale</Link>
+          <Link href="/privacy">Privacy</Link>
           <a href={`mailto:${businessEmail}`}>Contact us</a>
         </nav>
       </div>

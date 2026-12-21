@@ -777,6 +777,7 @@ export default function ProjectConfigurator({
               </section>
 
 
+              <p className="request-consent">We use your details only to reply to this request. See our <Link href="/privacy">privacy page</Link>.</p>
               <button
                 type="submit"
                 className="primary-button request-button"

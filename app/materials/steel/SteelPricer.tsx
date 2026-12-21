@@ -124,6 +124,8 @@ export default function SteelPricer() {
   const orderText = (reference: string) => describeOrder(order, options, reference);
 
   const canOrder = orderIsPlaceable(order, lines.length);
+  // With the order server, payment always goes through it; without it, through the public key.
+  const takesPayment = Boolean(apiUrl || paystackPublicKey);
 
   const record = (reference: string, paystackReference: string | null) => {
     const summary = orderText(reference);
@@ -386,9 +388,9 @@ export default function SteelPricer() {
             {options.delivery === 'abuja' && <label className="steel-field">Delivery address in Abuja<textarea rows={2} autoComplete="street-address" value={customer.address} onChange={(event) => setCustomer({ ...customer, address: event.target.value })} required /></label>}
             <label className="steel-field">Notes for the workshop, optional<textarea rows={2} value={customer.notes} onChange={(event) => setCustomer({ ...customer, notes: event.target.value })} /></label>
             <button type="submit" className="primary-button steel-pay" disabled={stage.kind === 'paying' || stage.kind === 'sending'}>
-              {stage.kind === 'paying' ? 'Opening payment' : stage.kind === 'sending' ? 'Sending your order' : paystackPublicKey ? `Pay ${formatNaira(order.total)}` : 'Place order'}
+              {stage.kind === 'paying' ? 'Opening payment' : stage.kind === 'sending' ? 'Sending your order' : takesPayment ? `Pay ${formatNaira(order.total)}` : 'Place order'}
             </button>
-            <p className="steel-note">{paystackPublicKey ? 'Card, bank transfer or USSD, secured by Paystack. We buy your steel once payment clears.' : 'We will call to confirm, then send a payment link. We buy your steel once you pay.'}</p>
+            <p className="steel-note">{takesPayment ? <>Card, bank transfer or USSD, secured by Paystack. We buy your steel once payment clears. By paying you agree to our <a href="/terms">terms of sale</a>.</> : 'We will call to confirm, then send a payment link. We buy your steel once you pay.'}</p>
             {showMissing && missing.length > 0 && <p className="steel-error" role="alert">Please add {missing.join(', ')}.</p>}
             {stage.kind === 'error' && <p className="steel-error" role="alert">{stage.message}</p>}
           </form>

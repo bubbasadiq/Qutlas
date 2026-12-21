@@ -43,55 +43,58 @@ export default async function Home() {
         </div>
       </section>
 
-      <section className="home-ways" aria-label="Three ways to use Qutlas">
+      <nav className="home-ways" aria-label="Ways to use Qutlas">
         {ways.map((way) => (
           <Link key={way.title} href={way.href} className="home-way">
-            <h2>{way.title}</h2>
-            <p>{way.text}</p>
-            <span>{way.action}</span>
+            <strong>{way.title}</strong>
+            <span>{way.text}</span>
+            <em>{way.action} <span aria-hidden="true">&rarr;</span></em>
           </Link>
         ))}
-      </section>
+      </nav>
 
-      <section className="home-block" aria-labelledby="how-title">
-        <h2 id="how-title" className="home-h2">How it works</h2>
+      <section className="home-row" aria-labelledby="how-title">
+        <h2 id="how-title">How it works</h2>
         <ol className="home-how">
-          {steps.map((step, index) => <li key={step.title}><span>{index + 1}</span><h3>{step.title}</h3><p>{step.text}</p></li>)}
+          {steps.map((step) => <li key={step.title}><h3>{step.title}</h3><p>{step.text}</p></li>)}
         </ol>
       </section>
 
-      <section className="home-block" aria-labelledby="fields-title">
-        <h2 id="fields-title" className="home-h2">Made for every field</h2>
-        <div className="home-fields">
+      <section className="home-row" aria-labelledby="fields-title">
+        <h2 id="fields-title">Made for every field</h2>
+        <ul className="home-list">
           {fields.map((field) => (
-            <Link key={field.title} className="home-field" href={`/project?brief=${encodeURIComponent(`${field.title}: `)}`}>
-              <h3>{field.title}</h3>
-              <p>{field.text}</p>
-            </Link>
+            <li key={field.title}>
+              <Link href={`/project?brief=${encodeURIComponent(`${field.title}: `)}`}>
+                <strong>{field.title}</strong>
+                <span>{field.text}</span>
+                <em aria-hidden="true">&rarr;</em>
+              </Link>
+            </li>
           ))}
-        </div>
+        </ul>
       </section>
 
-      <section className="home-block" aria-labelledby="materials-title">
-        <h2 id="materials-title" className="home-h2">Steel, wood and granite, cut to size</h2>
-        <div className="home-mats">
+      <section className="home-row" aria-labelledby="materials-title">
+        <h2 id="materials-title">Cut to size</h2>
+        <ul className="home-list home-materials">
           {materials.map((material) => (
-            <div key={material.id} className="home-mat">
-              <div>
-                <h3>{material.name}</h3>
-                <ul>{material.forms.map((form) => <li key={form}>{form}</li>)}</ul>
-                <Link className={material.id === 'steel' ? 'primary-button' : 'secondary-button'} href={material.href}>{material.id === 'steel' ? 'Price my steel' : `See ${material.name.toLowerCase()}`}</Link>
-              </div>
-            </div>
+            <li key={material.id}>
+              <Link href={material.href}>
+                <strong>{material.name}</strong>
+                <span>{material.forms.join(', ')}</span>
+                <em className={material.id === 'steel' ? 'is-primary' : undefined}>{material.id === 'steel' ? 'Price my steel' : `See ${material.name.toLowerCase()}`} <span aria-hidden="true">&rarr;</span></em>
+              </Link>
+            </li>
           ))}
-        </div>
+        </ul>
       </section>
 
       {products.length > 0 && (
-        <section className="home-block" aria-labelledby="catalogue-title">
-          <div className="home-block-head">
-            <h2 id="catalogue-title" className="home-h2">The shop</h2>
-            <Link className="home-more" href="/shop">All {data?.total} products</Link>
+        <section className="home-shop" aria-labelledby="catalogue-title">
+          <div className="home-shop-head">
+            <h2 id="catalogue-title">The shop</h2>
+            <Link href="/shop">All {data?.total} products <span aria-hidden="true">&rarr;</span></Link>
           </div>
           {data && data.departments.length > 0 && (
             <nav className="home-depts" aria-label="Departments">
@@ -104,16 +107,8 @@ export default async function Home() {
 
       <section className="home-trade" aria-labelledby="trade-title">
         <h2 id="trade-title">Buying for a site, a factory or a company?</h2>
-        <ul>
-          <li>One quote for your whole list</li>
-          <li>Pricing for bulk and repeat orders</li>
-          <li>Delivery to site</li>
-        </ul>
+        <p>One quote for your whole list, pricing for bulk and repeat orders, and delivery to site.</p>
         <Link className="primary-button" href="/business">Get a trade quote</Link>
-      </section>
-
-      <section className="home-name" aria-label="The name">
-        <p>Qutlas. All you need to cut last.</p>
       </section>
     </main>
   );
