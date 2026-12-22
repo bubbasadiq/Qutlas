@@ -12,13 +12,13 @@ export default function PrivacyPage() {
       sections={[
         { title: 'Who we are', body: <p>Qutlas is run by Ladja Steel Limited, Abuja, Nigeria. We decide how your information is used. Contact us at <a href={`mailto:${email}`}>{email}</a>.</p> },
         { title: 'What we collect', body: <ul>
-          <li>Your name, email, phone number and delivery address when you order or send a requirement.</li>
+          <li>Your name, email, phone number and delivery address when you order or ask us for a price.</li>
           <li>What you order or ask for, including drawings, photos and notes you attach.</li>
           <li>Payment confirmations from Paystack. We never see or store your card details.</li>
           <li>Basic technical records, such as your browser and the pages you visit, kept by our hosting providers to run the site securely.</li>
         </ul> },
         { title: 'Why we use it', body: <ul>
-          <li>To price, make, deliver and support your order, and to reply to your requirement.</li>
+          <li>To price, make, deliver and support your order, and to reply to your request.</li>
           <li>To keep records the law requires, such as invoices and tax records.</li>
           <li>To prevent fraud and keep the site secure.</li>
         </ul> },
@@ -33,7 +33,7 @@ export default function PrivacyPage() {
           </ul>
           <p>Some of these services store data outside Nigeria. We use them because they protect data to recognised standards. We never sell your information.</p>
         </> },
-        { title: 'How long we keep it', body: <p>Order records are kept for six years for tax and accounting. Requirements that do not become orders are deleted after two years.</p> },
+        { title: 'How long we keep it', body: <p>Order records are kept for six years for tax and accounting. Requests that do not become orders are deleted after two years.</p> },
         { title: 'Your rights', body: <>
           <p>You can ask us to show you the information we hold about you, correct it, delete it, stop using it, or send it to you in a common format. You can also withdraw any consent you have given.</p>
           <p>Email <a href={`mailto:${email}`}>{email}</a> and we reply within 30 days. If you are not satisfied, you can complain to the Nigeria Data Protection Commission.</p>

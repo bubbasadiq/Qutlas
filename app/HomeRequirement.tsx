@@ -2,46 +2,33 @@
 
 import { useRouter } from 'next/navigation';
 import { ChangeEvent, useRef, useState } from 'react';
+import { acceptAttribute } from './lib/files';
 import { setPendingFiles } from './lib/pending-files';
+import { routeBrief } from './lib/route-brief';
+import { PaperIcon } from './request/parts';
 
-// The homepage requirement box. The text, and any drawing or photo picked here, go to the project form,
-// where the team reviews and prices the request. The design assistant (/design) is built but shelved for now.
+// The homepage box. The words decide which page opens next (see lib/route-brief), and any files go along.
 export default function HomeRequirement() {
   const router = useRouter();
   const [text, setText] = useState('');
-  const drawingInput = useRef<HTMLInputElement>(null);
-  const photoInput = useRef<HTMLInputElement>(null);
-  const go = (startMode: 'description' | 'drawing' | 'idea') => {
-    const params = new URLSearchParams({ startMode });
-    if (text.trim()) params.set('brief', text.trim());
-    router.push(`/project?${params.toString()}`);
-  };
-  // Each button opens its own file picker, then carries the files and the text to the project form.
-  const picked = (startMode: 'drawing' | 'idea') => (event: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.currentTarget.files ?? []);
-    event.currentTarget.value = '';
-    if (!files.length) return;
+  const [files, setFiles] = useState<File[]>([]);
+  const input = useRef<HTMLInputElement>(null);
+
+  const go = () => {
     setPendingFiles(files);
-    go(startMode);
+    const brief = text.trim();
+    router.push(`${routeBrief(brief)}${brief ? `?brief=${encodeURIComponent(brief)}` : ''}`);
   };
 
   return (
-      <form className="home-ask" onSubmit={(event) => { event.preventDefault(); go('description'); }}>
-        <label htmlFor="requirement" className="sr-only">Describe what you need</label>
-        <textarea id="requirement" rows={3} value={text} onChange={(event) => setText(event.target.value)} placeholder="A steel gate, 3m wide, with a sliding track" />
-        <div className="home-ask-actions">
-          <input ref={drawingInput} type="file" multiple hidden accept=".pdf,.dxf,.dwg,.step,.stp,.png,.jpg,.jpeg,.csv,.xlsx" onChange={picked('drawing')} />
-          <input ref={photoInput} type="file" multiple hidden accept="image/*" onChange={picked('idea')} />
-          <button type="button" className="home-ask-attach" onClick={() => drawingInput.current?.click()}>
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" /><path d="M14 3v6h6" /></svg>
-            Attach a drawing
-          </button>
-          <button type="button" className="home-ask-attach" onClick={() => photoInput.current?.click()}>
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2" /><circle cx="12" cy="13" r="3.5" /><path d="M8 6l1.5-2h5L16 6" /></svg>
-            Add a photo
-          </button>
-          <button type="submit" className="home-ask-send">Send my requirement</button>
-        </div>
-      </form>
+    <form className="home-ask" onSubmit={(event) => { event.preventDefault(); go(); }}>
+      <label htmlFor="requirement" className="sr-only">Describe what you need</label>
+      <textarea id="requirement" rows={2} value={text} onChange={(event) => setText(event.target.value)} placeholder="A steel gate, 3m wide" />
+      <div className="home-ask-actions">
+        <input ref={input} type="file" multiple hidden accept={acceptAttribute} onChange={(event: ChangeEvent<HTMLInputElement>) => { setFiles([...files, ...Array.from(event.currentTarget.files ?? [])]); event.currentTarget.value = ''; }} />
+        <button type="button" className="home-ask-attach" onClick={() => input.current?.click()}><PaperIcon />{files.length ? `${files.length} ${files.length === 1 ? 'file' : 'files'} added` : 'Drawing or photo'}</button>
+        <button type="submit" className="home-ask-send">Continue</button>
+      </div>
+    </form>
   );
 }

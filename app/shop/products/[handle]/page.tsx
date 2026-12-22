@@ -85,11 +85,10 @@ export default async function ProductPage({ params }: Props) {
           <h1 className="product-title">{product.title}</h1>
           <ProductBuy product={{ title: product.title, options: product.options, variants: product.variants.nodes }} />
           <ul className="product-promises">
-            <li><strong>Delivery across Nigeria</strong> from ₦5,000, shown at checkout. </li>
-            <li><strong>Pay by card, transfer or USSD</strong>, secured by Paystack.</li>
-            <li><strong>Damaged or wrong item?</strong> Replaced or refunded. <Link href="/delivery-and-returns">Returns</Link></li>
+            <li>Delivered across Nigeria, from ₦5,000</li>
+            <li><Link href="/delivery-and-returns">Replaced or refunded if it is damaged or wrong</Link></li>
+            <li><Link href={`/business?item=${encodeURIComponent([product.title, product.variants.nodes[0]?.sku].filter(Boolean).join(', '))}`}>Buying 10 or more? Get a trade quote</Link></li>
           </ul>
-          <p className="product-bulk">Buying 10 or more? <Link href="/business">Get a trade quote</Link></p>
         </div>
       </div>
 

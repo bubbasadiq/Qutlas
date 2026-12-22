@@ -89,7 +89,7 @@ export default function PlateDemo() {
             <g key={index}>
               <circle cx={cx} cy={cy} r="25" fill="url(#heat)" />
               <circle cx={cx} cy={cy} r="10" fill="#6f7c8c" />
-              <circle cx={cx + 1.6} cy={cy + 1.6} r="8.6" fill="#e9f5ff" />
+              <circle cx={cx + 1.6} cy={cy + 1.6} r="8.6" fill="#ffffff" />
             </g>
           );
         })}
@@ -120,9 +120,9 @@ export default function PlateDemo() {
         </p>
         <div className="plate-price" aria-live="polite">
           <p className="plate-total">{formatNaira(order.total)}</p>
-          <p>{quantity > 1 && <>{formatNaira(Math.round(order.total / quantity))} each. </>}Delivered in Abuja{inBrowser ? ` by ${formatDay(order.arrivalDate)}` : ''}, VAT included.</p>
+          <p>In Abuja{inBrowser ? ` by ${formatDay(order.arrivalDate)}` : ''}, VAT included</p>
         </div>
-        <button type="button" className="primary-button" onClick={orderThis}>Add to my cut list</button>
+        <button type="button" className="primary-button" onClick={orderThis}>Order this</button>
       </div>
     </div>
   );

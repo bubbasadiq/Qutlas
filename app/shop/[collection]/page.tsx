@@ -41,7 +41,6 @@ export default async function CollectionPage({ params }: Props) {
       <Breadcrumbs trail={[{ label: 'Shop', href: '/shop' }, ...(parent ? [{ label: parent.title, href: parent.href }] : []), { label: collection.title }]} />
       <header className="shop-collection-head">
         <h1 className="shop-title">{collection.title}</h1>
-        {collection.description && <p className="shop-lead">{collection.description}</p>}
       </header>
 
       {siblings.length > 0 && (
@@ -54,7 +53,7 @@ export default async function CollectionPage({ params }: Props) {
       {collection.products.length ? <CollectionBrowser products={collection.products} /> : (
         <div className="shop-empty">
           <h2>Nothing here yet</h2>
-          <p>Products are on their way. <Link href="/shop">Browse the shop</Link> or <Link href="/project">send a requirement</Link>.</p>
+          <Link className="primary-button" href={`/shop/request?item=${encodeURIComponent(collection.title)}`}>Ask for what you need</Link>
         </div>
       )}
     </main>

@@ -2,7 +2,7 @@ export function SearchForm({ defaultValue = '', id = 'shop-search-input', classN
   return (
     <form className={className} action="/shop/search/" role="search">
       <label className="sr-only" htmlFor={id}>Search the shop</label>
-      <input id={id} name="q" type="search" defaultValue={defaultValue} placeholder="Search by product name or item number" autoComplete="off" />
+      <input id={id} name="q" type="search" defaultValue={defaultValue} placeholder="Search tools" autoComplete="off" />
       <button type="submit" className="primary-button">{buttonLabel}</button>
     </form>
   );

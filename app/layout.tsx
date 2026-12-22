@@ -2,16 +2,11 @@ import type { Metadata, Viewport } from 'next';
 import SiteFooter from './SiteFooter';
 import SiteHeader, { type NavBrand, type NavDepartment } from './SiteHeader';
 import '@fontsource-variable/mona-sans/wdth.css';
-import './storefront.css';
 import { getMenu, shopConfigured, shopHref } from './lib/shopify';
 import { departmentsFrom } from './shop/components';
 import { ShopifyCartProvider } from './shop/ShopifyCart';
-import './shop/shop.css';
-import './home.css';
-import './materials/steel/steel.css';
 import './design/design.css';
-import './pages.css';
-import './system.css';
+import './site.css';
 
 export const metadata: Metadata = {
   title: 'Qutlas | Tell us what you need. We make it.',
@@ -45,7 +40,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <SiteHeader departments={nav.departments} brands={nav.brands} />
           {children}
         </ShopifyCartProvider>
-        <SiteFooter departments={nav.departments} brands={nav.brands} />
+        <SiteFooter brands={nav.brands} />
       </body>
     </html>
   );

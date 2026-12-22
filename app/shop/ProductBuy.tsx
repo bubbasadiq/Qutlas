@@ -28,7 +28,7 @@ export default function ProductBuy({ product }: Props) {
     <div className="product-buy">
       {variant?.sku && <p className="product-sku">Item no. {variant.sku}</p>}
       <p className="product-price">{variant ? formatMoney(variant.price) : 'Choose an option'}</p>
-      <p className="product-tax">Price includes 7.5% VAT</p>
+      <p className="product-tax">VAT included</p>
       <p className={`product-stock ${canBuy ? 'in' : 'out'}`}>{!variant ? 'This combination is not available' : canBuy ? 'In stock' : 'Sold out'}</p>
 
       {realOptions.map((option) => (
@@ -54,14 +54,14 @@ export default function ProductBuy({ product }: Props) {
           <input id="product-quantity" type="number" inputMode="numeric" min={1} max={999} value={quantity} onChange={(event) => changeQuantity(Number(event.target.value))} />
           <button type="button" aria-label="Increase quantity" onClick={() => changeQuantity(quantity + 1)}>+</button>
         </div>
-        <button
+        {variant && !canBuy ? <Link className="primary-button product-add" href={`/shop/request?item=${encodeURIComponent([product.title, variant.sku].filter(Boolean).join(', '))}`}>Find me one</Link> : <button
           type="button"
           className="primary-button product-add"
           disabled={!canBuy || busy}
           onClick={async () => { if (variant && await add(variant.id, quantity)) setAdded(true); }}
         >
-          {busy ? 'Adding…' : canBuy ? 'Add to cart' : 'Sold out'}
-        </button>
+          {busy ? 'Adding…' : 'Add to cart'}
+        </button>}
       </div>
 
       <div aria-live="polite">

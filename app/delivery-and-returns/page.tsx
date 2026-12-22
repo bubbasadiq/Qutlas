@@ -18,7 +18,7 @@ export default function DeliveryPage() {
             <tr><th scope="row">₦300,000 or more</th><td>₦20,000</td></tr>
           </tbody></table>
         </> },
-        { title: 'Steel cut to size', body: <p>Delivered in Abuja, or collected, on the date shown before you pay. Outside Abuja, <Link href="/project?material=steel">send us your cut list</Link> for a delivery price.</p> },
+        { title: 'Steel cut to size', body: <p>Delivered in Abuja, or collected, on the date shown before you pay. Outside Abuja, <Link href="/materials/steel">build your cut list</Link> and choose Outside Abuja for a delivery price.</p> },
         { title: 'Made to order', body: <p>Delivered on the date in your quote.</p> },
         { title: 'Payment', body: <p>Card, bank transfer or USSD, through Paystack. Prices are in naira and include VAT.</p> },
         { title: 'Damaged, faulty or wrong items', body: <p>Email <a href={`mailto:${email}`}>{email}</a> within 14 days with your order number and photos. We replace it or refund you in full. Products also carry the manufacturer&apos;s warranty.</p> },
