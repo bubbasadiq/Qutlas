@@ -210,6 +210,9 @@ h3 { font-size: 1rem; font-weight: 600; line-height: 1.4; }
 .ask-switch .slab { width: 100%; }
 .plan { width: 100%; height: auto; overflow: visible; }
 .plan-hole { fill: var(--white); }
+.wood-samples { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .8rem; }
+.wood-samples button { display: grid; gap: .7rem; padding: 0; border: 0; background: none; color: var(--ink); font: 600 1rem/1.3 var(--body); text-align: center; cursor: pointer; }
+.wood-samples span { height: clamp(11rem, 32vw, 28rem); border-radius: .5rem; background-size: cover; background-position: center; }
 .plan-count { fill: var(--navy); font: 600 22px var(--body); }
 
 /* Steel */
@@ -354,6 +357,8 @@ h3 { font-size: 1rem; font-weight: 600; line-height: 1.4; }
 @media (max-width: 940px) {
   .doors { grid-template-columns: 1fr 1fr; }
   .plan { max-height: 16rem; }
+  .wood-sample { max-height: none; }
+  .wood-samples span { height: calc((100vw - 2.5rem) * .861 - 2rem); }
   .desktop-nav, .header-search { display: none; }
   .brand { margin-right: auto; }
   .site-header { gap: .4rem; min-height: 4.4rem; }
