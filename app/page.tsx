@@ -15,7 +15,7 @@ export default async function Home() {
   return (
     <main>
       <section className="hero" aria-labelledby="home-title">
-        <h1 id="home-title"><span>Tell us what you need. </span><span>We will make it.</span></h1>
+        <h1 id="home-title"><span>Tell the material </span><span>what to do.</span></h1>
         <HomeRequirement />
         <MaterialDoors />
       </section>

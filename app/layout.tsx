@@ -9,10 +9,10 @@ import './design/design.css';
 import './site.css';
 
 export const metadata: Metadata = {
-  title: 'Qutlas | Tell us what you need. We make it.',
+  title: 'Qutlas | Tell the material what to do',
   description: 'Steel, wood and granite made to your sizes, steel priced in seconds, and tools and equipment delivered across Nigeria.',
   openGraph: {
-    title: 'Qutlas | Tell us what you need. We make it.',
+    title: 'Qutlas | Tell the material what to do',
     description: 'Steel, wood and granite made to your sizes, and tools and equipment delivered across Nigeria.',
     type: 'website',
   },
