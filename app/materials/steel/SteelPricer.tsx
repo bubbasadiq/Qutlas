@@ -1,13 +1,17 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { apiUrl, businessEmail, makeReference } from '../../lib/email-form';
+import Link from 'next/link';
+import { Field } from '../../request/parts';
+import { SteelProfile } from '../../SteelProfiles';
+import { apiUrl, businessEmail, makeReference, sendEmailForm } from '../../lib/email-form';
 import { flushOutbox, sendOrder } from '../../lib/order-outbox';
 import { paystackPublicKey, whatsappLink, whatsappNumber } from '../../lib/site-config';
 import {
-  formatDay, formatNaira, kindNames, lineErrors, quoteOrder, sections, sheetGauges,
+  formatDay, formatNaira, lineErrors, quoteOrder, sections, sheetGauges,
   type CutLine, type LengthLine, type OrderOptions, type SectionKind, type SheetLine, type StockKind,
 } from '../../lib/steel';
+import { fixedRateStates, states } from '../../lib/states';
 import { steelRates } from '../../lib/steel-rates';
 import { canOrder as orderIsPlaceable, costCheck, orderText as describeOrder, partPrices, type Customer } from '../../lib/steel-order';
 
@@ -19,6 +23,8 @@ declare global {
 }
 
 const kinds: StockKind[] = ['sheet', 'angle', 'flat', 'tube', 'pipe'];
+
+const shortNames: Record<StockKind, string> = { sheet: 'Sheet', angle: 'Angle', flat: 'Flat bar', tube: 'Tube', pipe: 'Pipe' };
 
 const firstSection = (kind: SectionKind) => sections.find((section) => section.kind === kind)!.id;
 
@@ -38,7 +44,7 @@ function loadPaystack() {
   });
 }
 
-type Stage = { kind: 'idle' } | { kind: 'paying' } | { kind: 'sending' } | { kind: 'done'; reference: string; paid: boolean; summary: string; emailFailed?: boolean; confirming?: boolean } | { kind: 'error'; message: string };
+type Stage = { kind: 'idle' } | { kind: 'paying' } | { kind: 'sending' } | { kind: 'done'; reference: string; paid: boolean; summary: string; quote?: boolean; emailFailed?: boolean; confirming?: boolean } | { kind: 'error'; message: string };
 type ServerOrder = { reference: string; summary: string; paying: boolean; accessCode?: string; error?: string };
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -60,10 +66,14 @@ export default function SteelPricer() {
   const [kind, setKind] = useState<StockKind>('sheet');
   const [draft, setDraft] = useState<CutLine>(newSheet());
   const [lines, setLines] = useState<CutLine[]>([]);
-  const [options, setOptions] = useState<OrderOptions>({ primer: false, delivery: 'abuja' });
+  const [options, setOptions] = useState<OrderOptions>({ primer: false, delivery: 'collect' });
   const [customer, setCustomer] = useState<Customer>({ name: '', email: '', phone: '', address: '', notes: '' });
   const [stage, setStage] = useState<Stage>({ kind: 'idle' });
   const [now, setNow] = useState<Date | null>(null);
+  // Two steps: the parts, then who they are for.
+  const [atDetails, setAtDetails] = useState(false);
+  const [elsewhere, setElsewhere] = useState(false);
+  const [state, setState] = useState('');
 
   // Dates depend on the visitor's clock, so they are only shown once the page is running in the browser.
   // Keep the cut list if the visitor reloads or comes back later, and resend any order email that did not go out.
@@ -73,9 +83,15 @@ export default function SteelPricer() {
       try {
         const saved = JSON.parse(window.localStorage.getItem(SAVED) || 'null') as { lines?: CutLine[]; options?: OrderOptions } | null;
         if (saved?.lines?.length && saved.lines.every((line) => lineErrors(line).length === 0)) setLines(saved.lines);
-        if (saved?.options?.delivery) setOptions(saved.options);
+        // Delivery is worked out from the state they choose, so only the finish is kept.
+        if (saved?.options) setOptions({ primer: Boolean(saved.options.primer), delivery: 'collect' });
       } catch {
         // ignore a damaged or blocked store
+      }
+      const asked = new URLSearchParams(window.location.search).get('kind');
+      if (asked === 'angle' || asked === 'flat' || asked === 'tube' || asked === 'pipe') {
+        setKind(asked);
+        setDraft(newLength(asked));
       }
       setRestored(true);
       return flushOutbox();
@@ -105,7 +121,7 @@ export default function SteelPricer() {
     const prices = partPrices(quoteOrder([...lines, draft], options, now ?? new Date())).prices;
     return prices[prices.length - 1];
   }, [draft, draftErrors.length, lines, options, now]);
-  const { partsTotal, prices: shown } = useMemo(() => partPrices(order), [order]);
+  const { prices: shown } = useMemo(() => partPrices(order), [order]);
 
   const chooseKind = (next: StockKind) => {
     setKind(next);
@@ -123,7 +139,11 @@ export default function SteelPricer() {
 
   const orderText = (reference: string) => describeOrder(order, options, reference);
 
-  const canOrder = orderIsPlaceable(order, lines.length);
+  // Outside the fixed-rate states, or over a tonne, delivery is priced by the team. The cut list goes to them instead of to payment.
+  const byQuote = elsewhere || (order.delivery === null && lines.length > 0);
+  const canOrder = byQuote ? lines.length > 0 && !order.belowMinimum && order.errors.length === 0 : orderIsPlaceable(order, lines.length);
+  // With the order server, payment always goes through it; without it, through the public key.
+  const takesPayment = Boolean(apiUrl || paystackPublicKey);
 
   const record = (reference: string, paystackReference: string | null) => {
     const summary = orderText(reference);
@@ -138,7 +158,7 @@ export default function SteelPricer() {
         Name: customer.name,
         Phone: customer.phone,
         Email: customer.email,
-        'Delivery address': options.delivery === 'abuja' ? customer.address : 'Collecting from the workshop',
+        'Delivery address': `${customer.address}, ${state}`,
         Notes: customer.notes,
         'Cut list': summary,
         'Cost check': costCheck(order),
@@ -152,8 +172,35 @@ export default function SteelPricer() {
     !customer.name.trim() && 'your name',
     !/^\S+@\S+\.\S+$/.test(customer.email.trim()) && 'a valid email',
     customer.phone.replace(/\D/g, '').length < 10 && 'a phone number',
-    options.delivery === 'abuja' && !customer.address.trim() && 'the delivery address',
+    !customer.address.trim() && 'the delivery address',
+    !state && 'your state',
   ].filter(Boolean) as string[];
+
+  const chooseState = (next: string) => {
+    const fixed = fixedRateStates.includes(next);
+    setState(next);
+    setElsewhere(Boolean(next) && !fixed);
+    setOptions({ ...options, delivery: fixed ? 'abuja' : 'collect' });
+  };
+
+  const askForDelivery = async () => {
+    const reference = makeReference('QD');
+    const summary = describeOrder(quoteOrder(lines, { ...options, delivery: 'collect' }, now ?? new Date()), { ...options, delivery: 'collect' }, reference)
+      .replace('Collection from the Qutlas workshop', 'Delivery: to be priced')
+      .replace('Total:', 'Total before delivery:')
+      .replace('Ready to collect:', 'Ready to send:');
+    setStage({ kind: 'sending' });
+    try {
+      await sendEmailForm({
+        kind: 'project', reference, subject: `Steel delivery quote ${reference}, ${customer.name}`, replyTo: customer.email.trim(),
+        fields: { Request: 'Steel cut to size, delivery to be priced', Reference: reference, Name: customer.name, Phone: customer.phone, Email: customer.email, 'Delivery address': `${customer.address}, ${state}`, Notes: customer.notes, 'Cut list': summary, 'Cost check': costCheck(order) },
+      });
+      setStage({ kind: 'done', reference, paid: false, quote: true, summary });
+      setLines([]);
+    } catch (error) {
+      setStage({ kind: 'error', message: error instanceof Error ? error.message : 'That did not send. Please try again.' });
+    }
+  };
 
   const pay = async () => {
     if (!canOrder) return;
@@ -161,6 +208,7 @@ export default function SteelPricer() {
       setShowMissing(true);
       return;
     }
+    if (byQuote) return askForDelivery();
     if (apiUrl) return payThroughServer();
     const reference = makeReference('QS');
     const summary = orderText(reference);
@@ -204,7 +252,7 @@ export default function SteelPricer() {
   // A retry with the same cut list and details reuses the order instead of creating a second one.
   const [placed, setPlaced] = useState<{ key: string; order: ServerOrder } | null>(null);
   const payThroughServer = async () => {
-    const payload = JSON.stringify({ lines, options, customer });
+    const payload = JSON.stringify({ lines, options, customer: { ...customer, address: `${customer.address.trim()}, ${state}` } });
     setStage({ kind: 'sending' });
     let current = placed?.key === payload ? placed.order : null;
     if (!current) {
@@ -248,12 +296,12 @@ export default function SteelPricer() {
   if (stage.kind === 'done') {
     return (
       <section className="steel-done" aria-live="polite">
-        <h2>{stage.confirming ? 'Thank you. We are confirming your payment.' : stage.paid ? 'Payment received. Your steel is in the queue.' : 'Order sent. We will call you to confirm.'}</h2>
-        <p>Your order number is <strong>{stage.reference}</strong>. {stage.confirming ? `Paystack is still clearing it. We email ${customer.email} as soon as it does.` : stage.emailFailed ? 'Paystack will email you a payment receipt.' : stage.paid ? `A receipt is on its way to ${customer.email}.` : `We will confirm it by phone and send a payment link to ${customer.email}.`}</p>
-        {stage.emailFailed && <p className="steel-error">Your payment went through, but your connection dropped before the order details reached us. We will try again the next time you open this page. To be safe, {whatsappNumber ? 'send the order to us on WhatsApp now' : `email your order number to ${businessEmail}`}.</p>}
+        <h2>{stage.confirming ? 'Thank you. We are confirming your payment.' : stage.quote ? 'We have your cut list' : stage.paid ? 'Payment received. Your steel has its orders.' : 'Order sent. We will call you to confirm.'}</h2>
+        <p>Your {stage.quote ? 'reference' : 'order number'} is <strong>{stage.reference}</strong>. {stage.quote ? 'We reply within one working day with the price including delivery.' : stage.confirming ? `Paystack is still clearing it. We email ${customer.email} as soon as it does.` : stage.emailFailed ? 'Paystack will email you a payment receipt.' : stage.paid ? `A receipt is on its way to ${customer.email}.` : `We will confirm it by phone and send a payment link to ${customer.email}.`}</p>
+        {stage.emailFailed && <p className="ask-error">Your payment went through, but your connection dropped before the order details reached us. We will try again the next time you open this page. To be safe, {whatsappNumber ? 'send the order to us on WhatsApp now' : `email your order number to ${businessEmail}`}.</p>}
         <div className="steel-done-actions">
           {whatsappNumber && <a className="primary-button" href={whatsappLink(`Hello Qutlas, here is my ${stage.paid ? 'paid ' : ''}order.\n\n${stage.summary}`)} target="_blank" rel="noreferrer">{stage.emailFailed ? 'Send the order on WhatsApp' : 'Follow up on WhatsApp'}</a>}
-          <button type="button" className="secondary-button" onClick={() => setStage({ kind: 'idle' })}>Price another order</button>
+          <button type="button" className="secondary-button" onClick={() => { setAtDetails(false); chooseState(''); setStage({ kind: 'idle' }); }}>Price another order</button>
         </div>
       </section>
     );
@@ -262,30 +310,48 @@ export default function SteelPricer() {
   const sheet = draft.type === 'sheet' ? draft : null;
   const length = draft.type === 'length' ? draft : null;
 
+  const details = atDetails && canOrder;
+  const turn = (next: boolean) => {
+    setAtDetails(next);
+    document.querySelector('.steel-pricer')?.scrollIntoView({ block: 'start' });
+  };
+
   return (
     <div className="steel-pricer">
-      <div className="steel-main">
-        <section className="steel-card" aria-labelledby="steel-add">
-          <h2 id="steel-add">Add a part</h2>
+      {details ? (
+        <form className="steel-main ask-person" id="steel-details" onSubmit={(event) => { event.preventDefault(); void pay(); }}>
+          <button type="button" className="text-button" onClick={() => turn(false)}>Back to my parts</button>
+          <div className="ask-row">
+            <Field label="Name"><input autoComplete="name" value={customer.name} onChange={(event) => setCustomer({ ...customer, name: event.target.value })} required /></Field>
+            <Field label="Phone"><input type="tel" autoComplete="tel" value={customer.phone} onChange={(event) => setCustomer({ ...customer, phone: event.target.value })} required /></Field>
+            <Field label="Email"><input type="email" autoComplete="email" value={customer.email} onChange={(event) => setCustomer({ ...customer, email: event.target.value })} required /></Field>
+            <Field label="Delivery address"><input autoComplete="street-address" value={customer.address} onChange={(event) => setCustomer({ ...customer, address: event.target.value })} required /></Field>
+            <Field label="State"><select autoComplete="address-level1" value={state} onChange={(event) => chooseState(event.target.value)} required><option value="">Choose</option>{states.map((item) => <option key={item}>{item}</option>)}</select></Field>
+          </div>
+          <Field label="Note for the workshop" optional><textarea rows={2} value={customer.notes} onChange={(event) => setCustomer({ ...customer, notes: event.target.value })} /></Field>
+        </form>
+      ) : (
+        <div className="steel-main">
           <div className="steel-kinds" role="group" aria-label="What do you need">
             {kinds.map((item) => (
-              <button key={item} type="button" aria-pressed={kind === item} className={kind === item ? 'is-on' : ''} onClick={() => chooseKind(item)}>{kindNames[item]}</button>
+              <button key={item} type="button" aria-pressed={kind === item} onClick={() => chooseKind(item)}><SteelProfile kind={item} />{shortNames[item]}</button>
             ))}
+            <Link href="/materials/steel/made"><svg className="profile" viewBox="0 0 60 48" width="60" height="48" aria-hidden="true"><path d="M14 2h23l9 9v36H14zM19 7v35h22V15h-8V7z" fillRule="evenodd" /></svg>My drawing</Link>
           </div>
 
           {sheet && (
-            <div className="steel-fields">
-              <label className="steel-field">Thickness
+            <div className="ask-row">
+              <Field label="Thickness">
                 <select value={sheet.thickness} onChange={(event) => update({ thickness: Number(event.target.value) })}>
                   {sheetGauges.map((gauge) => <option key={gauge.thickness} value={gauge.thickness}>{gauge.label}</option>)}
                 </select>
-              </label>
-              <label className="steel-field">Shape
+              </Field>
+              <Field label="Shape">
                 <select value={sheet.shape} onChange={(event) => update({ shape: event.target.value as SheetLine['shape'], bends: 0 })}>
                   <option value="rectangle">Rectangle</option>
                   <option value="disc">Disc</option>
                 </select>
-              </label>
+              </Field>
               {sheet.shape === 'rectangle' ? (
                 <>
                   <NumberField label="Width" unit="mm" value={sheet.width} onChange={(value) => update({ width: value })} />
@@ -294,106 +360,76 @@ export default function SteelPricer() {
               ) : (
                 <NumberField label="Diameter" unit="mm" value={sheet.width} onChange={(value) => update({ width: value })} />
               )}
-              <NumberField label="Holes in each part" value={sheet.holes} onChange={(value) => update({ holes: value })} />
+              <NumberField label="Holes in each" value={sheet.holes} onChange={(value) => update({ holes: value })} />
               {sheet.holes > 0 && <NumberField label="Hole diameter" unit="mm" value={sheet.holeDiameter} onChange={(value) => update({ holeDiameter: value })} />}
-              {sheet.shape === 'rectangle' && sheet.thickness <= steelRates.maxBendThickness && <NumberField label="Bends in each part" value={sheet.bends} onChange={(value) => update({ bends: value })} />}
+              {sheet.shape === 'rectangle' && sheet.thickness <= steelRates.maxBendThickness && <NumberField label="Bends in each" value={sheet.bends} onChange={(value) => update({ bends: value })} />}
               <NumberField label="Quantity" value={sheet.quantity} onChange={(value) => update({ quantity: value })} />
             </div>
           )}
 
           {length && (
-            <div className="steel-fields">
-              <label className="steel-field steel-wide">Size
+            <div className="ask-row">
+              <Field label="Size">
                 <select value={length.sectionId} onChange={(event) => update({ sectionId: event.target.value })}>
                   {sections.filter((section) => section.kind === kind).map((section) => <option key={section.id} value={section.id}>{section.label}</option>)}
                 </select>
-              </label>
-              <NumberField label="Length of each piece" unit="mm" value={length.length} onChange={(value) => update({ length: value })} />
+              </Field>
+              <NumberField label="Length" unit="mm" value={length.length} onChange={(value) => update({ length: value })} />
               <NumberField label="Quantity" value={length.quantity} onChange={(value) => update({ quantity: value })} />
-              <label className="steel-field">Ends
+              <Field label="Ends">
                 <select value={length.ends} onChange={(event) => update({ ends: event.target.value as LengthLine['ends'] })}>
                   <option value="square">Square</option>
                   <option value="mitre-one">One end at 45°</option>
                   <option value="mitre-both">Both ends at 45°</option>
                 </select>
-              </label>
-              <NumberField label="Drilled holes in each piece" value={length.holes} onChange={(value) => update({ holes: value })} />
+              </Field>
+              <NumberField label="Holes in each" value={length.holes} onChange={(value) => update({ holes: value })} />
             </div>
           )}
 
           <div className="steel-add-row" aria-live="polite">
-            {draftErrors.length ? <p className="steel-error">{draftErrors[0]}</p> : draftPrice !== null && (
-              <p className="steel-line-price"><strong>{formatNaira(draftPrice)}</strong> for {draft.quantity === 1 ? 'this part' : `these ${draft.quantity} parts`}</p>
-            )}
-            <button type="button" className="primary-button" onClick={addLine} disabled={draftErrors.length > 0}>Add to cut list</button>
+            {draftErrors.length ? <p className="ask-error">{draftErrors[0]}</p> : draftPrice !== null && <p className="steel-line-price">{formatNaira(draftPrice)}</p>}
+            <button type="button" className={lines.length ? 'secondary-button' : 'primary-button'} onClick={addLine} disabled={draftErrors.length > 0}>{lines.length ? 'Add this too' : 'Add to cut list'}</button>
           </div>
-        </section>
+        </div>
+      )}
 
-        <section className="steel-card" aria-labelledby="steel-list">
-          <h2 id="steel-list">Your cut list</h2>
-          {lines.length === 0 ? <p className="steel-empty">Add parts above. Each one is priced the moment you enter it.</p> : (
+      <aside className="steel-summary" aria-labelledby="steel-total">
+        <h2 id="steel-total">Your cut list</h2>
+        {lines.length === 0 ? <p>Nothing in it yet.</p> : (
+          <>
             <ul className="steel-lines">
               {order.lines.map((line, index) => (
                 <li key={index}>
-                  <div>
-                    <h3>{line.title}</h3>
-                    <p>{line.detail}</p>
-                  </div>
+                  <div><h3>{line.title}</h3><p>{line.detail}</p></div>
                   <div className="steel-line-end">
                     <strong>{formatNaira(shown[index] ?? line.price)}</strong>
-                    <button type="button" onClick={() => removeLine(index)} aria-label={`Remove ${line.title}`}>Remove</button>
+                    {!details && <button type="button" className="text-button" onClick={() => removeLine(index)} aria-label={`Remove ${line.title}`}>Remove</button>}
                   </div>
                 </li>
               ))}
+              {options.primer && <li><h3>Primer</h3><strong>{formatNaira(order.primer)}</strong></li>}
+              {state && <li><h3>Delivery</h3><strong>{byQuote ? 'We will price it' : formatNaira(order.delivery ?? 0)}</strong></li>}
             </ul>
-          )}
-          <fieldset className="steel-options">
-            <legend>Finish</legend>
-            <label><input type="radio" name="finish" checked={!options.primer} onChange={() => setOptions({ ...options, primer: false })} /> As supplied</label>
-            <label><input type="radio" name="finish" checked={options.primer} onChange={() => setOptions({ ...options, primer: true })} /> Red oxide primer, one extra day</label>
-          </fieldset>
-          <fieldset className="steel-options">
-            <legend>Delivery</legend>
-            <label><input type="radio" name="delivery" checked={options.delivery === 'abuja'} onChange={() => setOptions({ ...options, delivery: 'abuja' })} /> Deliver in Abuja (FCT)</label>
-            <label><input type="radio" name="delivery" checked={options.delivery === 'collect'} onChange={() => setOptions({ ...options, delivery: 'collect' })} /> Collect from our workshop</label>
-          </fieldset>
-          <p className="steel-note">Outside Abuja? Build your cut list, then {whatsappNumber ? <a href={askLink} target="_blank" rel="noreferrer">send it on WhatsApp</a> : <a href={`mailto:${businessEmail}`}>email it to us</a>} for a delivery price.</p>
-        </section>
-      </div>
-
-      <aside className="steel-summary" aria-labelledby="steel-total">
-        <h2 id="steel-total">Your price</h2>
-        {lines.length === 0 ? <p className="steel-empty">Your total and delivery date appear here.</p> : (
-          <>
+            {!details && <label className="steel-primer"><input type="checkbox" checked={options.primer} onChange={(event) => setOptions({ ...options, primer: event.target.checked })} />Red oxide primer, adds a day</label>}
             <p className="steel-big">{formatNaira(order.total)}</p>
-            {now && <p className="steel-date">{options.delivery === 'abuja' ? 'Delivered by' : 'Ready to collect by'} <strong>{formatDay(order.arrivalDate)}</strong></p>}
-            <dl>
-              <div><dt>Parts</dt><dd>{formatNaira(partsTotal)}</dd></div>
-              {options.primer && <div><dt>Primer</dt><dd>{formatNaira(order.primer)}</dd></div>}
-              <div><dt>{options.delivery === 'abuja' ? 'Delivery' : 'Collection'}</dt><dd>{order.delivery === null ? 'Ask us' : order.delivery ? formatNaira(order.delivery) : 'Free'}</dd></div>
-            </dl>
-            <p className="steel-note">VAT included. Offcuts come with your order. If we cannot buy your steel at this price, we refund you in full.</p>
-            {order.belowMinimum && <p className="steel-error">The smallest order is {formatNaira(steelRates.minimumOrder)}. Add more parts to continue.</p>}
-            {order.delivery === null && <p className="steel-error">This order is over 1 tonne. Send it on WhatsApp or by email and we will price delivery.</p>}
+            {now && <p>{state && !byQuote ? 'Delivered by' : 'Ready to send by'} {formatDay(order.arrivalDate)}</p>}
+            <p>{state && !byQuote ? 'VAT and delivery included' : 'VAT included, plus delivery'}</p>
+            {order.belowMinimum && <p className="ask-error">The smallest order is {formatNaira(steelRates.minimumOrder)}. Add more parts.</p>}
+            {canOrder && !details && <button type="button" className="primary-button steel-pay" onClick={() => turn(true)}>Continue</button>}
+            {details && (
+              <>
+                <button type="submit" form="steel-details" className="primary-button steel-pay" disabled={stage.kind === 'paying' || stage.kind === 'sending'}>
+                  {stage.kind === 'paying' ? 'Opening payment' : stage.kind === 'sending' ? 'Sending' : !state ? 'Continue' : byQuote ? 'Get my delivery price' : takesPayment ? `Pay ${formatNaira(order.total)}` : 'Place order'}
+                </button>
+                {showMissing && missing.length > 0 && <p className="ask-error" role="alert">Please add {missing.join(', ')}.</p>}
+                {stage.kind === 'error' && <p className="ask-error" role="alert">{stage.message}</p>}
+                {!byQuote && <p className="steel-small">{takesPayment ? 'Card, transfer or USSD, by Paystack. ' : 'We call to confirm, then send a payment link. '}If we cannot buy your steel at this price, we refund you in full. <Link href="/terms">Terms of sale</Link></p>}
+              </>
+            )}
           </>
         )}
-
-        {canOrder && (
-          <form className="steel-checkout" onSubmit={(event) => { event.preventDefault(); void pay(); }}>
-            <label className="steel-field">Full name<input autoComplete="name" value={customer.name} onChange={(event) => setCustomer({ ...customer, name: event.target.value })} required /></label>
-            <label className="steel-field">Email<input type="email" autoComplete="email" value={customer.email} onChange={(event) => setCustomer({ ...customer, email: event.target.value })} required /></label>
-            <label className="steel-field">Phone<input type="tel" autoComplete="tel" value={customer.phone} onChange={(event) => setCustomer({ ...customer, phone: event.target.value })} required /></label>
-            {options.delivery === 'abuja' && <label className="steel-field">Delivery address in Abuja<textarea rows={2} autoComplete="street-address" value={customer.address} onChange={(event) => setCustomer({ ...customer, address: event.target.value })} required /></label>}
-            <label className="steel-field">Notes for the workshop, optional<textarea rows={2} value={customer.notes} onChange={(event) => setCustomer({ ...customer, notes: event.target.value })} /></label>
-            <button type="submit" className="primary-button steel-pay" disabled={stage.kind === 'paying' || stage.kind === 'sending'}>
-              {stage.kind === 'paying' ? 'Opening payment' : stage.kind === 'sending' ? 'Sending your order' : paystackPublicKey ? `Pay ${formatNaira(order.total)}` : 'Place order'}
-            </button>
-            <p className="steel-note">{paystackPublicKey ? 'Card, bank transfer or USSD, secured by Paystack. We buy your steel once payment clears.' : 'We will call to confirm, then send a payment link. We buy your steel once you pay.'}</p>
-            {showMissing && missing.length > 0 && <p className="steel-error" role="alert">Please add {missing.join(', ')}.</p>}
-            {stage.kind === 'error' && <p className="steel-error" role="alert">{stage.message}</p>}
-          </form>
-        )}
-        {askLink && <a className="steel-ask" href={askLink} target="_blank" rel="noreferrer">Questions? Ask on WhatsApp</a>}
+        {askLink && <a className="steel-ask" href={askLink} target="_blank" rel="noreferrer">Ask on WhatsApp</a>}
       </aside>
     </div>
   );
@@ -407,12 +443,5 @@ function NumberField({ label, unit, value, onChange }: { label: string; unit?: s
     setShown(value);
     if (toNumber(text) !== value) setText(Number.isFinite(value) ? String(value) : '');
   }
-  return (
-    <label className="steel-field">{label}
-      <span className="steel-input">
-        <input inputMode="decimal" value={text} onChange={(event) => { setText(event.target.value); onChange(toNumber(event.target.value)); }} />
-        {unit && <span>{unit}</span>}
-      </span>
-    </label>
-  );
+  return <Field label={label} unit={unit}><input inputMode="decimal" value={text} onChange={(event) => { setText(event.target.value); onChange(toNumber(event.target.value)); }} /></Field>;
 }

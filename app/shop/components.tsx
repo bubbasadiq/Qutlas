@@ -25,19 +25,7 @@ export function ShopUnavailable() {
   return (
     <main className="shop-page">
       <h1 className="shop-title">The shop is being set up</h1>
-      <p className="shop-lead">Products are on their way. For anything you need now, <Link href="/project">send a requirement</Link>.</p>
+      <p className="shop-lead">Products are on their way. <Link href="/shop/request">Ask for the one you need</Link>.</p>
     </main>
-  );
-}
-
-export function BulkQuoteBand() {
-  return (
-    <section className="shop-bulk" aria-labelledby="shop-bulk-title">
-      <div>
-        <h2 id="shop-bulk-title">Buying for a site or a company?</h2>
-        <p>One quote for your whole list, with bulk pricing and delivery to site.</p>
-      </div>
-      <Link className="primary-button" href="/business">Get a trade quote</Link>
-    </section>
   );
 }

@@ -14,9 +14,8 @@ export default function CartView() {
   if (!lines.length) {
     return (
       <div className="cart-empty">
-        <h1 className="shop-title">Your cart is empty</h1>
-        <p className="shop-lead">Find what you need in the shop, or send us your list.</p>
-        <div className="cart-empty-actions"><Link className="primary-button" href="/shop">Go to the shop</Link><Link className="secondary-button" href="/business">Get a trade quote</Link></div>
+        <h1 className="shop-title">Nothing to carry yet.</h1>
+        <div className="cart-empty-actions"><Link className="primary-button" href="/shop">Go to the shop</Link></div>
       </div>
     );
   }
@@ -59,7 +58,7 @@ export default function CartView() {
             <div><dt>Subtotal</dt><dd>{cart ? formatMoney(cart.cost.subtotalAmount) : ''}</dd></div>
             <div><dt>Delivery</dt><dd>Worked out at checkout</dd></div>
           </dl>
-          <p className="cart-note">VAT included. Pay by card, transfer or USSD through Paystack.</p>
+          <p className="cart-note">VAT included. Card, transfer or USSD, by Paystack.</p>
           {error && <p className="product-error" role="alert">{error}</p>}
           <a className={`primary-button cart-checkout ${busy ? 'is-busy' : ''}`} href={cart?.checkoutUrl} aria-disabled={busy}>Check out</a>
           <Link className="shop-section-link" href="/shop">Continue shopping</Link>

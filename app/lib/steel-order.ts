@@ -21,10 +21,10 @@ export function orderText(order: OrderQuote, options: OrderOptions, reference: s
     `Steel order ${reference}`,
     ...order.lines.map((line, index) => `${index + 1}. ${line.title}: ${line.detail}. ${formatNaira(prices[index])}`),
     options.primer ? `Red oxide primer: ${formatNaira(order.primer)}` : 'Finish: as supplied, no primer',
-    options.delivery === 'abuja' ? `Delivery in Abuja: ${order.delivery === null ? 'to be confirmed' : formatNaira(order.delivery)}` : 'Collection from the Qutlas workshop',
+    options.delivery === 'abuja' ? `Delivery: ${order.delivery === null ? 'to be confirmed' : formatNaira(order.delivery)}` : 'Collection from the Qutlas workshop',
     `Total: ${formatNaira(order.total)}, including VAT`,
     'Offcuts come with the order.',
-    `${options.delivery === 'abuja' ? 'Delivery' : 'Ready to collect'}: ${formatDay(order.arrivalDate)}`,
+    `${options.delivery === 'abuja' ? 'Delivered by' : 'Ready to collect'}: ${formatDay(order.arrivalDate)}`,
   ].join('\n');
 }
 

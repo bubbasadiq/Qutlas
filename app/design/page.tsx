@@ -4,7 +4,7 @@ import DesignFromQuery from './DesignFromQuery';
 
 export const metadata = {
   title: 'Design and price it | Qutlas',
-  description: 'Describe what you want made in steel. Qutlas draws it with steel we stock, prices every part and delivers in Abuja.',
+  description: 'Describe what you want made in steel. Qutlas draws it with steel we stock, and prices every part.',
 };
 
 export default function DesignPage() {

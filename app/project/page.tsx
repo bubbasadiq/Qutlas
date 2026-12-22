@@ -1,8 +1,9 @@
 import { Suspense } from 'react';
-import ProjectFromQuery from './ProjectFromQuery';
+import Page from '../PageFrame';
+import OpenForm from './OpenForm';
 
-export const metadata = { title: 'Send a requirement | Qutlas', description: 'Tell us what you need. We reply with a price and delivery date within one working day.' };
+export const metadata = { title: 'Not sure what to use? | Qutlas', description: 'Tell us what you want to build. We suggest the material and price it within one working day.' };
 
 export default function ProjectPage() {
-  return <Suspense fallback={null}><ProjectFromQuery /></Suspense>;
+  return <Page title="Tell us the job. We pick the material." name="Not sure"><Suspense fallback={null}><OpenForm /></Suspense></Page>;
 }

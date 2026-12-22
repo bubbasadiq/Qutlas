@@ -1,21 +1,18 @@
 import type { Metadata, Viewport } from 'next';
 import SiteFooter from './SiteFooter';
 import SiteHeader, { type NavBrand, type NavDepartment } from './SiteHeader';
-import './storefront.css';
+import '@fontsource-variable/mona-sans/wdth.css';
 import { getMenu, shopConfigured, shopHref } from './lib/shopify';
 import { departmentsFrom } from './shop/components';
 import { ShopifyCartProvider } from './shop/ShopifyCart';
-import './shop/shop.css';
-import './home.css';
-import './materials/steel/steel.css';
 import './design/design.css';
-import './pages.css';
+import './site.css';
 
 export const metadata: Metadata = {
-  title: 'Qutlas | Tell us what you need. We make it.',
+  title: 'Qutlas | Tell the material what to do',
   description: 'Steel, wood and granite made to your sizes, steel priced in seconds, and tools and equipment delivered across Nigeria.',
   openGraph: {
-    title: 'Qutlas | Tell us what you need. We make it.',
+    title: 'Qutlas | Tell the material what to do',
     description: 'Steel, wood and granite made to your sizes, and tools and equipment delivered across Nigeria.',
     type: 'website',
   },
@@ -43,7 +40,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <SiteHeader departments={nav.departments} brands={nav.brands} />
           {children}
         </ShopifyCartProvider>
-        <SiteFooter departments={nav.departments} brands={nav.brands} />
+        <SiteFooter brands={nav.brands} />
       </body>
     </html>
   );

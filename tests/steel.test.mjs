@@ -98,3 +98,10 @@ test('orders over a tonne get no instant delivery price', () => {
   const heavy = { ...rect, thickness: 12, width: 1220, length: 2440, quantity: 20 };
   assert.equal(quoteOrder([heavy], { primer: false, delivery: 'abuja' }, now).delivery, null);
 });
+
+test('no date lands on a fixed public holiday', async () => {
+  const { addWorkingDays } = await import('../app/lib/steel.ts');
+  const day = (date) => date.toISOString().slice(0, 10);
+  assert.equal(day(addWorkingDays(new Date('2026-12-24T00:00:00Z'), 1)), '2026-12-28');
+  assert.equal(day(addWorkingDays(new Date('2026-12-31T00:00:00Z'), 1)), '2027-01-04');
+});

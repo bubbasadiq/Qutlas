@@ -18,11 +18,12 @@ export default function DeliveryPage() {
             <tr><th scope="row">₦300,000 or more</th><td>₦20,000</td></tr>
           </tbody></table>
         </> },
-        { title: 'Steel cut to size', body: <p>Delivered in Abuja, or collected, on the date shown before you pay. Outside Abuja, <Link href="/project?material=steel">send us your cut list</Link> for a delivery price.</p> },
+        { title: 'Steel cut to size', body: <p>Add your address to your <Link href="/materials/steel">cut list</Link>. We show the delivery price before you pay, or send it to you within one working day.</p> },
         { title: 'Made to order', body: <p>Delivered on the date in your quote.</p> },
         { title: 'Payment', body: <p>Card, bank transfer or USSD, through Paystack. Prices are in naira and include VAT.</p> },
         { title: 'Damaged, faulty or wrong items', body: <p>Email <a href={`mailto:${email}`}>{email}</a> within 14 days with your order number and photos. We replace it or refund you in full. Products also carry the manufacturer&apos;s warranty.</p> },
         { title: 'Returns', body: <p>Email us with your order number and the reason before sending anything back. Cut and made-to-order items can only be returned if they are damaged or not to the agreed size.</p> },
+        { title: 'Refunds', body: <p>Refunds go back through Paystack to the card or account you paid with. If we cannot buy your steel at the price you paid, we refund you in full. The full terms are in our <Link href="/terms">terms of sale</Link>.</p> },
       ]}
     />
   );

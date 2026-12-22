@@ -96,7 +96,7 @@ export function HeaderCartLink({ onClick }: { onClick?: () => void }) {
   const count = cart?.totalQuantity ?? 0;
   return (
     <Link className="header-cart" href="/cart" onClick={onClick} aria-label={count ? `Cart, ${count} item${count === 1 ? '' : 's'}` : 'Cart, empty'}>
-      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <svg viewBox="0 0 24 24" width="27" height="27" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
         <path d="M3 4h2l2.2 11.2a1.5 1.5 0 0 0 1.5 1.2h8.6a1.5 1.5 0 0 0 1.5-1.2L20.5 8H6.2" />
         <circle cx="9.5" cy="20" r="1.2" /><circle cx="17" cy="20" r="1.2" />
       </svg>

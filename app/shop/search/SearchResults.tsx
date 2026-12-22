@@ -43,7 +43,8 @@ export default function SearchResults() {
       {current && (current.length ? <CollectionBrowser key={term} products={current} featuredLabel="Best match" /> : (
         <div className="shop-empty">
           <h2>No products match that search</h2>
-          <p>Try a shorter word or the item number. You can also <Link href="/shop">browse the shop</Link> or <Link href="/project">send a requirement</Link>.</p>
+          <p>Try a shorter word or the item number.</p>
+          <Link className="primary-button" href={`/shop/request?item=${encodeURIComponent(term)}`}>Ask us to find it</Link>
         </div>
       ))}
     </>

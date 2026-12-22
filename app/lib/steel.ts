@@ -228,9 +228,12 @@ function describe(line: CutLine) {
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
+// Public holidays on the same date every year (month-day). Eid, Easter and one-off holidays are not included.
+const fixedHolidays = new Set(['01-01', '05-01', '06-12', '10-01', '12-25', '12-26']);
+
 export function isWorkingDay(date: Date) {
   const day = date.getUTCDay();
-  return day !== 0 && day !== 6;
+  return day !== 0 && day !== 6 && !fixedHolidays.has(date.toISOString().slice(5, 10));
 }
 
 // Dates are handled in Lagos time (UTC+1, no daylight saving) and returned as midnight UTC of that Lagos day.

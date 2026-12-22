@@ -8,16 +8,16 @@ export const metadata = {
 export default function AboutPage() {
   return (
     <Page
-      title="About Qutlas"
-      intro="We make what you need to build, and sell the tools to build it with."
-      action={{ label: 'Send a requirement', href: '/project' }}
-      secondary={{ label: 'Browse the shop', href: '/shop' }}
+      title="Materials should do what you ask."
+      name="About"
       sections={[
-        { title: 'What we do', body: <p>We cut, bend, weld and finish steel, wood and granite to your sizes, and deliver it ready to use. Our shop carries tools, hardware, lighting and equipment.</p> },
-        { title: 'Who it is for', body: <p>Builders, engineers, designers, farms, clinics, hotels and anyone making or fixing something. One part or a whole project.</p> },
-        { title: 'The name', body: <p>Qutlas: all you need to cut last. When your parts arrive, there is nothing left for you to cut.</p> },
-        { title: 'Who we are', body: <p>Qutlas is run by Ladja Steel Limited, a Nigerian steel company.</p> },
+        { title: 'Today', body: <p>You give us a size, and steel takes it.</p> },
+        { title: 'Next', body: <p>You say how a part should behave: firm here, flexible there. The material is made to do it.</p> },
+        { title: 'The name', body: <p>All you need to cut last. When your parts arrive, there is nothing left for you to cut.</p> },
+        { title: 'The company', body: <p>Qutlas is run by Ladja Steel Limited, a Nigerian steel company.</p> },
       ]}
-    />
+    >
+      <img className="about-lattice" src="/images/lattice.webp" width="705" height="660" alt="A lattice whose bars grow thicker towards the centre, where it needs to be strongest" />
+    </Page>
   );
 }
