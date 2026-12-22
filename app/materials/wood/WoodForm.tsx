@@ -7,7 +7,7 @@ import { Choices, Field, FilePicker, size, useFiles } from '../../request/parts'
 
 const boards = ['Plywood', 'Board', 'Panel', 'Beam', 'Not sure'] as const;
 const works = ['Cut to size', 'Cut and edged', 'Cut and assembled'] as const;
-const route = { name: 'Wood cut list', prefix: 'QW', button: 'Get my wood price', done: 'We have your wood cut list', next: 'We reply within one working day with a price for every piece and a date.' };
+const route = { name: 'Wood cut list', prefix: 'QW', button: 'Get my wood price', done: 'Your cuts are in.', next: 'We reply within one working day with a price for every piece and a date.' };
 type Piece = { width: string; length: string; quantity: string };
 
 export default function WoodForm() {

@@ -8,10 +8,11 @@ export const metadata = {
 export default function AboutPage() {
   return (
     <Page
-      title="About Qutlas"
+      title="Materials should do what you ask."
+      name="About"
       sections={[
-        { title: 'Today', body: <p>We cut, bend, weld and finish steel, wood and granite to your sizes, and sell the tools to build with them.</p> },
-        { title: 'Next', body: <p>Programmable materials. You say how a part should behave, and its shape, make-up and method are worked out to match. It is early work, and cut steel is the first step.</p> },
+        { title: 'Today', body: <p>You give us a size, and steel takes it.</p> },
+        { title: 'Next', body: <p>You say how a part should behave: firm here, flexible there. The material is made to do it.</p> },
         { title: 'The name', body: <p>All you need to cut last. When your parts arrive, there is nothing left for you to cut.</p> },
         { title: 'The company', body: <p>Qutlas is run by Ladja Steel Limited, a Nigerian steel company.</p> },
       ]}

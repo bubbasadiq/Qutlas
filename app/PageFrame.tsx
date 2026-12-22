@@ -7,7 +7,7 @@ export type PageSection = { title: string; body: ReactNode };
 // Every page outside the shop uses this frame: breadcrumb, title, one line of intro, an optional
 // photo and button, then short sections. Keep intros to one sentence and sections to a few lines.
 export default function Page({
-  title,
+  title, name,
   intro,
   image,
   imageAlt = '',
@@ -22,6 +22,7 @@ export default function Page({
   image?: string;
   imageAlt?: string;
   parent?: PageAction;
+  name?: string;
   action?: PageAction;
   secondary?: PageAction;
   sections?: PageSection[];
@@ -33,7 +34,7 @@ export default function Page({
         <ol>
           <li><Link href="/">Home</Link></li>
           {parent && <li><Link href={parent.href}>{parent.label}</Link></li>}
-          <li><span aria-current="page">{title}</span></li>
+          <li><span aria-current="page">{name ?? title}</span></li>
         </ol>
       </nav>
       <header className="page-head">

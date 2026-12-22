@@ -7,7 +7,7 @@ import RequestForm from '../../../request/RequestForm';
 import { Choices, Field, FilePicker, useFiles } from '../../../request/parts';
 
 const finishes = ['Bare steel', 'Primed', 'Painted', 'Not sure'] as const;
-const route = { name: 'Steel fabrication', prefix: 'QF', button: 'Get my price', done: 'We have your design', next: 'We check it can be made, then reply within one working day with a price and a date.' };
+const route = { name: 'Steel fabrication', prefix: 'QF', button: 'Get my price', done: 'Drawing received. The price comes next.', next: 'We check it can be made, then reply within one working day with a price and a date.' };
 
 export default function MadeForm() {
   const picker = useFiles();

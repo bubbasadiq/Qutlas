@@ -8,7 +8,7 @@ import { Choices, Field, FilePicker, size, useFiles } from '../../request/parts'
 const uses = ['Worktop', 'Steps', 'Floor or wall', 'Something else'] as const;
 const finishes = ['Polished', 'Honed', 'Not sure'] as const;
 const fittings = ['Supply only', 'Supply and fit'] as const;
-const route = { name: 'Granite', prefix: 'QG', button: 'Get my granite price', done: 'We have your granite sizes', next: 'We reply within one working day with a price and a date.' };
+const route = { name: 'Granite', prefix: 'QG', button: 'Get my granite price', done: 'Your sizes are set.', next: 'We reply within one working day with a price and a date.' };
 
 export default function GraniteForm() {
   const brief = useSearchParams().get('brief') ?? '';

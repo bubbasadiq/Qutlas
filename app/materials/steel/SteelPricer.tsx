@@ -296,7 +296,7 @@ export default function SteelPricer() {
   if (stage.kind === 'done') {
     return (
       <section className="steel-done" aria-live="polite">
-        <h2>{stage.confirming ? 'Thank you. We are confirming your payment.' : stage.quote ? 'We have your cut list' : stage.paid ? 'Payment received. Your steel is in the queue.' : 'Order sent. We will call you to confirm.'}</h2>
+        <h2>{stage.confirming ? 'Thank you. We are confirming your payment.' : stage.quote ? 'We have your cut list' : stage.paid ? 'Payment received. Your steel has its orders.' : 'Order sent. We will call you to confirm.'}</h2>
         <p>Your {stage.quote ? 'reference' : 'order number'} is <strong>{stage.reference}</strong>. {stage.quote ? 'We reply within one working day with the price including delivery.' : stage.confirming ? `Paystack is still clearing it. We email ${customer.email} as soon as it does.` : stage.emailFailed ? 'Paystack will email you a payment receipt.' : stage.paid ? `A receipt is on its way to ${customer.email}.` : `We will confirm it by phone and send a payment link to ${customer.email}.`}</p>
         {stage.emailFailed && <p className="ask-error">Your payment went through, but your connection dropped before the order details reached us. We will try again the next time you open this page. To be safe, {whatsappNumber ? 'send the order to us on WhatsApp now' : `email your order number to ${businessEmail}`}.</p>}
         <div className="steel-done-actions">

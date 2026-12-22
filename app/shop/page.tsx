@@ -19,7 +19,7 @@ export default async function ShopPage() {
   return (
     <main className="shop-page">
       <header className="shop-intro">
-        <h1 className="shop-title">What tool do you need?</h1>
+        <h1 className="shop-title">Pick up your tools.</h1>
         <SearchForm />
       </header>
       {data && data.departments.length > 0 && (

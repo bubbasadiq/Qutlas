@@ -6,7 +6,7 @@ import RequestForm from '../request/RequestForm';
 import { Choices, Field, FilePicker, useFiles } from '../request/parts';
 
 const often = ['Once', 'Every month', 'As the project runs'] as const;
-const route = { name: 'Trade quote', prefix: 'QB', button: 'Get a trade quote', done: 'We have your list', next: 'We reply within one working day with one quote for all of it.' };
+const route = { name: 'Trade quote', prefix: 'QB', button: 'Get a trade quote', done: 'Your whole list is in.', next: 'We reply within one working day with one quote for all of it.' };
 
 export default function TradeForm() {
   const item = useSearchParams().get('item') ?? '';

@@ -193,7 +193,7 @@ h3 { font-size: 1rem; font-weight: 600; line-height: 1.4; }
 .wood-piece { display: grid; grid-template-columns: 1fr 1fr .8fr auto; gap: 1rem; align-items: end; width: 100%; }
 .wood-piece .text-button { min-height: 3.6rem; }
 .ask-person { display: grid; gap: 1.6rem; }
-.ask-person .ask-row { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12.5rem), 1fr)); max-width: 40rem; }
+.ask-person .ask-row { grid-template-columns: 1fr 1fr; max-width: 40rem; }
 .ask-control ::placeholder { color: #767f8d; opacity: 1; }
 .ask .ask-person { padding-top: clamp(1rem, 2vw, 2rem); }
 .ask-person h2 { font-size: 1.7rem; }
@@ -383,7 +383,7 @@ h3 { font-size: 1rem; font-weight: 600; line-height: 1.4; }
   .plate-order .primary-button, .ask-send, .ahead .secondary-button { width: 100%; }
   .steel-kinds { grid-template-columns: repeat(3, 1fr); }
   .steel-main .ask-row { grid-template-columns: 1fr 1fr; }
-  .steel-main.ask-person .ask-row { grid-template-columns: 1fr; }
+  .ask-person .ask-row, .steel-main.ask-person .ask-row { grid-template-columns: 1fr; }
   .steel-add-row .primary-button, .steel-add-row .secondary-button { width: 100%; }
   .wood-piece { grid-template-columns: 1fr 1fr; }
   .shop-grid, .departments { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.4rem 1rem; }

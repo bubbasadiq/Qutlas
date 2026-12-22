@@ -21,20 +21,20 @@ export default async function Home() {
       </section>
 
       <section className="live" aria-labelledby="live-title">
-        <h2 id="live-title">Pull the corner. That is the price.</h2>
+        <h2 id="live-title">Pull the corner. The steel follows.</h2>
         <PlateDemo />
       </section>
 
       {products.length > 0 && (
         <section className="home-shop" aria-labelledby="shop-title">
-          <div className="home-shop-head"><h2 id="shop-title">Tools to finish the job</h2><Link className="secondary-button" href="/shop">Open the shop</Link></div>
+          <div className="home-shop-head"><h2 id="shop-title">Tools for the part you play</h2><Link className="secondary-button" href="/shop">Open the shop</Link></div>
           <ProductGrid products={products} />
         </section>
       )}
 
       <section className="ahead" aria-labelledby="ahead-title">
         <div>
-          <h2 id="ahead-title">Next, materials that behave the way you ask</h2>
+          <h2 id="ahead-title">Today we shape it. Next, we program it.</h2>
           <Link className="secondary-button" href="/about">Where we are going</Link>
         </div>
         <img src="/images/lattice.webp" width="705" height="660" alt="A lattice whose bars grow thicker towards the centre, where it needs to be strongest" loading="lazy" />

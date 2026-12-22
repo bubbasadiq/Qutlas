@@ -1,10 +1,10 @@
 import Link from 'next/link';
 
 const doors = [
-  { id: 'steel', name: 'Steel', text: 'Price it now', href: '/materials/steel' },
-  { id: 'wood', name: 'Wood', text: 'Send your cut list', href: '/materials/wood' },
-  { id: 'granite', name: 'Granite', text: 'Size your worktop', href: '/materials/granite' },
-  { id: 'mixed', name: 'Not sure', text: 'Help me choose', href: '/project' },
+  { id: 'steel', name: 'Steel', text: 'Set the size', href: '/materials/steel' },
+  { id: 'wood', name: 'Wood', text: 'List the cuts', href: '/materials/wood' },
+  { id: 'granite', name: 'Granite', text: 'Shape the slab', href: '/materials/granite' },
+  { id: 'mixed', name: 'Not sure', text: 'Describe the job', href: '/project' },
 ];
 
 // Three slabs of the real thing, and one for people who have not chosen. Each one opens its own page.

@@ -9,8 +9,8 @@ export const metadata = {
 export default function QuttersLabPage() {
   return (
     <Page
-      title="Qutters Lab"
-      intro="Places where people learn by building. We are looking for the first hosts."
+      title="Learn to tell materials what to do."
+      name="Qutters Lab"
     >
       <LabInterestForms />
     </Page>

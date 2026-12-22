@@ -27,7 +27,7 @@ export default function HomeRequirement() {
       <div className="home-ask-actions">
         <input ref={input} type="file" multiple hidden accept={acceptAttribute} onChange={(event: ChangeEvent<HTMLInputElement>) => { setFiles([...files, ...Array.from(event.currentTarget.files ?? [])]); event.currentTarget.value = ''; }} />
         <button type="button" className="home-ask-attach" onClick={() => input.current?.click()}><PaperIcon />{files.length ? `${files.length} ${files.length === 1 ? 'file' : 'files'} added` : 'Drawing or photo'}</button>
-        <button type="submit" className="home-ask-send">Continue</button>
+        <button type="submit" className="home-ask-send">Make it</button>
       </div>
     </form>
   );

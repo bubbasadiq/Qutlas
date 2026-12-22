@@ -14,7 +14,7 @@ export default function CartView() {
   if (!lines.length) {
     return (
       <div className="cart-empty">
-        <h1 className="shop-title">Your cart is empty</h1>
+        <h1 className="shop-title">Nothing to carry yet.</h1>
         <div className="cart-empty-actions"><Link className="primary-button" href="/shop">Go to the shop</Link></div>
       </div>
     );

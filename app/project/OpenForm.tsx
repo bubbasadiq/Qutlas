@@ -8,7 +8,7 @@ import { Choices, Field, FilePicker, useFiles } from '../request/parts';
 
 const places = ['Indoors', 'Outdoors', 'Both'] as const;
 const priorities = ['Strength', 'Looks', 'Low cost', 'Low weight'] as const;
-const route = { name: 'Choose a material', prefix: 'QM', button: 'Suggest a material', done: 'We have your idea', next: 'We reply within one working day with the material we would use, why, and a price.' };
+const route = { name: 'Choose a material', prefix: 'QM', button: 'Suggest a material', done: 'Job understood. We are choosing the material.', next: 'We reply within one working day with the material we would use, why, and a price.' };
 
 export default function OpenForm() {
   const router = useRouter();
