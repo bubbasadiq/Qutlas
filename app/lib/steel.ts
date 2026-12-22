@@ -84,7 +84,7 @@ export type LineQuote = {
   minutes: number;
 };
 
-export type OrderOptions = { primer: boolean; delivery: 'collect' | 'abuja' };
+export type OrderOptions = { primer: boolean; delivery: 'collect' | 'abuja'; shared?: boolean }; // shared: cut with other orders on the weekly cut day
 
 export type MachineId = 'cutter' | 'saw' | 'brake';
 
@@ -105,6 +105,9 @@ export type OrderQuote = {
   workDays: number;
   readyDate: Date;
   arrivalDate: Date;
+  canShare: boolean; // small enough for the shared cut day
+  cutDay: Date | null; // the shared cut day this order is on
+  dayShare: number; // the part of the trip and bookings this order pays
   belowMinimum: boolean;
   errors: string[];
 };
@@ -317,6 +320,13 @@ export function lagosDay(now: Date, cutoffHour: number) {
   return addWorkingDays(day, 1);
 }
 
+// The shared cut day on or after a date: the set weekday, or the next working day when that is a public holiday.
+export function nextCutDay(from: Date, weekday: number) {
+  const date = new Date(from);
+  while (date.getUTCDay() !== weekday) date.setUTCDate(date.getUTCDate() + 1);
+  return isWorkingDay(date) ? date : addWorkingDays(date, 1);
+}
+
 export function paystackFee(amount: number, rates: SteelRates = steelRates) {
   const { percent, flat, flatWaivedUnder, cap } = rates.paystack;
   return Math.min(amount * percent + (amount >= flatWaivedUnder ? flat : 0), cap);
@@ -395,9 +405,16 @@ export function quoteOrder(lines: CutLine[], options: OrderOptions, now = new Da
   }));
 
   const machineList = (['cutter', 'saw', 'brake'] as MachineId[]).filter((machine) => machines.has(machine));
-  const setupCost = valid.length
-    ? rates.sourcing.trip + boughtKg * rates.sourcing.handlingPerKg + machineList.reduce((sum, id) => sum + rates.machines[id].booking * rates.bookingShare + rates.machines[id].transport, 0)
-    : 0;
+  const totalMinutes = minutes.reduce((sum, value) => sum + value, 0);
+  const dayShare = Math.max(rates.sharedDay.share, totalMinutes / rates.sharedDay.fullMinutes);
+  const canShare = machineList.length > 0 && dayShare < 1;
+  const shared = Boolean(options.shared) && canShare;
+  const trip = rates.sourcing.trip * (shared ? dayShare : 1);
+  const bookings = machineList.reduce((sum, id) => {
+    const { booking, transport } = rates.machines[id];
+    return sum + (shared ? (booking + transport) * dayShare : booking * rates.bookingShare + transport);
+  }, 0);
+  const setupCost = valid.length ? trip + boughtKg * rates.sourcing.handlingPerKg + bookings : 0;
   const setup = valid.length ? ceilTo(setupCost * up, 10) : 0;
   const steel = quotes.reduce((sum, line) => sum + line.price, 0);
   const partsKg = weights.reduce((sum, kg) => sum + kg, 0);
@@ -424,12 +441,13 @@ export function quoteOrder(lines: CutLine[], options: OrderOptions, now = new Da
   const total = quotes.reduce((sum, quote) => sum + quote.charged, 0) + primer + (delivery ?? 0);
 
   // Lead time: a day to buy the steel, a day for each machine shop, extra days for long jobs, and a buffer.
-  const totalMinutes = minutes.reduce((sum, value) => sum + value, 0);
   const d = rates.days;
   const machineDays = Math.max(machineList.length * d.perMachine, Math.ceil(totalMinutes / rates.minutes.perDay));
   const workDays = d.sourcing + machineDays + d.buffer + (options.primer ? d.primer : 0);
   const start = lagosDay(now, rates.orderCutoffHour);
-  const readyDate = addWorkingDays(start, workDays);
+  const cutDay = shared ? nextCutDay(addWorkingDays(start, d.sourcing), rates.sharedDay.weekday) : null;
+  // On a shared day the first machine runs that day, any others in the days after it.
+  const readyDate = cutDay ? addWorkingDays(cutDay, machineList.length - 1 + d.buffer + (options.primer ? d.primer : 0)) : addWorkingDays(start, workDays);
   const arrivalDate = options.delivery === 'abuja' ? addWorkingDays(readyDate, d.delivery) : readyDate;
 
   return {
@@ -449,6 +467,9 @@ export function quoteOrder(lines: CutLine[], options: OrderOptions, now = new Da
     workDays,
     readyDate,
     arrivalDate,
+    canShare,
+    cutDay,
+    dayShare: shared ? dayShare : 1,
     belowMinimum: quotes.length > 0 && total < rates.minimumOrder,
     errors,
   };

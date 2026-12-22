@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addWorkingDays, lagosDay, lineErrors, packBars, partsThatFit, quarterSheets, quoteOrder, sections } from '../app/lib/steel.ts';
+import { addWorkingDays, lagosDay, nextCutDay, lineErrors, packBars, partsThatFit, quarterSheets, quoteOrder, sections } from '../app/lib/steel.ts';
 import { steelRates as r } from '../app/lib/steel-rates.ts';
 
 const now = new Date('2026-12-15T08:00:00Z'); // Tuesday 9am Lagos
@@ -139,4 +139,28 @@ test('each part price times its quantity is exactly what is charged', () => {
       assert.equal(one.lines[0].unitPrice * quantity, one.total);
     }
   }
+});
+
+test('small orders share the weekly cut day and pay for the part of it they use', () => {
+  const plates = (quantity) => ({ ...rect, thickness: 3, width: 240, length: 400, holes: 4, holeDiameter: 14, quantity });
+  const shared = { ...opts, shared: true };
+  const one = quoteOrder([plates(1)], shared, now);
+  const alone = quoteOrder([plates(1)], opts, now);
+  assert.ok(one.total < alone.total * 0.75);
+  assert.equal(one.cutDay.getUTCDay(), r.sharedDay.weekday);
+  assert.ok(one.readyDate > one.cutDay);
+  assert.equal(one.dayShare, r.sharedDay.share);
+  // Big jobs fill a booking of their own, with no sudden jump on the way there.
+  let last = 0;
+  for (let quantity = 1; quantity <= 60; quantity += 1) {
+    const total = quoteOrder([plates(quantity)], shared, now).total;
+    assert.ok(total >= last, `total for ${quantity}`);
+    assert.ok(total <= quoteOrder([plates(quantity)], opts, now).total);
+    last = total;
+  }
+  assert.equal(quoteOrder([plates(200)], shared, now).cutDay, null);
+});
+
+test('a cut day on a public holiday moves to the next working day', () => {
+  assert.equal(nextCutDay(new Date('2026-12-21T00:00:00Z'), 5).toISOString().slice(0, 10), '2026-12-28'); // Friday 25 December
 });

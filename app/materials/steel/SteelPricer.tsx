@@ -66,7 +66,7 @@ export default function SteelPricer() {
   const [kind, setKind] = useState<StockKind>('sheet');
   const [draft, setDraft] = useState<CutLine>(newSheet());
   const [lines, setLines] = useState<CutLine[]>([]);
-  const [options, setOptions] = useState<OrderOptions>({ primer: false, delivery: 'collect' });
+  const [options, setOptions] = useState<OrderOptions>({ primer: false, delivery: 'collect', shared: true });
   const [customer, setCustomer] = useState<Customer>({ name: '', email: '', phone: '', address: '', notes: '' });
   const [stage, setStage] = useState<Stage>({ kind: 'idle' });
   const [now, setNow] = useState<Date | null>(null);
@@ -84,7 +84,7 @@ export default function SteelPricer() {
         const saved = JSON.parse(window.localStorage.getItem(SAVED) || 'null') as { lines?: CutLine[]; options?: OrderOptions } | null;
         if (saved?.lines?.length && saved.lines.every((line) => lineErrors(line).length === 0)) setLines(saved.lines);
         // Delivery is worked out from the state they choose, so only the finish is kept.
-        if (saved?.options) setOptions({ primer: Boolean(saved.options.primer), delivery: 'collect' });
+        if (saved?.options) setOptions({ primer: Boolean(saved.options.primer), delivery: 'collect', shared: saved.options.shared !== false });
       } catch {
         // ignore a damaged or blocked store
       }
@@ -115,6 +115,11 @@ export default function SteelPricer() {
 
   const draftErrors = lineErrors(draft);
   const order = useMemo(() => quoteOrder(lines, options, now ?? new Date()), [lines, options, now]);
+  // Small orders share the weekly cut day. Cutting one on its own is offered only when that is quicker.
+  const together = useMemo(() => quoteOrder(lines, { ...options, shared: true }, now ?? new Date()), [lines, options, now]);
+  const alone = useMemo(() => quoteOrder(lines, { ...options, shared: false }, now ?? new Date()), [lines, options, now]);
+  const choice = Boolean(now) && together.canShare && alone.arrivalDate < together.arrivalDate;
+  if (options.shared === false && now && lines.length > 0 && !choice) setOptions({ ...options, shared: true });
   // The price this part would show in the cut list once added.
   const draftPrice = useMemo(() => {
     if (draftErrors.length) return null;
@@ -411,6 +416,13 @@ export default function SteelPricer() {
               {state && <li><h3>Delivery</h3><strong>{byQuote ? 'We will price it' : formatNaira(order.delivery ?? 0)}</strong></li>}
             </ul>
             {!details && <label className="steel-primer"><input type="checkbox" checked={options.primer} onChange={(event) => setOptions({ ...options, primer: event.target.checked })} />Red oxide primer, adds a day</label>}
+            {!details && choice && (
+              <fieldset className="steel-pace">
+                <legend>When should we cut it?</legend>
+                <label><input type="radio" name="pace" checked={options.shared !== false} onChange={() => setOptions({ ...options, shared: true })} /><span><strong>{formatDay(together.cutDay!)}, with other orders</strong>Ready {formatDay(together.readyDate)}</span></label>
+                <label><input type="radio" name="pace" checked={options.shared === false} onChange={() => setOptions({ ...options, shared: false })} /><span><strong>Sooner, on its own</strong>Ready {formatDay(alone.readyDate)}, {formatNaira(alone.total - together.total)} more</span></label>
+              </fieldset>
+            )}
             <p className="steel-big">{formatNaira(order.total)}</p>
             {now && <p>{order.weightKg > 1000 ? 'Over a tonne, so we confirm the date' : <>{state && !byQuote ? 'Delivered by' : 'Ready to send by'} {formatDay(order.arrivalDate)}</>}</p>}
             <p>{state && !byQuote ? 'VAT and delivery included' : 'VAT included, plus delivery'}</p>

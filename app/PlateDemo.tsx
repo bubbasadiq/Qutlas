@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { PointerEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { formatDay, formatNaira, lineErrors, quoteOrder, sheetGauges, type CutLine, type SheetLine } from './lib/steel';
+import { formatDay, formatNaira, lineErrors, quoteOrder, sheetGauges, type CutLine, type OrderOptions, type SheetLine } from './lib/steel';
 
 // A real plate on the homepage. It is drawn to scale and priced by the same engine as the steel page,
 // so what people see here is what they pay there.
@@ -68,7 +68,7 @@ export default function PlateDemo() {
   const inBrowser = useSyncExternalStore(never, () => true, () => false);
 
   const line: SheetLine = useMemo(() => ({ type: 'sheet', shape: 'rectangle', thickness, width: Math.min(width, height), length: Math.max(width, height), holes, holeDiameter: holeSize, bends: 0, quantity }), [width, height, thickness, holes, holeSize, quantity]);
-  const order = useMemo(() => quoteOrder([line], { primer: false, delivery: 'collect' }), [line]);
+  const order = useMemo(() => quoteOrder([line], { primer: false, delivery: 'collect', shared: true }), [line]);
 
   const w = width * scale;
   const h = height * scale;
@@ -118,9 +118,9 @@ export default function PlateDemo() {
 
   const orderThis = () => {
     try {
-      const saved = JSON.parse(window.localStorage.getItem(CUT_LIST) || 'null') as { lines?: CutLine[]; options?: unknown } | null;
+      const saved = JSON.parse(window.localStorage.getItem(CUT_LIST) || 'null') as { lines?: CutLine[]; options?: Partial<OrderOptions> } | null;
       const kept = (saved?.lines ?? []).filter((item) => lineErrors(item).length === 0);
-      window.localStorage.setItem(CUT_LIST, JSON.stringify({ lines: [...kept, line], options: saved?.options ?? { primer: false, delivery: 'collect' } }));
+      window.localStorage.setItem(CUT_LIST, JSON.stringify({ lines: [...kept, line], options: { primer: false, delivery: 'collect', ...saved?.options, shared: true } }));
     } catch {
       // storage blocked: the steel page opens empty
     }
