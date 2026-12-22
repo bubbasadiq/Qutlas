@@ -38,7 +38,7 @@ test('the price comes from the steel engine, not from Claude', async () => {
   const result = await runDesign({ turns: [{ role: 'user', text: 'Two gates 3m wide' }] }, async () => reply('present_design', gate), 'model');
   assert.equal(result.kind, 'design');
   const { design } = designProblems(gate);
-  const expected = quoteOrder(cutListFor(design).map((item) => item.line), { primer: false, delivery: 'abuja' }, new Date()).total;
+  const expected = quoteOrder(cutListFor(design).map((item) => item.line), { primer: false, delivery: 'collect' }, new Date()).total;
   assert.equal(result.total, expected);
   assert.equal(result.parts.reduce((sum, part) => sum + part.price, 0) + 0 <= result.total, true);
 });

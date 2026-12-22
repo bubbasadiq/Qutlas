@@ -11,6 +11,7 @@ import {
   formatDay, formatNaira, lineErrors, quoteOrder, sections, sheetGauges,
   type CutLine, type LengthLine, type OrderOptions, type SectionKind, type SheetLine, type StockKind,
 } from '../../lib/steel';
+import { fixedRateStates, states } from '../../lib/states';
 import { steelRates } from '../../lib/steel-rates';
 import { canOrder as orderIsPlaceable, costCheck, orderText as describeOrder, partPrices, type Customer } from '../../lib/steel-order';
 
@@ -65,13 +66,14 @@ export default function SteelPricer() {
   const [kind, setKind] = useState<StockKind>('sheet');
   const [draft, setDraft] = useState<CutLine>(newSheet());
   const [lines, setLines] = useState<CutLine[]>([]);
-  const [options, setOptions] = useState<OrderOptions>({ primer: false, delivery: 'abuja' });
+  const [options, setOptions] = useState<OrderOptions>({ primer: false, delivery: 'collect' });
   const [customer, setCustomer] = useState<Customer>({ name: '', email: '', phone: '', address: '', notes: '' });
   const [stage, setStage] = useState<Stage>({ kind: 'idle' });
   const [now, setNow] = useState<Date | null>(null);
   // Two steps: the parts, then who they are for.
   const [atDetails, setAtDetails] = useState(false);
   const [elsewhere, setElsewhere] = useState(false);
+  const [state, setState] = useState('');
 
   // Dates depend on the visitor's clock, so they are only shown once the page is running in the browser.
   // Keep the cut list if the visitor reloads or comes back later, and resend any order email that did not go out.
@@ -81,7 +83,8 @@ export default function SteelPricer() {
       try {
         const saved = JSON.parse(window.localStorage.getItem(SAVED) || 'null') as { lines?: CutLine[]; options?: OrderOptions } | null;
         if (saved?.lines?.length && saved.lines.every((line) => lineErrors(line).length === 0)) setLines(saved.lines);
-        if (saved?.options?.delivery) setOptions(saved.options);
+        // Delivery is worked out from the state they choose, so only the finish is kept.
+        if (saved?.options) setOptions({ primer: Boolean(saved.options.primer), delivery: 'collect' });
       } catch {
         // ignore a damaged or blocked store
       }
@@ -136,7 +139,7 @@ export default function SteelPricer() {
 
   const orderText = (reference: string) => describeOrder(order, options, reference);
 
-  // Outside Abuja, or over a tonne, delivery is priced by the team. The cut list goes to them instead of to payment.
+  // Outside the fixed-rate states, or over a tonne, delivery is priced by the team. The cut list goes to them instead of to payment.
   const byQuote = elsewhere || (order.delivery === null && lines.length > 0);
   const canOrder = byQuote ? lines.length > 0 && !order.belowMinimum && order.errors.length === 0 : orderIsPlaceable(order, lines.length);
   // With the order server, payment always goes through it; without it, through the public key.
@@ -155,7 +158,7 @@ export default function SteelPricer() {
         Name: customer.name,
         Phone: customer.phone,
         Email: customer.email,
-        'Delivery address': options.delivery === 'abuja' ? customer.address : 'Collecting from the workshop',
+        'Delivery address': `${customer.address}, ${state}`,
         Notes: customer.notes,
         'Cut list': summary,
         'Cost check': costCheck(order),
@@ -169,8 +172,16 @@ export default function SteelPricer() {
     !customer.name.trim() && 'your name',
     !/^\S+@\S+\.\S+$/.test(customer.email.trim()) && 'a valid email',
     customer.phone.replace(/\D/g, '').length < 10 && 'a phone number',
-    (byQuote || options.delivery === 'abuja') && !customer.address.trim() && 'the delivery address',
+    !customer.address.trim() && 'the delivery address',
+    !state && 'your state',
   ].filter(Boolean) as string[];
+
+  const chooseState = (next: string) => {
+    const fixed = fixedRateStates.includes(next);
+    setState(next);
+    setElsewhere(Boolean(next) && !fixed);
+    setOptions({ ...options, delivery: fixed ? 'abuja' : 'collect' });
+  };
 
   const askForDelivery = async () => {
     const reference = makeReference('QD');
@@ -182,7 +193,7 @@ export default function SteelPricer() {
     try {
       await sendEmailForm({
         kind: 'project', reference, subject: `Steel delivery quote ${reference}, ${customer.name}`, replyTo: customer.email.trim(),
-        fields: { Request: 'Steel cut to size, delivery to be priced', Reference: reference, Name: customer.name, Phone: customer.phone, Email: customer.email, 'Delivery address': customer.address, Notes: customer.notes, 'Cut list': summary, 'Cost check': costCheck(order) },
+        fields: { Request: 'Steel cut to size, delivery to be priced', Reference: reference, Name: customer.name, Phone: customer.phone, Email: customer.email, 'Delivery address': `${customer.address}, ${state}`, Notes: customer.notes, 'Cut list': summary, 'Cost check': costCheck(order) },
       });
       setStage({ kind: 'done', reference, paid: false, quote: true, summary });
       setLines([]);
@@ -241,7 +252,7 @@ export default function SteelPricer() {
   // A retry with the same cut list and details reuses the order instead of creating a second one.
   const [placed, setPlaced] = useState<{ key: string; order: ServerOrder } | null>(null);
   const payThroughServer = async () => {
-    const payload = JSON.stringify({ lines, options, customer });
+    const payload = JSON.stringify({ lines, options, customer: { ...customer, address: `${customer.address.trim()}, ${state}` } });
     setStage({ kind: 'sending' });
     let current = placed?.key === payload ? placed.order : null;
     if (!current) {
@@ -290,7 +301,7 @@ export default function SteelPricer() {
         {stage.emailFailed && <p className="ask-error">Your payment went through, but your connection dropped before the order details reached us. We will try again the next time you open this page. To be safe, {whatsappNumber ? 'send the order to us on WhatsApp now' : `email your order number to ${businessEmail}`}.</p>}
         <div className="steel-done-actions">
           {whatsappNumber && <a className="primary-button" href={whatsappLink(`Hello Qutlas, here is my ${stage.paid ? 'paid ' : ''}order.\n\n${stage.summary}`)} target="_blank" rel="noreferrer">{stage.emailFailed ? 'Send the order on WhatsApp' : 'Follow up on WhatsApp'}</a>}
-          <button type="button" className="secondary-button" onClick={() => { setAtDetails(false); setElsewhere(false); setStage({ kind: 'idle' }); }}>Price another order</button>
+          <button type="button" className="secondary-button" onClick={() => { setAtDetails(false); chooseState(''); setStage({ kind: 'idle' }); }}>Price another order</button>
         </div>
       </section>
     );
@@ -300,11 +311,6 @@ export default function SteelPricer() {
   const length = draft.type === 'length' ? draft : null;
 
   const details = atDetails && canOrder;
-  const place = elsewhere ? 'elsewhere' : options.delivery;
-  const setPlace = (next: 'abuja' | 'collect' | 'elsewhere') => {
-    setElsewhere(next === 'elsewhere');
-    setOptions({ ...options, delivery: next === 'abuja' ? 'abuja' : 'collect' });
-  };
   const turn = (next: boolean) => {
     setAtDetails(next);
     document.querySelector('.steel-pricer')?.scrollIntoView({ block: 'start' });
@@ -315,19 +321,12 @@ export default function SteelPricer() {
       {details ? (
         <form className="steel-main ask-person" id="steel-details" onSubmit={(event) => { event.preventDefault(); void pay(); }}>
           <button type="button" className="text-button" onClick={() => turn(false)}>Back to my parts</button>
-          <fieldset className="ask-choices">
-            <legend>Where is it going?</legend>
-            <div>
-              <button type="button" aria-pressed={place === 'abuja'} onClick={() => setPlace('abuja')}>Abuja</button>
-              <button type="button" aria-pressed={place === 'elsewhere'} onClick={() => setPlace('elsewhere')}>Outside Abuja</button>
-              <button type="button" aria-pressed={place === 'collect'} onClick={() => setPlace('collect')}>I will collect it</button>
-            </div>
-          </fieldset>
           <div className="ask-row">
             <Field label="Name"><input autoComplete="name" value={customer.name} onChange={(event) => setCustomer({ ...customer, name: event.target.value })} required /></Field>
             <Field label="Phone"><input type="tel" autoComplete="tel" value={customer.phone} onChange={(event) => setCustomer({ ...customer, phone: event.target.value })} required /></Field>
             <Field label="Email"><input type="email" autoComplete="email" value={customer.email} onChange={(event) => setCustomer({ ...customer, email: event.target.value })} required /></Field>
-            {place !== 'collect' && <Field label="Delivery address"><input autoComplete="street-address" value={customer.address} onChange={(event) => setCustomer({ ...customer, address: event.target.value })} required /></Field>}
+            <Field label="Delivery address"><input autoComplete="street-address" value={customer.address} onChange={(event) => setCustomer({ ...customer, address: event.target.value })} required /></Field>
+            <Field label="State"><select autoComplete="address-level1" value={state} onChange={(event) => chooseState(event.target.value)} required><option value="">Choose</option>{states.map((item) => <option key={item}>{item}</option>)}</select></Field>
           </div>
           <Field label="Note for the workshop" optional><textarea rows={2} value={customer.notes} onChange={(event) => setCustomer({ ...customer, notes: event.target.value })} /></Field>
         </form>
@@ -410,18 +409,18 @@ export default function SteelPricer() {
                 </li>
               ))}
               {options.primer && <li><h3>Primer</h3><strong>{formatNaira(order.primer)}</strong></li>}
-              <li><h3>{byQuote || options.delivery === 'abuja' ? 'Delivery' : 'Collection'}</h3><strong>{byQuote ? 'We will price it' : order.delivery ? formatNaira(order.delivery) : 'Free'}</strong></li>
+              {state && <li><h3>Delivery</h3><strong>{byQuote ? 'We will price it' : formatNaira(order.delivery ?? 0)}</strong></li>}
             </ul>
             {!details && <label className="steel-primer"><input type="checkbox" checked={options.primer} onChange={(event) => setOptions({ ...options, primer: event.target.checked })} />Red oxide primer, adds a day</label>}
             <p className="steel-big">{formatNaira(order.total)}</p>
-            {now && !byQuote && <p>{options.delivery === 'abuja' ? 'In Abuja by' : 'Ready by'} {formatDay(order.arrivalDate)}, VAT included</p>}
-            {byQuote && <p>Before delivery, VAT included</p>}
+            {now && <p>{state && !byQuote ? 'Delivered by' : 'Ready to send by'} {formatDay(order.arrivalDate)}</p>}
+            <p>{state && !byQuote ? 'VAT and delivery included' : 'VAT included, plus delivery'}</p>
             {order.belowMinimum && <p className="ask-error">The smallest order is {formatNaira(steelRates.minimumOrder)}. Add more parts.</p>}
             {canOrder && !details && <button type="button" className="primary-button steel-pay" onClick={() => turn(true)}>Continue</button>}
             {details && (
               <>
                 <button type="submit" form="steel-details" className="primary-button steel-pay" disabled={stage.kind === 'paying' || stage.kind === 'sending'}>
-                  {stage.kind === 'paying' ? 'Opening payment' : stage.kind === 'sending' ? 'Sending' : byQuote ? 'Get my delivery price' : takesPayment ? `Pay ${formatNaira(order.total)}` : 'Place order'}
+                  {stage.kind === 'paying' ? 'Opening payment' : stage.kind === 'sending' ? 'Sending' : !state ? 'Continue' : byQuote ? 'Get my delivery price' : takesPayment ? `Pay ${formatNaira(order.total)}` : 'Place order'}
                 </button>
                 {showMissing && missing.length > 0 && <p className="ask-error" role="alert">Please add {missing.join(', ')}.</p>}
                 {stage.kind === 'error' && <p className="ask-error" role="alert">{stage.message}</p>}

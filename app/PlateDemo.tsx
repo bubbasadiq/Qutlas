@@ -37,7 +37,7 @@ export default function PlateDemo() {
   const inBrowser = useSyncExternalStore(never, () => true, () => false);
 
   const line: SheetLine = useMemo(() => ({ type: 'sheet', shape: 'rectangle', thickness, width: Math.min(width, height), length: Math.max(width, height), holes, holeDiameter: 14, bends: 0, quantity }), [width, height, thickness, holes, quantity]);
-  const order = useMemo(() => quoteOrder([line], { primer: false, delivery: 'abuja' }), [line]);
+  const order = useMemo(() => quoteOrder([line], { primer: false, delivery: 'collect' }), [line]);
 
   const w = width * SCALE;
   const h = height * SCALE;
@@ -56,7 +56,7 @@ export default function PlateDemo() {
     try {
       const saved = JSON.parse(window.localStorage.getItem(CUT_LIST) || 'null') as { lines?: CutLine[]; options?: unknown } | null;
       const kept = (saved?.lines ?? []).filter((item) => lineErrors(item).length === 0);
-      window.localStorage.setItem(CUT_LIST, JSON.stringify({ lines: [...kept, line], options: saved?.options ?? { primer: false, delivery: 'abuja' } }));
+      window.localStorage.setItem(CUT_LIST, JSON.stringify({ lines: [...kept, line], options: saved?.options ?? { primer: false, delivery: 'collect' } }));
     } catch {
       // storage blocked: the steel page opens empty
     }
@@ -120,7 +120,7 @@ export default function PlateDemo() {
         </p>
         <div className="plate-price" aria-live="polite">
           <p className="plate-total">{formatNaira(order.total)}</p>
-          <p>In Abuja{inBrowser ? ` by ${formatDay(order.arrivalDate)}` : ''}, VAT included</p>
+          <p>{inBrowser && <>Ready to send by {formatDay(order.arrivalDate)}<br /></>}VAT included, plus delivery</p>
         </div>
         <button type="button" className="primary-button" onClick={orderThis}>Order this</button>
       </div>

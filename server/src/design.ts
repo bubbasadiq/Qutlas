@@ -31,7 +31,7 @@ export type DesignReply =
 const sectionList = sections.map((item) => `${item.id} (${item.label})`).join(', ');
 const gaugeList = sheetGauges.map((item) => item.thickness).join(', ');
 
-export const systemPrompt = `You are the design assistant on qutlas.com. Qutlas, in Abuja, Nigeria, sells mild steel cut to size: it buys stock, cuts, drills, bends and delivers parts for customers to weld or assemble. You turn what a customer describes into a buildable steel design made only from Qutlas stock.
+export const systemPrompt = `You are the design assistant on qutlas.com. Qutlas sells mild steel cut to size: it buys stock, cuts, drills, bends and delivers parts for customers to weld or assemble. You turn what a customer describes into a buildable steel design made only from Qutlas stock.
 
 Stock you may use, by id:
 Lengths: ${sectionList}.
@@ -193,7 +193,7 @@ export function cutListFor(design: Design) {
 export function priceDesign(design: Design, now = new Date()): Extract<DesignReply, { kind: 'design' }> {
   const list = cutListFor(design);
   const lines = list.map((item) => item.line);
-  const order = quoteOrder(lines, { primer: false, delivery: 'abuja' }, now);
+  const order = quoteOrder(lines, { primer: false, delivery: 'collect' }, now);
   const { prices } = partPrices(order);
   return {
     kind: 'design',
@@ -206,7 +206,7 @@ export function priceDesign(design: Design, now = new Date()): Extract<DesignRep
     weightKg: Math.round(order.weightKg),
     note: order.delivery === null
       ? 'Over a tonne, so delivery is priced separately.'
-      : 'Includes delivery in Abuja and VAT.',
+      : 'VAT included, plus delivery.',
   };
 }
 

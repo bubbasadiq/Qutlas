@@ -156,7 +156,7 @@ export default function DesignStudio({ brief }: { brief: string }) {
             <div className="design-price">
               <div>
                 <p className="design-total">{formatNaira(current.total)}</p>
-                <p>Delivered by {current.deliveredBy}. {current.note}</p>
+                <p>Ready to send by {current.deliveredBy}. {current.note}</p>
                 <p>{current.weightKg}kg of steel, cut and drilled. You or your welder assemble it.</p>
               </div>
               <div className="design-actions">

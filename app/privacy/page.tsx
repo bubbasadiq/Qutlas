@@ -10,7 +10,7 @@ export default function PrivacyPage() {
       title="Privacy"
       intro="How Qutlas handles your personal information, in line with the Nigeria Data Protection Act 2023."
       sections={[
-        { title: 'Who we are', body: <p>Qutlas is run by Ladja Steel Limited, Abuja, Nigeria. We decide how your information is used. Contact us at <a href={`mailto:${email}`}>{email}</a>.</p> },
+        { title: 'Who we are', body: <p>Qutlas is run by Ladja Steel Limited. We decide how your information is used. Contact us at <a href={`mailto:${email}`}>{email}</a>.</p> },
         { title: 'What we collect', body: <ul>
           <li>Your name, email, phone number and delivery address when you order or ask us for a price.</li>
           <li>What you order or ask for, including drawings, photos and notes you attach.</li>
