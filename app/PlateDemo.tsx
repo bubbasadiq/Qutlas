@@ -2,25 +2,53 @@
 
 import { useRouter } from 'next/navigation';
 import { PointerEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { formatDay, formatNaira, lineErrors, quoteOrder, type CutLine, type SheetLine } from './lib/steel';
+import { formatDay, formatNaira, lineErrors, quoteOrder, sheetGauges, type CutLine, type SheetLine } from './lib/steel';
 
 // A real plate on the homepage. It is drawn to scale and priced by the same engine as the steel page,
 // so what people see here is what they pay there.
 const CUT_LIST = 'qutlas-steel-cut-list';
-const SCALE = 1.42; // drawing units per millimetre
 const LEFT = 34;
 const TOP = 62;
-const limits = { width: [140, 420], height: [100, 280] } as const;
-const clamp = (value: number, [low, high]: readonly [number, number]) => Math.min(high, Math.max(low, Math.round(value / 10) * 10));
+const frame = { width: 596, height: 398 }; // drawing units the plate can fill
+const range = (from: number, to: number, step: number) => Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, index) => from + index * step);
 
-function holeCentres(count: number, width: number, height: number) {
-  const inset = 26;
-  const right = width - inset;
-  const bottom = height - inset;
+const quantities = [...range(1, 10, 1), 12, 15, 20, 25, 30, 40, 50, 60, 75, 100, 150, 200, 250, 300, 400, 500];
+const sizes = [...range(50, 600, 10), ...range(620, 1220, 20), ...range(1250, 2400, 50), 2440]; // mm
+const across = sizes;
+const down = sizes.filter((size) => size <= 1220); // a full sheet is 2440 x 1220
+const holeCounts = [0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20];
+const holeSizes = [5, 6, 8, 10, 12, 14, 16, 18, 20, 25, 30, 40, 50]; // mm
+const nearest = (list: number[], value: number) => list.reduce((best, item) => (Math.abs(item - value) < Math.abs(best - value) ? item : best));
+
+// Drawing units per millimetre. The plate keeps its scale while it is pulled, and is refitted once it outgrows the frame or gets too small to read.
+const largestScale = (width: number, height: number) => Math.min(frame.width / width, frame.height / height);
+const fits = (scale: number, width: number, height: number) => scale <= largestScale(width, height) && scale >= largestScale(width, height) * 0.5;
+const fit = (width: number, height: number) => {
+  const largest = largestScale(width, height);
+  // Leave room to pull it bigger, unless it is already a full sheet.
+  return width === 2440 || height === 1220 ? largest : largest * 0.8;
+};
+
+// Holes sit in rows near the edges, evenly spaced. An odd one goes in the middle.
+function holeCentres(count: number, size: number, width: number, height: number) {
+  const inset = size / 2 + Math.max(size, 12);
+  const middle: [number, number] = [width / 2, height / 2];
   if (count === 0) return [];
-  if (count === 2) return [[inset, height / 2], [right, height / 2]];
-  const corners = [[inset, inset], [right, inset], [inset, bottom], [right, bottom]];
-  return count === 4 ? corners : [...corners, [width / 2, inset], [width / 2, bottom]];
+  if (count === 1) return [middle];
+  const pairs = count <= 3 ? count : Math.floor(count / 2);
+  const turned = height > width;
+  const long = turned ? height : width;
+  const short = turned ? width : height;
+  const points = (count <= 3 ? [short / 2] : [inset, short - inset]).flatMap((edge) => Array.from({ length: pairs }, (_, index): [number, number] => [inset + (index * (long - 2 * inset)) / (pairs - 1), edge]));
+  if (count > 3 && count % 2) points.push([long / 2, short / 2]);
+  return turned ? points.map(([x, y]): [number, number] => [y, x]) : points;
+}
+
+// Whether that many holes leave steel between them.
+function holesFit(count: number, size: number, width: number, height: number) {
+  const points = holeCentres(count, size, width, height);
+  return points.every(([x, y], index) => x >= size && y >= size && x <= width - size && y <= height - size
+    && points.slice(index + 1).every(([a, b]) => Math.hypot(a - x, b - y) >= size * 1.5));
 }
 
 const never = () => () => {};
@@ -32,24 +60,60 @@ export default function PlateDemo() {
   const [height, setHeight] = useState(240);
   const [thickness, setThickness] = useState(3);
   const [holes, setHoles] = useState(4);
+  const [holeSize, setHoleSize] = useState(14);
+  const [scale, setScale] = useState(() => fit(400, 240));
+  const grab = useRef({ x: 0, y: 0, holes: 0 });
   const [quantity, setQuantity] = useState(20);
   const [dragging, setDragging] = useState(false);
   const inBrowser = useSyncExternalStore(never, () => true, () => false);
 
-  const line: SheetLine = useMemo(() => ({ type: 'sheet', shape: 'rectangle', thickness, width: Math.min(width, height), length: Math.max(width, height), holes, holeDiameter: 14, bends: 0, quantity }), [width, height, thickness, holes, quantity]);
+  const line: SheetLine = useMemo(() => ({ type: 'sheet', shape: 'rectangle', thickness, width: Math.min(width, height), length: Math.max(width, height), holes, holeDiameter: holeSize, bends: 0, quantity }), [width, height, thickness, holes, holeSize, quantity]);
   const order = useMemo(() => quoteOrder([line], { primer: false, delivery: 'collect' }), [line]);
 
-  const w = width * SCALE;
-  const h = height * SCALE;
-  const depth = 5 + thickness * 1.6;
+  const w = width * scale;
+  const h = height * scale;
+  const depth = Math.max(3, thickness * scale);
+  const sheets = order.buying[0]?.split(': ')[1];
 
+  // One way to change the plate, so the drawing, the words and the price can never disagree.
+  const change = (next: { width?: number; height?: number; thickness?: number; holes?: number; holeSize?: number }, refit = true) => {
+    const plate = { width, height, thickness, holes, holeSize, ...next };
+    // A hole cannot be narrower than the steel is thick, and holes need steel between them.
+    if (plate.holeSize < Math.max(5, plate.thickness)) plate.holeSize = holeSizes.find((size) => size >= plate.thickness)!;
+    while (!holesFit(plate.holes, plate.holeSize, plate.width, plate.height)) plate.holes = holeCounts[holeCounts.indexOf(plate.holes) - 1];
+    setWidth(plate.width);
+    setHeight(plate.height);
+    setThickness(plate.thickness);
+    setHoles(plate.holes);
+    setHoleSize(plate.holeSize);
+    if (refit && !fits(scale, plate.width, plate.height)) setScale(fit(plate.width, plate.height));
+  };
+
+  const pointAt = (event: PointerEvent<SVGGElement>) => {
+    const matrix = svg.current?.getScreenCTM();
+    return matrix ? new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse()) : null;
+  };
+  const hold = (event: PointerEvent<SVGGElement>) => {
+    const point = pointAt(event);
+    if (!point) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    grab.current = { x: point.x - LEFT - w, y: point.y - TOP - h, holes };
+    setDragging(true);
+  };
   const drag = (event: PointerEvent<SVGGElement>) => {
-    if (!dragging || !svg.current) return;
-    const matrix = svg.current.getScreenCTM();
-    if (!matrix) return;
-    const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
-    setWidth(clamp((point.x - LEFT) / SCALE, limits.width));
-    setHeight(clamp((point.y - TOP) / SCALE, limits.height));
+    const point = dragging && pointAt(event);
+    if (!point) return;
+    change({
+      holes: grab.current.holes, // pulling it small and back again keeps its holes
+      width: nearest(across.filter((size) => size * scale <= frame.width), (point.x - grab.current.x - LEFT) / scale),
+      height: nearest(down.filter((size) => size * scale <= frame.height), (point.y - grab.current.y - TOP) / scale),
+    }, false);
+  };
+  const letGo = () => {
+    setDragging(false);
+    // At the edge of the frame, step back so it can be pulled further.
+    const atEdge = (width * scale > frame.width - 20 && width < 2440) || (height * scale > frame.height - 20 && height < 1220);
+    if (atEdge || !fits(scale, width, height)) setScale(fit(width, height));
   };
 
   const orderThis = () => {
@@ -82,14 +146,15 @@ export default function PlateDemo() {
         <rect x={LEFT + depth} y={TOP + depth} width={w} height={h} rx="11" fill="#6f7c8c" />
         <rect x={LEFT} y={TOP} width={w} height={h} rx="11" fill="url(#steel)" />
         <rect x={LEFT + 0.75} y={TOP + 0.75} width={w - 1.5} height={h - 1.5} rx="10.5" fill="none" stroke="#fff" strokeOpacity="0.75" strokeWidth="1.5" />
-        {holeCentres(holes, width, height).map(([x, y], index) => {
-          const cx = LEFT + x * SCALE;
-          const cy = TOP + y * SCALE;
+        {holeCentres(holes, holeSize, width, height).map(([x, y], index) => {
+          const cx = LEFT + x * scale;
+          const cy = TOP + y * scale;
+          const radius = (holeSize / 2) * scale;
           return (
             <g key={index}>
-              <circle cx={cx} cy={cy} r="25" fill="url(#heat)" />
-              <circle cx={cx} cy={cy} r="10" fill="#6f7c8c" />
-              <circle cx={cx + 1.6} cy={cy + 1.6} r="8.6" fill="#ffffff" />
+              <circle cx={cx} cy={cy} r={radius * 2.4} fill="url(#heat)" />
+              <circle cx={cx} cy={cy} r={radius} fill="#6f7c8c" />
+              <circle cx={cx + radius * 0.1} cy={cy + radius * 0.1} r={radius * 0.88} fill="#ffffff" />
             </g>
           );
         })}
@@ -102,8 +167,8 @@ export default function PlateDemo() {
         </g>
 
         <g className={dragging ? 'plate-handle is-held' : 'plate-handle'}
-          onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); setDragging(true); }}
-          onPointerMove={drag} onPointerUp={() => setDragging(false)} onPointerCancel={() => setDragging(false)}>
+          onPointerDown={hold}
+          onPointerMove={drag} onPointerUp={letGo} onPointerCancel={letGo}>
           <circle cx={LEFT + w} cy={TOP + h} r="40" fill="transparent" />
           <circle cx={LEFT + w} cy={TOP + h} r="19" fill="#FFA400" />
           <path d={`M${LEFT + w - 7} ${TOP + h - 7}l14 14m0-9v9h-9M${LEFT + w - 7} ${TOP + h + 2}v-9h9`} fill="none" stroke="#171936" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
@@ -112,15 +177,17 @@ export default function PlateDemo() {
 
       <div className="plate-order">
         <p className="plate-sentence">
-          <label><span className="sr-only">How many plates</span><select value={quantity} onChange={(event) => setQuantity(Number(event.target.value))}>{[1, 5, 10, 20, 50, 100].map((item) => <option key={item} value={item}>{item}</option>)}</select></label> steel {quantity === 1 ? 'plate' : 'plates'},{' '}
-          <label><span className="sr-only">Width in millimetres</span><select value={width} onChange={(event) => setWidth(Number(event.target.value))}>{Array.from({ length: 29 }, (_, index) => 140 + index * 10).map((item) => <option key={item} value={item}>{item}</option>)}</select></label> by{' '}
-          <label><span className="sr-only">Height in millimetres</span><select value={height} onChange={(event) => setHeight(Number(event.target.value))}>{Array.from({ length: 19 }, (_, index) => 100 + index * 10).map((item) => <option key={item} value={item}>{item}</option>)}</select></label> mm,{' '}
-          <label><span className="sr-only">Thickness</span><select value={thickness} onChange={(event) => setThickness(Number(event.target.value))}>{[2, 3, 4, 5, 6, 8, 10].map((item) => <option key={item} value={item}>{item} mm</option>)}</select></label> thick, with{' '}
-          <label><span className="sr-only">Holes in each plate</span><select value={holes} onChange={(event) => setHoles(Number(event.target.value))}>{[0, 2, 4, 6].map((item) => <option key={item} value={item}>{item === 0 ? 'no holes' : `${item} holes`}</option>)}</select></label>
+          <label><span className="sr-only">How many plates</span><select value={quantity} onChange={(event) => setQuantity(Number(event.target.value))}>{quantities.map((item) => <option key={item} value={item}>{item}</option>)}</select></label> steel {quantity === 1 ? 'plate' : 'plates'},{' '}
+          <label><span className="sr-only">Width in millimetres</span><select value={width} onChange={(event) => change({ width: Number(event.target.value) })}>{across.map((item) => <option key={item} value={item}>{item}</option>)}</select></label> by{' '}
+          <label><span className="sr-only">Height in millimetres</span><select value={height} onChange={(event) => change({ height: Number(event.target.value) })}>{down.map((item) => <option key={item} value={item}>{item}</option>)}</select></label> mm,{' '}
+          <label><span className="sr-only">Thickness</span><select value={thickness} onChange={(event) => change({ thickness: Number(event.target.value) })}>{sheetGauges.map(({ thickness: item }) => <option key={item} value={item}>{item} mm</option>)}</select></label> thick, with{' '}
+          <label><span className="sr-only">Holes in each plate</span><select value={holes} onChange={(event) => change({ holes: Number(event.target.value) })}>{holeCounts.filter((item) => holesFit(item, holeSize, width, height)).map((item) => <option key={item} value={item}>{item === 0 ? 'no holes' : item === 1 ? '1 hole' : `${item} holes`}</option>)}</select></label>
+          {holes > 0 && <>{' '}of <label><span className="sr-only">Hole size</span><select value={holeSize} onChange={(event) => change({ holeSize: Number(event.target.value) })}>{holeSizes.filter((item) => item >= thickness && holesFit(1, item, width, height)).map((item) => <option key={item} value={item}>{item} mm</option>)}</select></label></>}
         </p>
         <div className="plate-price" aria-live="polite">
-          <p className="plate-total">{formatNaira(order.total)}</p>
-          <p>{inBrowser && <>Ready to send by {formatDay(order.arrivalDate)}<br /></>}VAT included, plus delivery</p>
+          <p className={order.total >= 1e7 ? 'plate-total is-long' : 'plate-total'}>{formatNaira(order.total)}</p>
+          {quantity > 1 && <p className="plate-each">{formatNaira(order.total / quantity)} each, cut from {sheets}</p>}
+          <p>{inBrowser && <>{order.weightKg > 1000 ? 'Over a tonne, so we confirm the date' : `Ready to send by ${formatDay(order.arrivalDate)}`}<br /></>}VAT included, plus delivery</p>
         </div>
         <button type="button" className="primary-button" onClick={orderThis}>Order this</button>
       </div>

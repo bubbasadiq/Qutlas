@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addWorkingDays, lagosDay, lineErrors, packBars, quoteOrder, sections } from '../app/lib/steel.ts';
+import { addWorkingDays, lagosDay, lineErrors, packBars, partsThatFit, quarterSheets, quoteOrder, sections } from '../app/lib/steel.ts';
 import { steelRates as r } from '../app/lib/steel-rates.ts';
 
 const now = new Date('2026-12-15T08:00:00Z'); // Tuesday 9am Lagos
@@ -104,4 +104,26 @@ test('no date lands on a fixed public holiday', async () => {
   const day = (date) => date.toISOString().slice(0, 10);
   assert.equal(day(addWorkingDays(new Date('2026-12-24T00:00:00Z'), 1)), '2026-12-28');
   assert.equal(day(addWorkingDays(new Date('2026-12-31T00:00:00Z'), 1)), '2027-01-04');
+});
+
+test('sheet is bought for parts as they are laid out, not by area alone', () => {
+  const sheets = (a, b, count) => quarterSheets([{ a, b, count }]);
+  assert.equal(sheets(500, 1000, 1), 1); // lies across a quarter sheet
+  assert.equal(sheets(610, 1220, 4), 4); // four quarters make one sheet
+  assert.equal(sheets(1220, 2440, 3), 12);
+  assert.equal(sheets(240, 400, 20), 3);
+  assert.equal(sheets(620, 1250, 20), 80); // only one of these comes out of each sheet
+  assert.equal(partsThatFit(240, 400, 1220, 610), 6);
+  assert.equal(quarterSheets([{ a: 1000, b: 1200, count: 1 }, { a: 200, b: 600, count: 2 }]), 2); // the small ones use the offcut
+});
+
+test('a bigger part never needs less sheet', () => {
+  for (const count of [1, 7, 20, 100]) {
+    let last = 0;
+    for (let width = 50; width <= 1220; width += 10) {
+      const now = quarterSheets([{ a: width, b: 400, count }]);
+      assert.ok(now >= last, `${count} of ${width} x 400`);
+      last = now;
+    }
+  }
 });

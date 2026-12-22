@@ -131,6 +131,8 @@ h3 { font-size: 1rem; font-weight: 600; line-height: 1.4; }
 .plate-sentence { font-size: var(--lead); line-height: 2.5; }
 .plate-sentence select { height: 2.6rem; line-height: 1.2; vertical-align: middle; padding: 0 1.9rem 0 .7rem; border: 0; border-radius: 8px; background: var(--mill) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%232a2a72' stroke-width='2'%3E%3Cpath d='m1 1 5 5 5-5'/%3E%3C/svg%3E") no-repeat right .65rem center; appearance: none; color: var(--navy); font-weight: 600; }
 .plate-total { font-size: clamp(2.6rem, 5.2vw, 4.6rem); font-weight: 700; font-stretch: 112%; line-height: 1.1; letter-spacing: -.035em; }
+.plate-total.is-long { font-size: clamp(2rem, 3.6vw, 3.4rem); }
+.plate-each { font-weight: 600; }
 .plate-price p:last-child { color: var(--quiet); }
 .home-shop-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem 2rem; margin-bottom: 2.5rem; }
 .ahead { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(2rem, 6vw, 6rem); align-items: center; padding-bottom: var(--space); }

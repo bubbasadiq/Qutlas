@@ -413,7 +413,7 @@ export default function SteelPricer() {
             </ul>
             {!details && <label className="steel-primer"><input type="checkbox" checked={options.primer} onChange={(event) => setOptions({ ...options, primer: event.target.checked })} />Red oxide primer, adds a day</label>}
             <p className="steel-big">{formatNaira(order.total)}</p>
-            {now && <p>{state && !byQuote ? 'Delivered by' : 'Ready to send by'} {formatDay(order.arrivalDate)}</p>}
+            {now && <p>{order.weightKg > 1000 ? 'Over a tonne, so we confirm the date' : <>{state && !byQuote ? 'Delivered by' : 'Ready to send by'} {formatDay(order.arrivalDate)}</>}</p>}
             <p>{state && !byQuote ? 'VAT and delivery included' : 'VAT included, plus delivery'}</p>
             {order.belowMinimum && <p className="ask-error">The smallest order is {formatNaira(steelRates.minimumOrder)}. Add more parts.</p>}
             {canOrder && !details && <button type="button" className="primary-button steel-pay" onClick={() => turn(true)}>Continue</button>}

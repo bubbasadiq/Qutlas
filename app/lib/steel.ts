@@ -166,6 +166,65 @@ export function packBars(pieces: number[], barLength: number, kerf: number) {
   return { bars: remaining.length, offcuts: remaining, cuts };
 }
 
+type Piece = { a: number; b: number; count: number };
+
+// How many a x b parts really fit in a w x h piece of sheet: straight rows, or rows one way and the rest turned.
+export function partsThatFit(a: number, b: number, w: number, h: number) {
+  const along = (space: number, size: number) => Math.max(0, Math.floor(space / size + 1e-9));
+  const grid = (x: number, y: number, W: number, H: number) => along(W, x) * along(H, y);
+  let best = 0;
+  for (const [x, y] of [[a, b], [b, a]]) {
+    for (let rows = 0; rows <= along(h, y); rows += 1) best = Math.max(best, rows * along(w, x) + grid(y, x, w, h - rows * y));
+    for (let columns = 0; columns <= along(w, x); columns += 1) best = Math.max(best, columns * along(h, y) + grid(y, x, w - columns * x, h));
+  }
+  return best;
+}
+
+// Quarter sheets needed for one size of part, laid out the way the cutter would.
+function unitsForOne({ a, b, count }: Piece, W: number, step: number, perSheet: number, spare: number) {
+  const fits = Array.from({ length: perSheet }, (_, index) => partsThatFit(a, b, W + spare, step * (index + 1) + spare));
+  const whole = fits[perSheet - 1];
+  if (!whole) return Infinity;
+  const left = count % whole;
+  return Math.floor(count / whole) * perSheet + (left ? fits.findIndex((fit) => fit >= left) + 1 : 0);
+}
+
+// Quarter sheets needed for a mix of sizes: rows across the sheet, tallest first, later parts filling the ends of earlier rows.
+function unitsForMix(pieces: Piece[], W: number, step: number, perSheet: number, spare: number, wideRows: boolean) {
+  const L = step * perSheet + spare;
+  const parts = pieces.flatMap(({ a, b, count }) => {
+    const long = Math.max(a, b);
+    const short = Math.min(a, b);
+    const lieAcross = long <= W + spare && wideRows;
+    return Array.from({ length: count }, () => (lieAcross ? { across: long, deep: short } : { across: short, deep: long }));
+  }).sort((one, two) => two.deep - one.deep || two.across - one.across);
+  const rows: { deep: number; free: number }[] = [];
+  const sheets: { used: number }[] = [];
+  for (const part of parts) {
+    const row = rows.find((item) => item.deep >= part.deep && item.free >= part.across);
+    if (row) {
+      row.free -= part.across;
+      continue;
+    }
+    let sheet = sheets.find((item) => item.used + part.deep <= L);
+    if (!sheet) sheets.push((sheet = { used: 0 }));
+    sheet.used += part.deep;
+    rows.push({ deep: part.deep, free: W + spare - part.across });
+  }
+  return sheets.reduce((sum, sheet) => sum + Math.ceil((sheet.used - spare) / step - 1e-9), 0);
+}
+
+export function quarterSheets(pieces: Piece[], rates: SteelRates = steelRates) {
+  const { sheet, sheetBuyStep, kerf, cutTolerance } = rates.stock;
+  // Each part takes its size plus the cut beside it, less what it may finish under. The last part in a row needs no cut after it.
+  const spare = kerf;
+  const parts = pieces.map(({ a, b, count }) => ({ a: a + kerf - cutTolerance, b: b + kerf - cutTolerance, count }));
+  const step = sheet.length / sheetBuyStep;
+  const apart = parts.reduce((sum, part) => sum + unitsForOne(part, sheet.width, step, sheetBuyStep, spare), 0);
+  if (pieces.length < 2) return apart;
+  return Math.min(apart, ...[true, false].map((wideRows) => unitsForMix(parts, sheet.width, step, sheetBuyStep, spare, wideRows)));
+}
+
 const ceilTo = (value: number, step: number) => Math.ceil(value / step) * step;
 
 const uplift = (rates: SteelRates) => (1 + rates.contingency) * (1 + rates.margin) * (1 + rates.vat);
@@ -276,24 +335,22 @@ export function quoteOrder(lines: CutLine[], options: OrderOptions, now = new Da
   // Sheet: group by thickness, buy in quarter sheets, share the cost by the area each line needs.
   const { width: W, length: L } = rates.stock.sheet;
   const quarterM2 = (W * L) / 1e6 / rates.stock.sheetBuyStep;
-  const stepLength = L / rates.stock.sheetBuyStep;
   for (const gauge of sheetGauges) {
     const members = valid.map((line, index) => ({ line, index })).filter((item): item is { line: SheetLine; index: number } => item.line.type === 'sheet' && item.line.thickness === gauge.thickness);
     if (!members.length) continue;
     let need = 0;
-    let minUnits = 1;
     const works = members.map(({ line, index }) => {
       const work = sheetWork(line, rates);
       need += work.needM2;
-      const long = line.shape === 'disc' ? line.width : Math.max(line.width, line.length);
-      minUnits = Math.max(minUnits, Math.ceil(long / stepLength - 1e-9));
       process[index] = work.process;
       minutes[index] = work.minutes;
       weights[index] = work.rawM2 * gauge.kgPerM2;
       work.machines.forEach((machine) => machines.add(machine));
       return { index, work };
     });
-    const units = Math.max(minUnits, Math.ceil(need / quarterM2 - 1e-9));
+    // Never less than the parts need once they are laid out on real sheets.
+    const laidOut = quarterSheets(members.map(({ line }) => ({ a: line.width, b: line.shape === 'disc' ? line.width : line.length, count: line.quantity })), rates);
+    const units = Math.max(laidOut, Math.ceil(need / quarterM2 - 1e-9));
     const kg = units * quarterM2 * gauge.kgPerM2;
     boughtKg += kg;
     const cost = kg * rates.materialPerKg[gauge.rateKey];

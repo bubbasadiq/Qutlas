@@ -85,6 +85,7 @@ export const steelRates = {
     barLength: 6000, // mm, lengths are bought and charged whole
     kerf: 3, // mm lost in each saw cut
     nestAllowance: 0.15, // spacing between parts on the sheet
+    cutTolerance: 1.5, // mm a part may finish under size, so half a sheet can still be cut from a sheet
   },
 
   // Lead time, in working days and minutes of machine time.
