@@ -14,6 +14,7 @@ export default function FaqPage() {
         { title: 'How do I pay?', body: <p>By card, bank transfer or USSD, through Paystack.</p> },
         { title: 'How much is delivery?', body: <p>Shop orders: from ₦5,000, shown at checkout. Steel cut to size: shown before you pay. See <Link href="/delivery-and-returns">delivery and returns</Link>.</p> },
         { title: 'Can you cut steel, wood or granite to size?', body: <p>Yes. <Link href="/materials/steel">Steel</Link> is priced on the spot. Send sizes for <Link href="/materials/wood">wood</Link> or <Link href="/materials/granite">granite</Link> and we reply within one working day.</p> },
+        { title: 'Can I order just one piece?', body: <p>Yes. Small steel orders are cut together on Thursdays, so each one pays only for its part of the machine.</p> },
         { title: 'What if I do not know which material to use?', body: <p><Link href="/project">Tell us what you want to build</Link> and we suggest one, with a price.</p> },
         { title: 'Do I need a drawing?', body: <p>No. Sizes and quantities are enough. A sketch or photo helps if you have one.</p> },
         { title: 'Are your products genuine?', body: <p>Yes. We sell the manufacturers&apos; own ranges, with their item number on every product page.</p> },

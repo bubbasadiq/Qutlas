@@ -5,27 +5,26 @@ import { steelRates } from './steel-rates.ts';
 
 export type Customer = { name: string; email: string; phone: string; address: string; notes: string };
 
-// Customers see one price per part. Buying, machine bookings and the payment fee are shared across the parts
-// by value, so the parts add up to the total.
 export function partPrices(order: OrderQuote) {
-  const partsTotal = order.total - order.primer - (order.delivery ?? 0);
-  const base = order.lines.reduce((sum, line) => sum + line.price, 0) || 1;
-  const shares = order.lines.map((line) => Math.round((partsTotal * line.price) / base / 10) * 10);
-  const allButLast = shares.slice(0, -1).reduce((sum, share) => sum + share, 0);
-  return { partsTotal, prices: shares.map((share, index) => (index === shares.length - 1 ? partsTotal - allButLast : share)) };
+  const prices = order.lines.map((line) => line.charged);
+  return { partsTotal: prices.reduce((sum, price) => sum + price, 0), prices };
 }
+
+// "₦10,155 each", or nothing for a single part.
+export const eachPrice = (line: OrderQuote['lines'][number]) => (line.charged > line.unitPrice ? `${formatNaira(line.unitPrice)} each` : '');
 
 export function orderText(order: OrderQuote, options: OrderOptions, reference: string) {
   const { prices } = partPrices(order);
   return [
     `Steel order ${reference}`,
-    ...order.lines.map((line, index) => `${index + 1}. ${line.title}: ${line.detail}. ${formatNaira(prices[index])}`),
+    ...order.lines.map((line, index) => `${index + 1}. ${line.title}: ${line.detail}. ${eachPrice(line) ? `${eachPrice(line)}, ` : ''}${formatNaira(prices[index])}`),
     options.primer ? `Red oxide primer: ${formatNaira(order.primer)}` : 'Finish: as supplied, no primer',
     options.delivery === 'abuja' ? `Delivery: ${order.delivery === null ? 'to be confirmed' : formatNaira(order.delivery)}` : 'Collection from the Qutlas workshop',
+    order.cutDay ? `Cut with other orders on ${formatDay(order.cutDay)}` : '',
     `Total: ${formatNaira(order.total)}, including VAT`,
     'Offcuts come with the order.',
     `${options.delivery === 'abuja' ? 'Delivered by' : 'Ready to collect'}: ${formatDay(order.arrivalDate)}`,
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 }
 
 export function costCheck(order: OrderQuote) {
@@ -33,6 +32,7 @@ export function costCheck(order: OrderQuote) {
     ...order.lines.map((line, index) => `${index + 1}. steel ${formatNaira(line.materialCost)}, machine work ${formatNaira(line.processCost)} (cost)`),
     `Market trip, handling and bookings: ${formatNaira(order.setupCost)} (cost)`,
     `Estimated cost for the tracker: ${formatNaira(order.setupCost + order.lines.reduce((sum, line) => sum + line.materialCost + line.processCost, 0))}`,
+    order.cutDay ? `SHARED CUT DAY ${formatDay(order.cutDay)}. This customer paid ${Math.round(order.dayShare * 100)}% of the trip and bookings. Hold it for that day and cut it with the others.` : 'Own booking.',
     `Promised for: ${formatDay(order.arrivalDate)}`,
     `Steel to buy: ${order.buying.join('; ')}. About ${Math.round(order.weightKg)}kg delivered.`,
     `Machines to book: ${order.machines.length ? order.machines.map((id) => steelRates.machines[id].name).join(', ') : 'none'}`,
@@ -67,13 +67,13 @@ export function parseOrder(body: unknown): { lines: CutLine[]; options: OrderOpt
     } else return null;
   }
   const o = options as Record<string, unknown> | undefined;
-  if (!o || typeof o.primer !== 'boolean' || !['collect', 'abuja'].includes(o.delivery as string)) return null;
+  if (!o || typeof o.primer !== 'boolean' || !['collect', 'abuja'].includes(o.delivery as string) || !['boolean', 'undefined'].includes(typeof o.shared)) return null;
   const c = customer as Record<string, unknown> | undefined;
   if (!c || !str(c.name, 120) || !str(c.email, 200) || !str(c.phone, 40) || !str(c.address, 500) || !str(c.notes, 2000)) return null;
   const person: Customer = { name: (c.name as string).trim(), email: (c.email as string).trim(), phone: (c.phone as string).trim(), address: (c.address as string).trim(), notes: (c.notes as string).trim() };
   if (!person.name || !/^\S+@\S+\.\S+$/.test(person.email) || person.phone.replace(/\D/g, '').length < 10) return null;
   if (o.delivery === 'abuja' && !person.address) return null;
-  return { lines: clean, options: { primer: o.primer as boolean, delivery: o.delivery as OrderOptions['delivery'] }, customer: person };
+  return { lines: clean, options: { primer: o.primer as boolean, delivery: o.delivery as OrderOptions['delivery'], shared: Boolean(o.shared) }, customer: person };
 }
 
 export { quoteOrder };

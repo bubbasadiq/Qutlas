@@ -79,10 +79,12 @@ export type LineQuote = {
   materialCost: number; // this line's share of the steel bought
   processCost: number; // machine work charged by the machine owner, and our drilling
   price: number; // material and work, with contingency, margin and VAT
+  unitPrice: number; // what the customer pays for one part, with its share of buying, bookings and the payment fee
+  charged: number; // unitPrice x quantity, always exactly
   minutes: number;
 };
 
-export type OrderOptions = { primer: boolean; delivery: 'collect' | 'abuja' };
+export type OrderOptions = { primer: boolean; delivery: 'collect' | 'abuja'; shared?: boolean }; // shared: cut with other orders on the weekly cut day
 
 export type MachineId = 'cutter' | 'saw' | 'brake';
 
@@ -103,6 +105,9 @@ export type OrderQuote = {
   workDays: number;
   readyDate: Date;
   arrivalDate: Date;
+  canShare: boolean; // small enough for the shared cut day
+  cutDay: Date | null; // the shared cut day this order is on
+  dayShare: number; // the part of the trip and bookings this order pays
   belowMinimum: boolean;
   errors: string[];
 };
@@ -164,6 +169,65 @@ export function packBars(pieces: number[], barLength: number, kerf: number) {
     }
   }
   return { bars: remaining.length, offcuts: remaining, cuts };
+}
+
+type Piece = { a: number; b: number; count: number };
+
+// How many a x b parts really fit in a w x h piece of sheet: straight rows, or rows one way and the rest turned.
+export function partsThatFit(a: number, b: number, w: number, h: number) {
+  const along = (space: number, size: number) => Math.max(0, Math.floor(space / size + 1e-9));
+  const grid = (x: number, y: number, W: number, H: number) => along(W, x) * along(H, y);
+  let best = 0;
+  for (const [x, y] of [[a, b], [b, a]]) {
+    for (let rows = 0; rows <= along(h, y); rows += 1) best = Math.max(best, rows * along(w, x) + grid(y, x, w, h - rows * y));
+    for (let columns = 0; columns <= along(w, x); columns += 1) best = Math.max(best, columns * along(h, y) + grid(y, x, w - columns * x, h));
+  }
+  return best;
+}
+
+// Quarter sheets needed for one size of part, laid out the way the cutter would.
+function unitsForOne({ a, b, count }: Piece, W: number, step: number, perSheet: number, spare: number) {
+  const fits = Array.from({ length: perSheet }, (_, index) => partsThatFit(a, b, W + spare, step * (index + 1) + spare));
+  const whole = fits[perSheet - 1];
+  if (!whole) return Infinity;
+  const left = count % whole;
+  return Math.floor(count / whole) * perSheet + (left ? fits.findIndex((fit) => fit >= left) + 1 : 0);
+}
+
+// Quarter sheets needed for a mix of sizes: rows across the sheet, tallest first, later parts filling the ends of earlier rows.
+function unitsForMix(pieces: Piece[], W: number, step: number, perSheet: number, spare: number, wideRows: boolean) {
+  const L = step * perSheet + spare;
+  const parts = pieces.flatMap(({ a, b, count }) => {
+    const long = Math.max(a, b);
+    const short = Math.min(a, b);
+    const lieAcross = long <= W + spare && wideRows;
+    return Array.from({ length: count }, () => (lieAcross ? { across: long, deep: short } : { across: short, deep: long }));
+  }).sort((one, two) => two.deep - one.deep || two.across - one.across);
+  const rows: { deep: number; free: number }[] = [];
+  const sheets: { used: number }[] = [];
+  for (const part of parts) {
+    const row = rows.find((item) => item.deep >= part.deep && item.free >= part.across);
+    if (row) {
+      row.free -= part.across;
+      continue;
+    }
+    let sheet = sheets.find((item) => item.used + part.deep <= L);
+    if (!sheet) sheets.push((sheet = { used: 0 }));
+    sheet.used += part.deep;
+    rows.push({ deep: part.deep, free: W + spare - part.across });
+  }
+  return sheets.reduce((sum, sheet) => sum + Math.ceil((sheet.used - spare) / step - 1e-9), 0);
+}
+
+export function quarterSheets(pieces: Piece[], rates: SteelRates = steelRates) {
+  const { sheet, sheetBuyStep, kerf, cutTolerance } = rates.stock;
+  // Each part takes its size plus the cut beside it, less what it may finish under. The last part in a row needs no cut after it.
+  const spare = kerf;
+  const parts = pieces.map(({ a, b, count }) => ({ a: a + kerf - cutTolerance, b: b + kerf - cutTolerance, count }));
+  const step = sheet.length / sheetBuyStep;
+  const apart = parts.reduce((sum, part) => sum + unitsForOne(part, sheet.width, step, sheetBuyStep, spare), 0);
+  if (pieces.length < 2) return apart;
+  return Math.min(apart, ...[true, false].map((wideRows) => unitsForMix(parts, sheet.width, step, sheetBuyStep, spare, wideRows)));
 }
 
 const ceilTo = (value: number, step: number) => Math.ceil(value / step) * step;
@@ -256,6 +320,13 @@ export function lagosDay(now: Date, cutoffHour: number) {
   return addWorkingDays(day, 1);
 }
 
+// The shared cut day on or after a date: the set weekday, or the next working day when that is a public holiday.
+export function nextCutDay(from: Date, weekday: number) {
+  const date = new Date(from);
+  while (date.getUTCDay() !== weekday) date.setUTCDate(date.getUTCDate() + 1);
+  return isWorkingDay(date) ? date : addWorkingDays(date, 1);
+}
+
 export function paystackFee(amount: number, rates: SteelRates = steelRates) {
   const { percent, flat, flatWaivedUnder, cap } = rates.paystack;
   return Math.min(amount * percent + (amount >= flatWaivedUnder ? flat : 0), cap);
@@ -276,24 +347,22 @@ export function quoteOrder(lines: CutLine[], options: OrderOptions, now = new Da
   // Sheet: group by thickness, buy in quarter sheets, share the cost by the area each line needs.
   const { width: W, length: L } = rates.stock.sheet;
   const quarterM2 = (W * L) / 1e6 / rates.stock.sheetBuyStep;
-  const stepLength = L / rates.stock.sheetBuyStep;
   for (const gauge of sheetGauges) {
     const members = valid.map((line, index) => ({ line, index })).filter((item): item is { line: SheetLine; index: number } => item.line.type === 'sheet' && item.line.thickness === gauge.thickness);
     if (!members.length) continue;
     let need = 0;
-    let minUnits = 1;
     const works = members.map(({ line, index }) => {
       const work = sheetWork(line, rates);
       need += work.needM2;
-      const long = line.shape === 'disc' ? line.width : Math.max(line.width, line.length);
-      minUnits = Math.max(minUnits, Math.ceil(long / stepLength - 1e-9));
       process[index] = work.process;
       minutes[index] = work.minutes;
       weights[index] = work.rawM2 * gauge.kgPerM2;
       work.machines.forEach((machine) => machines.add(machine));
       return { index, work };
     });
-    const units = Math.max(minUnits, Math.ceil(need / quarterM2 - 1e-9));
+    // Never less than the parts need once they are laid out on real sheets.
+    const laidOut = quarterSheets(members.map(({ line }) => ({ a: line.width, b: line.shape === 'disc' ? line.width : line.length, count: line.quantity })), rates);
+    const units = Math.max(laidOut, Math.ceil(need / quarterM2 - 1e-9));
     const kg = units * quarterM2 * gauge.kgPerM2;
     boughtKg += kg;
     const cost = kg * rates.materialPerKg[gauge.rateKey];
@@ -330,13 +399,22 @@ export function quoteOrder(lines: CutLine[], options: OrderOptions, now = new Da
     materialCost: material[index],
     processCost: process[index],
     price: ceilTo((material[index] + process[index]) * up, 10),
+    unitPrice: 0,
+    charged: 0,
     minutes: minutes[index],
   }));
 
   const machineList = (['cutter', 'saw', 'brake'] as MachineId[]).filter((machine) => machines.has(machine));
-  const setupCost = valid.length
-    ? rates.sourcing.trip + boughtKg * rates.sourcing.handlingPerKg + machineList.reduce((sum, id) => sum + rates.machines[id].booking * rates.bookingShare + rates.machines[id].transport, 0)
-    : 0;
+  const totalMinutes = minutes.reduce((sum, value) => sum + value, 0);
+  const dayShare = Math.max(rates.sharedDay.share, totalMinutes / rates.sharedDay.fullMinutes);
+  const canShare = machineList.length > 0 && dayShare < 1;
+  const shared = Boolean(options.shared) && canShare;
+  const trip = rates.sourcing.trip * (shared ? dayShare : 1);
+  const bookings = machineList.reduce((sum, id) => {
+    const { booking, transport } = rates.machines[id];
+    return sum + (shared ? (booking + transport) * dayShare : booking * rates.bookingShare + transport);
+  }, 0);
+  const setupCost = valid.length ? trip + boughtKg * rates.sourcing.handlingPerKg + bookings : 0;
   const setup = valid.length ? ceilTo(setupCost * up, 10) : 0;
   const steel = quotes.reduce((sum, line) => sum + line.price, 0);
   const partsKg = weights.reduce((sum, kg) => sum + kg, 0);
@@ -350,15 +428,26 @@ export function quoteOrder(lines: CutLine[], options: OrderOptions, now = new Da
   // Gross up so the fee Paystack takes is covered by the customer's payment.
   const grossed = beforeFee ? (beforeFee + (beforeFee >= rates.paystack.flatWaivedUnder ? rates.paystack.flat : 0)) / (1 - rates.paystack.percent) : 0;
   const fee = beforeFee ? Math.min(grossed - beforeFee, rates.paystack.cap) : 0;
-  const total = beforeFee ? ceilTo(beforeFee + fee, 100) : 0;
+  const rounded = beforeFee ? ceilTo(beforeFee + fee, 100) : 0;
+
+  // Customers see one price per part, so buying, bookings and the fee are shared across the parts by value.
+  // Each part is priced to the nearest ₦5 up, and the order is those prices multiplied out and added up. Nothing is rounded after that.
+  const partsTotal = rounded - primer - (delivery ?? 0);
+  quotes.forEach((quote, index) => {
+    const share = steel ? (partsTotal * quote.price) / steel : 0;
+    quote.unitPrice = ceilTo(Math.round((share / valid[index].quantity) * 100) / 100, 5);
+    quote.charged = quote.unitPrice * valid[index].quantity;
+  });
+  const total = quotes.reduce((sum, quote) => sum + quote.charged, 0) + primer + (delivery ?? 0);
 
   // Lead time: a day to buy the steel, a day for each machine shop, extra days for long jobs, and a buffer.
-  const totalMinutes = minutes.reduce((sum, value) => sum + value, 0);
   const d = rates.days;
   const machineDays = Math.max(machineList.length * d.perMachine, Math.ceil(totalMinutes / rates.minutes.perDay));
   const workDays = d.sourcing + machineDays + d.buffer + (options.primer ? d.primer : 0);
   const start = lagosDay(now, rates.orderCutoffHour);
-  const readyDate = addWorkingDays(start, workDays);
+  const cutDay = shared ? nextCutDay(addWorkingDays(start, d.sourcing), rates.sharedDay.weekday) : null;
+  // On a shared day the first machine runs that day, any others in the days after it.
+  const readyDate = cutDay ? addWorkingDays(cutDay, machineList.length - 1 + d.buffer + (options.primer ? d.primer : 0)) : addWorkingDays(start, workDays);
   const arrivalDate = options.delivery === 'abuja' ? addWorkingDays(readyDate, d.delivery) : readyDate;
 
   return {
@@ -378,6 +467,9 @@ export function quoteOrder(lines: CutLine[], options: OrderOptions, now = new Da
     workDays,
     readyDate,
     arrivalDate,
+    canShare,
+    cutDay,
+    dayShare: shared ? dayShare : 1,
     belowMinimum: quotes.length > 0 && total < rates.minimumOrder,
     errors,
   };

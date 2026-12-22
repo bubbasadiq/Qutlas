@@ -33,8 +33,16 @@ export const steelRates = {
     brake: { name: 'Press brake', booking: 10000, transport: 6000 },
   },
   // Share of each booking one order carries. 1 means every order pays a full booking.
-  // If you batch orders onto set machine days (say three orders a booking), set 0.34 and small jobs get much cheaper.
   bookingShare: 1,
+
+  // Shared cut day: small orders are cut together on one day a week, and split the market trip and the machine bookings.
+  // An order pays for the part of the day it uses, and never less than `share`. Qutlas pays whatever the day's orders do not cover,
+  // so raise `share` if the days run half empty and lower it once they fill up.
+  sharedDay: {
+    weekday: 4, // Thursday (0 is Sunday). A public holiday moves it to the next working day.
+    share: 0.34, // the least one order pays towards the trip and bookings: 0.34 is three small orders to a day
+    fullMinutes: 180, // machine time that makes an order a full booking of its own
+  },
 
   // Rates the machine owner charges for the work itself.
   cutPerMetre: [
@@ -85,6 +93,7 @@ export const steelRates = {
     barLength: 6000, // mm, lengths are bought and charged whole
     kerf: 3, // mm lost in each saw cut
     nestAllowance: 0.15, // spacing between parts on the sheet
+    cutTolerance: 1.5, // mm a part may finish under size, so half a sheet can still be cut from a sheet
   },
 
   // Lead time, in working days and minutes of machine time.

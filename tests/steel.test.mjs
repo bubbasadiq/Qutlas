@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addWorkingDays, lagosDay, lineErrors, packBars, quoteOrder, sections } from '../app/lib/steel.ts';
+import { addWorkingDays, lagosDay, nextCutDay, lineErrors, packBars, partsThatFit, quarterSheets, quoteOrder, sections } from '../app/lib/steel.ts';
 import { steelRates as r } from '../app/lib/steel-rates.ts';
 
 const now = new Date('2026-12-15T08:00:00Z'); // Tuesday 9am Lagos
@@ -86,10 +86,10 @@ test('lead time allows buying, each machine and a reserve day', () => {
   assert.ok(q.arrivalDate > q.readyDate);
 });
 
-test('the total covers delivery and the Paystack fee and rounds up to ₦100', () => {
+test('the total covers delivery and the Paystack fee, in steps of ₦5', () => {
   const q = quoteOrder([rect, angle], { primer: true, delivery: 'abuja' }, now);
   assert.deepEqual(q.errors, []);
-  assert.equal(q.total % 100, 0);
+  assert.equal(q.total % 5, 0);
   const beforeFee = q.goods + q.delivery;
   assert.ok(q.total - Math.min(q.total * 0.015 + 100, 2000) >= beforeFee - 0.5);
 });
@@ -104,4 +104,63 @@ test('no date lands on a fixed public holiday', async () => {
   const day = (date) => date.toISOString().slice(0, 10);
   assert.equal(day(addWorkingDays(new Date('2026-12-24T00:00:00Z'), 1)), '2026-12-28');
   assert.equal(day(addWorkingDays(new Date('2026-12-31T00:00:00Z'), 1)), '2027-01-04');
+});
+
+test('sheet is bought for parts as they are laid out, not by area alone', () => {
+  const sheets = (a, b, count) => quarterSheets([{ a, b, count }]);
+  assert.equal(sheets(500, 1000, 1), 1); // lies across a quarter sheet
+  assert.equal(sheets(610, 1220, 4), 4); // four quarters make one sheet
+  assert.equal(sheets(1220, 2440, 3), 12);
+  assert.equal(sheets(240, 400, 20), 3);
+  assert.equal(sheets(620, 1250, 20), 80); // only one of these comes out of each sheet
+  assert.equal(partsThatFit(240, 400, 1220, 610), 6);
+  assert.equal(quarterSheets([{ a: 1000, b: 1200, count: 1 }, { a: 200, b: 600, count: 2 }]), 2); // the small ones use the offcut
+});
+
+test('a bigger part never needs less sheet', () => {
+  for (const count of [1, 7, 20, 100]) {
+    let last = 0;
+    for (let width = 50; width <= 1220; width += 10) {
+      const now = quarterSheets([{ a: width, b: 400, count }]);
+      assert.ok(now >= last, `${count} of ${width} x 400`);
+      last = now;
+    }
+  }
+});
+
+test('each part price times its quantity is exactly what is charged', () => {
+  for (const quantity of [1, 2, 3, 5, 7, 12, 20, 33, 75, 500]) {
+    for (const delivery of ['collect', 'abuja']) {
+      const lines = [{ ...rect, quantity }, { ...angle, quantity: 7 }];
+      const q = quoteOrder(lines, { primer: true, delivery }, now);
+      q.lines.forEach((line, index) => assert.equal(line.unitPrice * lines[index].quantity, line.charged));
+      assert.equal(q.lines.reduce((sum, line) => sum + line.charged, 0) + q.primer + (q.delivery ?? 0), q.total);
+      const one = quoteOrder([lines[0]], opts, now);
+      assert.equal(one.lines[0].unitPrice * quantity, one.total);
+    }
+  }
+});
+
+test('small orders share the weekly cut day and pay for the part of it they use', () => {
+  const plates = (quantity) => ({ ...rect, thickness: 3, width: 240, length: 400, holes: 4, holeDiameter: 14, quantity });
+  const shared = { ...opts, shared: true };
+  const one = quoteOrder([plates(1)], shared, now);
+  const alone = quoteOrder([plates(1)], opts, now);
+  assert.ok(one.total < alone.total * 0.75);
+  assert.equal(one.cutDay.getUTCDay(), r.sharedDay.weekday);
+  assert.ok(one.readyDate > one.cutDay);
+  assert.equal(one.dayShare, r.sharedDay.share);
+  // Big jobs fill a booking of their own, with no sudden jump on the way there.
+  let last = 0;
+  for (let quantity = 1; quantity <= 60; quantity += 1) {
+    const total = quoteOrder([plates(quantity)], shared, now).total;
+    assert.ok(total >= last, `total for ${quantity}`);
+    assert.ok(total <= quoteOrder([plates(quantity)], opts, now).total);
+    last = total;
+  }
+  assert.equal(quoteOrder([plates(200)], shared, now).cutDay, null);
+});
+
+test('a cut day on a public holiday moves to the next working day', () => {
+  assert.equal(nextCutDay(new Date('2026-12-21T00:00:00Z'), 5).toISOString().slice(0, 10), '2026-12-28'); // Friday 25 December
 });

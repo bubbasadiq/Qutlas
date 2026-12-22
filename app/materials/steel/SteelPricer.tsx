@@ -13,7 +13,7 @@ import {
 } from '../../lib/steel';
 import { fixedRateStates, states } from '../../lib/states';
 import { steelRates } from '../../lib/steel-rates';
-import { canOrder as orderIsPlaceable, costCheck, orderText as describeOrder, partPrices, type Customer } from '../../lib/steel-order';
+import { canOrder as orderIsPlaceable, costCheck, orderText as describeOrder, eachPrice, partPrices, type Customer } from '../../lib/steel-order';
 
 type PaystackTransaction = { reference: string };
 type PaystackCallbacks = { onSuccess: (transaction: PaystackTransaction) => void; onCancel: () => void; onError: (error: { message?: string }) => void };
@@ -66,7 +66,7 @@ export default function SteelPricer() {
   const [kind, setKind] = useState<StockKind>('sheet');
   const [draft, setDraft] = useState<CutLine>(newSheet());
   const [lines, setLines] = useState<CutLine[]>([]);
-  const [options, setOptions] = useState<OrderOptions>({ primer: false, delivery: 'collect' });
+  const [options, setOptions] = useState<OrderOptions>({ primer: false, delivery: 'collect', shared: true });
   const [customer, setCustomer] = useState<Customer>({ name: '', email: '', phone: '', address: '', notes: '' });
   const [stage, setStage] = useState<Stage>({ kind: 'idle' });
   const [now, setNow] = useState<Date | null>(null);
@@ -84,7 +84,7 @@ export default function SteelPricer() {
         const saved = JSON.parse(window.localStorage.getItem(SAVED) || 'null') as { lines?: CutLine[]; options?: OrderOptions } | null;
         if (saved?.lines?.length && saved.lines.every((line) => lineErrors(line).length === 0)) setLines(saved.lines);
         // Delivery is worked out from the state they choose, so only the finish is kept.
-        if (saved?.options) setOptions({ primer: Boolean(saved.options.primer), delivery: 'collect' });
+        if (saved?.options) setOptions({ primer: Boolean(saved.options.primer), delivery: 'collect', shared: saved.options.shared !== false });
       } catch {
         // ignore a damaged or blocked store
       }
@@ -115,11 +115,15 @@ export default function SteelPricer() {
 
   const draftErrors = lineErrors(draft);
   const order = useMemo(() => quoteOrder(lines, options, now ?? new Date()), [lines, options, now]);
+  // Small orders share the weekly cut day. Cutting one on its own is offered only when that is quicker.
+  const together = useMemo(() => quoteOrder(lines, { ...options, shared: true }, now ?? new Date()), [lines, options, now]);
+  const alone = useMemo(() => quoteOrder(lines, { ...options, shared: false }, now ?? new Date()), [lines, options, now]);
+  const choice = Boolean(now) && together.canShare && alone.arrivalDate < together.arrivalDate;
+  if (options.shared === false && now && lines.length > 0 && !choice) setOptions({ ...options, shared: true });
   // The price this part would show in the cut list once added.
   const draftPrice = useMemo(() => {
     if (draftErrors.length) return null;
-    const prices = partPrices(quoteOrder([...lines, draft], options, now ?? new Date())).prices;
-    return prices[prices.length - 1];
+    return quoteOrder([...lines, draft], options, now ?? new Date()).lines[lines.length];
   }, [draft, draftErrors.length, lines, options, now]);
   const { prices: shown } = useMemo(() => partPrices(order), [order]);
 
@@ -388,7 +392,7 @@ export default function SteelPricer() {
           )}
 
           <div className="steel-add-row" aria-live="polite">
-            {draftErrors.length ? <p className="ask-error">{draftErrors[0]}</p> : draftPrice !== null && <p className="steel-line-price">{formatNaira(draftPrice)}</p>}
+            {draftErrors.length ? <p className="ask-error">{draftErrors[0]}</p> : draftPrice !== null && <p className="steel-line-price">{formatNaira(draftPrice.charged)}{eachPrice(draftPrice) && <span>{eachPrice(draftPrice)}</span>}</p>}
             <button type="button" className={lines.length ? 'secondary-button' : 'primary-button'} onClick={addLine} disabled={draftErrors.length > 0}>{lines.length ? 'Add this too' : 'Add to cut list'}</button>
           </div>
         </div>
@@ -401,7 +405,7 @@ export default function SteelPricer() {
             <ul className="steel-lines">
               {order.lines.map((line, index) => (
                 <li key={index}>
-                  <div><h3>{line.title}</h3><p>{line.detail}</p></div>
+                  <div><h3>{line.title}</h3><p>{line.detail}{eachPrice(line) && `, ${eachPrice(line)}`}</p></div>
                   <div className="steel-line-end">
                     <strong>{formatNaira(shown[index] ?? line.price)}</strong>
                     {!details && <button type="button" className="text-button" onClick={() => removeLine(index)} aria-label={`Remove ${line.title}`}>Remove</button>}
@@ -412,8 +416,15 @@ export default function SteelPricer() {
               {state && <li><h3>Delivery</h3><strong>{byQuote ? 'We will price it' : formatNaira(order.delivery ?? 0)}</strong></li>}
             </ul>
             {!details && <label className="steel-primer"><input type="checkbox" checked={options.primer} onChange={(event) => setOptions({ ...options, primer: event.target.checked })} />Red oxide primer, adds a day</label>}
+            {!details && choice && (
+              <fieldset className="steel-pace">
+                <legend>When should we cut it?</legend>
+                <label><input type="radio" name="pace" checked={options.shared !== false} onChange={() => setOptions({ ...options, shared: true })} /><span><strong>{formatDay(together.cutDay!)}, with other orders</strong>Ready {formatDay(together.readyDate)}</span></label>
+                <label><input type="radio" name="pace" checked={options.shared === false} onChange={() => setOptions({ ...options, shared: false })} /><span><strong>Sooner, on its own</strong>Ready {formatDay(alone.readyDate)}, {formatNaira(alone.total - together.total)} more</span></label>
+              </fieldset>
+            )}
             <p className="steel-big">{formatNaira(order.total)}</p>
-            {now && <p>{state && !byQuote ? 'Delivered by' : 'Ready to send by'} {formatDay(order.arrivalDate)}</p>}
+            {now && <p>{order.weightKg > 1000 ? 'Over a tonne, so we confirm the date' : <>{state && !byQuote ? 'Delivered by' : 'Ready to send by'} {formatDay(order.arrivalDate)}</>}</p>}
             <p>{state && !byQuote ? 'VAT and delivery included' : 'VAT included, plus delivery'}</p>
             {order.belowMinimum && <p className="ask-error">The smallest order is {formatNaira(steelRates.minimumOrder)}. Add more parts.</p>}
             {canOrder && !details && <button type="button" className="primary-button steel-pay" onClick={() => turn(true)}>Continue</button>}
