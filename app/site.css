@@ -224,6 +224,7 @@ h3 { font-size: 1rem; font-weight: 600; line-height: 1.4; }
 [aria-pressed="true"] .profile path { fill: var(--amber); }
 .steel-add-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; }
 .steel-line-price, .steel-big { font-size: 2rem; font-weight: 700; font-stretch: 112%; line-height: 1.2; letter-spacing: -.025em; }
+.steel-line-price span { display: block; font-size: 1rem; font-weight: 600; font-stretch: 100%; letter-spacing: 0; }
 .steel-summary { position: sticky; top: 7rem; display: grid; gap: 1.1rem; padding: clamp(1.5rem, 2.6vw, 2.2rem); border-radius: 16px; background: var(--mill); }
 .steel-summary h2 { font-size: 1.5rem; }
 .steel-lines { list-style: none; }

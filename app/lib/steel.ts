@@ -79,6 +79,8 @@ export type LineQuote = {
   materialCost: number; // this line's share of the steel bought
   processCost: number; // machine work charged by the machine owner, and our drilling
   price: number; // material and work, with contingency, margin and VAT
+  unitPrice: number; // what the customer pays for one part, with its share of buying, bookings and the payment fee
+  charged: number; // unitPrice x quantity, always exactly
   minutes: number;
 };
 
@@ -387,6 +389,8 @@ export function quoteOrder(lines: CutLine[], options: OrderOptions, now = new Da
     materialCost: material[index],
     processCost: process[index],
     price: ceilTo((material[index] + process[index]) * up, 10),
+    unitPrice: 0,
+    charged: 0,
     minutes: minutes[index],
   }));
 
@@ -407,7 +411,17 @@ export function quoteOrder(lines: CutLine[], options: OrderOptions, now = new Da
   // Gross up so the fee Paystack takes is covered by the customer's payment.
   const grossed = beforeFee ? (beforeFee + (beforeFee >= rates.paystack.flatWaivedUnder ? rates.paystack.flat : 0)) / (1 - rates.paystack.percent) : 0;
   const fee = beforeFee ? Math.min(grossed - beforeFee, rates.paystack.cap) : 0;
-  const total = beforeFee ? ceilTo(beforeFee + fee, 100) : 0;
+  const rounded = beforeFee ? ceilTo(beforeFee + fee, 100) : 0;
+
+  // Customers see one price per part, so buying, bookings and the fee are shared across the parts by value.
+  // Each part is priced to the nearest ₦5 up, and the order is those prices multiplied out and added up. Nothing is rounded after that.
+  const partsTotal = rounded - primer - (delivery ?? 0);
+  quotes.forEach((quote, index) => {
+    const share = steel ? (partsTotal * quote.price) / steel : 0;
+    quote.unitPrice = ceilTo(Math.round((share / valid[index].quantity) * 100) / 100, 5);
+    quote.charged = quote.unitPrice * valid[index].quantity;
+  });
+  const total = quotes.reduce((sum, quote) => sum + quote.charged, 0) + primer + (delivery ?? 0);
 
   // Lead time: a day to buy the steel, a day for each machine shop, extra days for long jobs, and a buffer.
   const totalMinutes = minutes.reduce((sum, value) => sum + value, 0);

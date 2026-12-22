@@ -86,10 +86,10 @@ test('lead time allows buying, each machine and a reserve day', () => {
   assert.ok(q.arrivalDate > q.readyDate);
 });
 
-test('the total covers delivery and the Paystack fee and rounds up to ₦100', () => {
+test('the total covers delivery and the Paystack fee, in steps of ₦5', () => {
   const q = quoteOrder([rect, angle], { primer: true, delivery: 'abuja' }, now);
   assert.deepEqual(q.errors, []);
-  assert.equal(q.total % 100, 0);
+  assert.equal(q.total % 5, 0);
   const beforeFee = q.goods + q.delivery;
   assert.ok(q.total - Math.min(q.total * 0.015 + 100, 2000) >= beforeFee - 0.5);
 });
@@ -124,6 +124,19 @@ test('a bigger part never needs less sheet', () => {
       const now = quarterSheets([{ a: width, b: 400, count }]);
       assert.ok(now >= last, `${count} of ${width} x 400`);
       last = now;
+    }
+  }
+});
+
+test('each part price times its quantity is exactly what is charged', () => {
+  for (const quantity of [1, 2, 3, 5, 7, 12, 20, 33, 75, 500]) {
+    for (const delivery of ['collect', 'abuja']) {
+      const lines = [{ ...rect, quantity }, { ...angle, quantity: 7 }];
+      const q = quoteOrder(lines, { primer: true, delivery }, now);
+      q.lines.forEach((line, index) => assert.equal(line.unitPrice * lines[index].quantity, line.charged));
+      assert.equal(q.lines.reduce((sum, line) => sum + line.charged, 0) + q.primer + (q.delivery ?? 0), q.total);
+      const one = quoteOrder([lines[0]], opts, now);
+      assert.equal(one.lines[0].unitPrice * quantity, one.total);
     }
   }
 });

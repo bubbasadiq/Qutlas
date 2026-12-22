@@ -5,21 +5,19 @@ import { steelRates } from './steel-rates.ts';
 
 export type Customer = { name: string; email: string; phone: string; address: string; notes: string };
 
-// Customers see one price per part. Buying, machine bookings and the payment fee are shared across the parts
-// by value, so the parts add up to the total.
 export function partPrices(order: OrderQuote) {
-  const partsTotal = order.total - order.primer - (order.delivery ?? 0);
-  const base = order.lines.reduce((sum, line) => sum + line.price, 0) || 1;
-  const shares = order.lines.map((line) => Math.round((partsTotal * line.price) / base / 10) * 10);
-  const allButLast = shares.slice(0, -1).reduce((sum, share) => sum + share, 0);
-  return { partsTotal, prices: shares.map((share, index) => (index === shares.length - 1 ? partsTotal - allButLast : share)) };
+  const prices = order.lines.map((line) => line.charged);
+  return { partsTotal: prices.reduce((sum, price) => sum + price, 0), prices };
 }
+
+// "₦10,155 each", or nothing for a single part.
+export const eachPrice = (line: OrderQuote['lines'][number]) => (line.charged > line.unitPrice ? `${formatNaira(line.unitPrice)} each` : '');
 
 export function orderText(order: OrderQuote, options: OrderOptions, reference: string) {
   const { prices } = partPrices(order);
   return [
     `Steel order ${reference}`,
-    ...order.lines.map((line, index) => `${index + 1}. ${line.title}: ${line.detail}. ${formatNaira(prices[index])}`),
+    ...order.lines.map((line, index) => `${index + 1}. ${line.title}: ${line.detail}. ${eachPrice(line) ? `${eachPrice(line)}, ` : ''}${formatNaira(prices[index])}`),
     options.primer ? `Red oxide primer: ${formatNaira(order.primer)}` : 'Finish: as supplied, no primer',
     options.delivery === 'abuja' ? `Delivery: ${order.delivery === null ? 'to be confirmed' : formatNaira(order.delivery)}` : 'Collection from the Qutlas workshop',
     `Total: ${formatNaira(order.total)}, including VAT`,

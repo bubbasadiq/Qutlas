@@ -13,7 +13,7 @@ import {
 } from '../../lib/steel';
 import { fixedRateStates, states } from '../../lib/states';
 import { steelRates } from '../../lib/steel-rates';
-import { canOrder as orderIsPlaceable, costCheck, orderText as describeOrder, partPrices, type Customer } from '../../lib/steel-order';
+import { canOrder as orderIsPlaceable, costCheck, orderText as describeOrder, eachPrice, partPrices, type Customer } from '../../lib/steel-order';
 
 type PaystackTransaction = { reference: string };
 type PaystackCallbacks = { onSuccess: (transaction: PaystackTransaction) => void; onCancel: () => void; onError: (error: { message?: string }) => void };
@@ -118,8 +118,7 @@ export default function SteelPricer() {
   // The price this part would show in the cut list once added.
   const draftPrice = useMemo(() => {
     if (draftErrors.length) return null;
-    const prices = partPrices(quoteOrder([...lines, draft], options, now ?? new Date())).prices;
-    return prices[prices.length - 1];
+    return quoteOrder([...lines, draft], options, now ?? new Date()).lines[lines.length];
   }, [draft, draftErrors.length, lines, options, now]);
   const { prices: shown } = useMemo(() => partPrices(order), [order]);
 
@@ -388,7 +387,7 @@ export default function SteelPricer() {
           )}
 
           <div className="steel-add-row" aria-live="polite">
-            {draftErrors.length ? <p className="ask-error">{draftErrors[0]}</p> : draftPrice !== null && <p className="steel-line-price">{formatNaira(draftPrice)}</p>}
+            {draftErrors.length ? <p className="ask-error">{draftErrors[0]}</p> : draftPrice !== null && <p className="steel-line-price">{formatNaira(draftPrice.charged)}{eachPrice(draftPrice) && <span>{eachPrice(draftPrice)}</span>}</p>}
             <button type="button" className={lines.length ? 'secondary-button' : 'primary-button'} onClick={addLine} disabled={draftErrors.length > 0}>{lines.length ? 'Add this too' : 'Add to cut list'}</button>
           </div>
         </div>
@@ -401,7 +400,7 @@ export default function SteelPricer() {
             <ul className="steel-lines">
               {order.lines.map((line, index) => (
                 <li key={index}>
-                  <div><h3>{line.title}</h3><p>{line.detail}</p></div>
+                  <div><h3>{line.title}</h3><p>{line.detail}{eachPrice(line) && `, ${eachPrice(line)}`}</p></div>
                   <div className="steel-line-end">
                     <strong>{formatNaira(shown[index] ?? line.price)}</strong>
                     {!details && <button type="button" className="text-button" onClick={() => removeLine(index)} aria-label={`Remove ${line.title}`}>Remove</button>}

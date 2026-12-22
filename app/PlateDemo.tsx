@@ -186,7 +186,7 @@ export default function PlateDemo() {
         </p>
         <div className="plate-price" aria-live="polite">
           <p className={order.total >= 1e7 ? 'plate-total is-long' : 'plate-total'}>{formatNaira(order.total)}</p>
-          {quantity > 1 && <p className="plate-each">{formatNaira(order.total / quantity)} each, cut from {sheets}</p>}
+          {quantity > 1 && <p className="plate-each">{formatNaira(order.lines[0]?.unitPrice ?? 0)} each, cut from {sheets}</p>}
           <p>{inBrowser && <>{order.weightKg > 1000 ? 'Over a tonne, so we confirm the date' : `Ready to send by ${formatDay(order.arrivalDate)}`}<br /></>}VAT included, plus delivery</p>
         </div>
         <button type="button" className="primary-button" onClick={orderThis}>Order this</button>
