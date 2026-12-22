@@ -11,10 +11,10 @@
 .steel-intro,
 .shop-lead { max-width: 620px; margin: .8rem 0 0; color: #4a4b60; font-size: 1.05rem; line-height: 1.6; }
 .page-actions { display: flex; flex-wrap: wrap; gap: .7rem; margin-top: 1.5rem; }
-.page-image { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 10px; background: #d9d6cc; }
+.page-image { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 10px; background: #dfe6ec; }
 
 .page-sections { max-width: 760px; }
-.page-sections section { padding: 1.3rem 0; border-top: 1px solid #e2dfd6; }
+.page-sections section { padding: 1.3rem 0; border-top: 1px solid #d5dde5; }
 .page-sections h2 { margin: 0 0 .45rem; color: var(--navy-dark); font: 700 1.15rem/1.3 var(--display); }
 .page-body { color: #4a4b60; line-height: 1.6; }
 .page-body p { margin: .35rem 0; }
@@ -26,12 +26,12 @@
 .primary-button { min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: .5rem; padding: 0 1.3rem; border: 0; border-radius: 6px; background: var(--navy); color: var(--white); font: 600 .95rem/1.2 var(--body); text-decoration: none; cursor: pointer; }
 .primary-button:hover { background: var(--navy-dark); color: var(--white); }
 .secondary-button { min-height: 48px; display: inline-flex; align-items: center; justify-content: center; padding: 0 1.3rem; border: 1px solid var(--navy); border-radius: 6px; background: transparent; color: var(--navy); font: 600 .95rem/1.2 var(--body); text-decoration: none; cursor: pointer; }
-.secondary-button:hover { background: #ebe9e1; }
+.secondary-button:hover { background: #e9f5ff; }
 .primary-button[disabled], .secondary-button[disabled] { opacity: .5; cursor: not-allowed; }
 
 /* Cards used for materials and the lab forms */
-.page-card { display: flex; flex-direction: column; overflow: hidden; border: 1px solid #e2dfd6; border-top: 4px solid var(--navy); border-radius: 10px; background: var(--white); }
-.page-card img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: #d9d6cc; }
+.page-card { display: flex; flex-direction: column; overflow: hidden; border: 1px solid #d5dde5; border-top: 4px solid var(--navy); border-radius: 10px; background: var(--white); }
+.page-card img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: #dfe6ec; }
 .page-card > div { display: flex; flex-direction: column; gap: .6rem; flex: 1; padding: 1.3rem; }
 .page-card h2 { margin: 0; color: var(--navy-dark); font: 700 1.5rem/1.15 var(--display); }
 .page-card p { margin: 0; color: #4a4b60; line-height: 1.55; }
@@ -48,11 +48,11 @@
 
 /* Qutters Lab forms */
 .lab-forms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; margin-top: 1rem; }
-.lab-forms .lab-interest-form { display: grid; gap: .9rem; padding: 1.4rem; border: 1px solid #e2dfd6; border-radius: 10px; background: var(--white); }
+.lab-forms .lab-interest-form { display: grid; gap: .9rem; padding: 1.4rem; border: 1px solid #d5dde5; border-radius: 10px; background: var(--white); }
 .lab-forms .lab-form-intro h3 { margin: 0 0 .3rem; color: var(--navy-dark); font: 700 1.3rem var(--display); }
 .lab-forms .lab-form-intro p { margin: 0; color: #4a4b60; }
 .lab-forms label { display: grid; gap: .35rem; color: var(--navy-dark); font-size: .9rem; font-weight: 500; }
-.lab-forms input, .lab-forms select, .lab-forms textarea { min-height: 46px; padding: .6rem .75rem; border: 1px solid #c9c8ce; border-radius: 6px; background: var(--white); font: 400 1rem var(--body); }
+.lab-forms input, .lab-forms select, .lab-forms textarea { min-height: 46px; padding: .6rem .75rem; border: 1px solid #b9c3cd; border-radius: 6px; background: var(--white); font: 400 1rem var(--body); }
 .lab-forms .primary-button { justify-self: start; }
 
 @media (max-width: 600px) {

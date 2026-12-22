@@ -1,13 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import SiteFooter from './SiteFooter';
 import SiteHeader, { type NavBrand, type NavDepartment } from './SiteHeader';
-import '@fontsource/archivo/700.css';
-import '@fontsource/archivo/800.css';
-import '@fontsource/ibm-plex-sans/400.css';
-import '@fontsource/ibm-plex-sans/500.css';
-import '@fontsource/ibm-plex-sans/600.css';
-import '@fontsource/ibm-plex-mono/400.css';
-import '@fontsource/ibm-plex-mono/500.css';
+import '@fontsource-variable/mona-sans/wdth.css';
 import './storefront.css';
 import { getMenu, shopConfigured, shopHref } from './lib/shopify';
 import { departmentsFrom } from './shop/components';

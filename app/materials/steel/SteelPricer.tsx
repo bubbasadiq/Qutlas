@@ -77,6 +77,11 @@ export default function SteelPricer() {
       } catch {
         // ignore a damaged or blocked store
       }
+      const asked = new URLSearchParams(window.location.search).get('kind');
+      if (asked === 'angle' || asked === 'flat' || asked === 'tube' || asked === 'pipe') {
+        setKind(asked);
+        setDraft(newLength(asked));
+      }
       setRestored(true);
       return flushOutbox();
     });

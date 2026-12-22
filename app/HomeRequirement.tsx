@@ -4,15 +4,6 @@ import { useRouter } from 'next/navigation';
 import { ChangeEvent, useRef, useState } from 'react';
 import { setPendingFiles } from './lib/pending-files';
 
-const examples = [
-  ['Steel gate', 'A steel gate, 3m wide and 2m high, with a sliding track and a lock.'],
-  ['Robot chassis plate', 'A 3mm steel base plate, 300 x 200mm, with mounting holes for four motors.'],
-  ['Granite countertop', 'A granite kitchen countertop, 2.4m long and 600mm deep, with a cut-out for a sink.'],
-  ['Hotel bar frame', 'A steel frame for a hotel bar counter, 4m long, powder coated black.'],
-  ['Clinic trolley', 'A steel trolley for a clinic, two shelves, with wheels.'],
-  ['Farm feed trough', 'Galvanised steel feed troughs for goats, 2m long, set of 10.'],
-];
-
 // The homepage requirement box. The text, and any drawing or photo picked here, go to the project form,
 // where the team reviews and prices the request. The design assistant (/design) is built but shelved for now.
 export default function HomeRequirement() {
@@ -35,10 +26,9 @@ export default function HomeRequirement() {
   };
 
   return (
-    <>
       <form className="home-ask" onSubmit={(event) => { event.preventDefault(); go('description'); }}>
         <label htmlFor="requirement" className="sr-only">Describe what you need</label>
-        <textarea id="requirement" rows={4} value={text} onChange={(event) => setText(event.target.value)} placeholder="Describe it in your own words. For example: a steel gate, 3m wide, with a sliding track." />
+        <textarea id="requirement" rows={3} value={text} onChange={(event) => setText(event.target.value)} placeholder="A steel gate, 3m wide, with a sliding track" />
         <div className="home-ask-actions">
           <input ref={drawingInput} type="file" multiple hidden accept=".pdf,.dxf,.dwg,.step,.stp,.png,.jpg,.jpeg,.csv,.xlsx" onChange={picked('drawing')} />
           <input ref={photoInput} type="file" multiple hidden accept="image/*" onChange={picked('idea')} />
@@ -53,9 +43,5 @@ export default function HomeRequirement() {
           <button type="submit" className="home-ask-send">Send my requirement</button>
         </div>
       </form>
-      <div className="home-examples" aria-label="Examples">
-        {examples.map(([label, example]) => <button key={label} type="button" onClick={() => setText(example)}>{label}</button>)}
-      </div>
-    </>
   );
 }

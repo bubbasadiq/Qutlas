@@ -1,33 +1,20 @@
 import Link from 'next/link';
 import HomeRequirement from './HomeRequirement';
+import PlateDemo from './PlateDemo';
+import SteelProfiles from './SteelProfiles';
 import { getHomeData } from './lib/home';
 import { ProductGrid } from './shop/ProductGrid';
-import { materials } from './site-data';
 
 export const dynamic = 'force-static';
-
-const ways = [
-  { title: 'Make something', text: 'Parts and products from your description, drawing or photo, made and finished.', action: 'Send a requirement', href: '/project' },
-  { title: 'Steel cut to size', text: 'Sheet, plate, angle, flat bar, tube and pipe in your sizes, priced in seconds.', action: 'Price my steel', href: '/materials/steel' },
-  { title: 'Shop tools and equipment', text: 'Tools, hardware, lighting and equipment, delivered across Nigeria.', action: 'Browse the shop', href: '/shop' },
-];
 
 const steps = [
   { title: 'Send it', text: 'In words, a drawing, a sketch or a photo.' },
   { title: 'We price it', text: 'Steel on the spot. Everything else within one working day.' },
   { title: 'We make it', text: 'Cut, bent, welded and finished, to fit your specifications.' },
-  { title: 'You build', text: 'Delivered ready to use, with nothing left to cut.' },
+  { title: 'You build', text: 'It arrives ready to use, with nothing left to cut.' },
 ];
 
-const fields = [
-  { title: 'Construction', text: 'Gates, railings, staircases, brackets, roof trusses and site tools.' },
-  { title: 'Robotics and engineering', text: 'Chassis plates, brackets, enclosures, test rigs and prototypes.' },
-  { title: 'Hospitality', text: 'Bar frames, counters, shelving, signage and kitchen fittings.' },
-  { title: 'Medicine', text: 'Trolleys, bed frames, equipment mounts and repairs for clinics.' },
-  { title: 'Agriculture', text: 'Feed troughs, pens, frames, tank stands and processing tables.' },
-  { title: 'Furniture and interiors', text: 'Table frames, granite tops, shelving, doors and fittings.' },
-];
-
+const Ask = ({ brief, children }: { brief: string; children: React.ReactNode }) => <Link href={`/project?brief=${encodeURIComponent(brief)}`}>{children}</Link>;
 
 export default async function Home() {
   const data = await getHomeData();
@@ -35,80 +22,50 @@ export default async function Home() {
 
   return (
     <main className="home">
-      <section className="home-hero" aria-labelledby="home-title">
-        <div className="home-hero-inner">
-          <h1 id="home-title">Tell us what you need.<br />We will make it.</h1>
+      <section className="hero" aria-labelledby="home-title">
+        <div className="hero-ask">
+          <h1 id="home-title"><span>Tell us what you need. </span><span>We will make it.</span></h1>
           <HomeRequirement />
-          <p className="home-hero-alt">Not making anything? <Link href="/materials/steel">Price steel cut to size</Link> or <Link href="/shop">browse the shop</Link>.</p>
         </div>
+        <PlateDemo />
       </section>
 
-      <nav className="home-ways" aria-label="Ways to use Qutlas">
-        {ways.map((way) => (
-          <Link key={way.title} href={way.href} className="home-way">
-            <strong>{way.title}</strong>
-            <span>{way.text}</span>
-            <em>{way.action} <span aria-hidden="true">&rarr;</span></em>
-          </Link>
-        ))}
-      </nav>
+      <section className="makes" aria-label="Things to ask for">
+        <p>
+          Ask us for a <Ask brief="A steel gate, 3m wide and 2m high, with a sliding track and a lock.">sliding gate</Ask>, a <Ask brief="A 3mm steel base plate, 300 x 200mm, with mounting holes for four motors.">robot chassis</Ask>, a <Ask brief="A steel frame for a hotel bar counter, 4m long, powder coated black.">hotel bar</Ask>, a <Ask brief="A steel trolley for a clinic, two shelves, with wheels.">clinic trolley</Ask>, a <Ask brief="Galvanised steel feed troughs for goats, 2m long, set of 10.">feed trough</Ask> or a <Ask brief="A granite kitchen countertop, 2.4m long and 600mm deep, with a cut-out for a sink.">granite worktop</Ask>. If you can describe it, we can price it.
+        </p>
+      </section>
 
-      <section className="home-row" aria-labelledby="how-title">
-        <h2 id="how-title">How it works</h2>
-        <ol className="home-how">
+      <section className="steel-band" aria-labelledby="steel-title">
+        <h2 id="steel-title">Steel in your sizes, priced as you type</h2>
+        <SteelProfiles />
+        <p className="steel-band-more">We also cut <Link href="/materials/wood">wood</Link> and <Link href="/materials/granite">granite</Link>. Buying for a site or a factory? <Link href="/business">Get a trade quote</Link>.</p>
+      </section>
+
+      <section className="bar-steps" aria-labelledby="how-title">
+        <h2 id="how-title">From your words to finished parts</h2>
+        <ol>
           {steps.map((step) => <li key={step.title}><h3>{step.title}</h3><p>{step.text}</p></li>)}
         </ol>
-      </section>
-
-      <section className="home-row" aria-labelledby="fields-title">
-        <h2 id="fields-title">Made for every field</h2>
-        <ul className="home-list">
-          {fields.map((field) => (
-            <li key={field.title}>
-              <Link href={`/project?brief=${encodeURIComponent(`${field.title}: `)}`}>
-                <strong>{field.title}</strong>
-                <span>{field.text}</span>
-                <em aria-hidden="true">&rarr;</em>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section className="home-row" aria-labelledby="materials-title">
-        <h2 id="materials-title">Cut to size</h2>
-        <ul className="home-list home-materials">
-          {materials.map((material) => (
-            <li key={material.id}>
-              <Link href={material.href}>
-                <strong>{material.name}</strong>
-                <span>{material.forms.join(', ')}</span>
-                <em className={material.id === 'steel' ? 'is-primary' : undefined}>{material.id === 'steel' ? 'Price my steel' : `See ${material.name.toLowerCase()}`} <span aria-hidden="true">&rarr;</span></em>
-              </Link>
-            </li>
-          ))}
-        </ul>
       </section>
 
       {products.length > 0 && (
         <section className="home-shop" aria-labelledby="catalogue-title">
           <div className="home-shop-head">
-            <h2 id="catalogue-title">The shop</h2>
-            <Link href="/shop">All {data?.total} products <span aria-hidden="true">&rarr;</span></Link>
+            <h2 id="catalogue-title">Tools to finish the job</h2>
+            <Link href="/shop">See all {data?.total} products</Link>
           </div>
-          {data && data.departments.length > 0 && (
-            <nav className="home-depts" aria-label="Departments">
-              {data.departments.map((department) => <Link key={department.href} href={department.href}>{department.title}<span>{department.count}</span></Link>)}
-            </nav>
-          )}
           <ProductGrid products={products} />
         </section>
       )}
 
-      <section className="home-trade" aria-labelledby="trade-title">
-        <h2 id="trade-title">Buying for a site, a factory or a company?</h2>
-        <p>One quote for your whole list, pricing for bulk and repeat orders, and delivery to site.</p>
-        <Link className="primary-button" href="/business">Get a trade quote</Link>
+      <section className="ahead" aria-labelledby="ahead-title">
+        <div>
+          <h2 id="ahead-title">Next, materials that behave the way you ask</h2>
+          <p>Cut steel is where we start. We are working towards materials designed from the behaviour you need, firm in one place and flexible in another, so more people can build things that are hard to build today.</p>
+          <Link href="/about">Read where we are going</Link>
+        </div>
+        <img src="/images/lattice.webp" width="705" height="660" alt="A lattice whose bars grow thicker towards the centre, where it needs to be strongest" loading="lazy" />
       </section>
     </main>
   );

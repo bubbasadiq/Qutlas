@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import Page from '../PageFrame';
+import SteelProfiles from '../SteelProfiles';
 import { materials } from '../site-data';
 
 export const metadata = {
@@ -21,6 +22,10 @@ export default function MaterialsPage() {
           </article>
         ))}
       </div>
+      <section className="steel-band" aria-labelledby="profiles-title">
+        <h2 id="profiles-title">The steel we cut</h2>
+        <SteelProfiles />
+      </section>
     </Page>
   );
 }
