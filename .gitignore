@@ -34,3 +34,6 @@ yarn-error.log*
 .idea
 *.swp
 *.swo
+
+# Cloudflare
+/.wrangler/
