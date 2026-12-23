@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { PointerEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { PointerEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { formatDay, formatNaira, lineErrors, quoteOrder, sheetGauges, type CutLine, type OrderOptions, type SheetLine } from './lib/steel';
 
 // A real plate on the homepage. It is drawn to scale and priced by the same engine as the steel page,
@@ -62,6 +62,7 @@ export default function PlateDemo() {
   const [holes, setHoles] = useState(4);
   const [holeSize, setHoleSize] = useState(14);
   const [scale, setScale] = useState(() => fit(400, 240));
+  const handle = useRef<SVGGElement>(null);
   const grab = useRef({ x: 0, y: 0, holes: 0 });
   const [quantity, setQuantity] = useState(20);
   const [dragging, setDragging] = useState(false);
@@ -88,6 +89,19 @@ export default function PlateDemo() {
     setHoleSize(plate.holeSize);
     if (refit && !fits(scale, plate.width, plate.height)) setScale(fit(plate.width, plate.height));
   };
+
+  // A finger on the corner moves the plate, never the page. Browsers do not honour touch-action on a shape inside a drawing,
+  // and React's own touch listeners cannot stop a scroll, so these are added by hand.
+  useEffect(() => {
+    const corner = handle.current;
+    const still = (event: TouchEvent) => { if (event.cancelable) event.preventDefault(); };
+    corner?.addEventListener('touchstart', still, { passive: false });
+    corner?.addEventListener('touchmove', still, { passive: false });
+    return () => {
+      corner?.removeEventListener('touchstart', still);
+      corner?.removeEventListener('touchmove', still);
+    };
+  }, []);
 
   const pointAt = (event: PointerEvent<SVGGElement>) => {
     const matrix = svg.current?.getScreenCTM();
@@ -166,7 +180,7 @@ export default function PlateDemo() {
           <text transform={`translate(${LEFT + w + depth + 46} ${TOP + h / 2}) rotate(90)`} textAnchor="middle">{height} mm</text>
         </g>
 
-        <g className={dragging ? 'plate-handle is-held' : 'plate-handle'}
+        <g ref={handle} className={dragging ? 'plate-handle is-held' : 'plate-handle'}
           onPointerDown={hold}
           onPointerMove={drag} onPointerUp={letGo} onPointerCancel={letGo}>
           <circle cx={LEFT + w} cy={TOP + h} r="40" fill="transparent" />
