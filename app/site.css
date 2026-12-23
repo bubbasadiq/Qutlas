@@ -125,7 +125,8 @@ h3 { font-size: 1rem; font-weight: 600; line-height: 1.4; }
 .plate-drawing { width: 100%; height: auto; overflow: visible; }
 .plate-dims path { fill: none; stroke: var(--navy); stroke-width: 1.5; }
 .plate-dims text { fill: var(--navy); font: 600 20px var(--body); }
-.plate-handle { cursor: nwse-resize; touch-action: none; }
+.plate-handle, .plate-handle * { cursor: nwse-resize; touch-action: none; }
+.plate-handle { -webkit-tap-highlight-color: transparent; }
 .plate-handle.is-held circle:nth-child(2) { fill: var(--amber-light); }
 .plate-order { display: grid; justify-items: start; gap: 2rem; }
 .plate-sentence { font-size: var(--lead); line-height: 2.5; }
@@ -392,6 +393,7 @@ h3 { font-size: 1rem; font-weight: 600; line-height: 1.4; }
   .home-ask-send { padding: 0 1.4rem; }
   .plate-dims text, .plan .plate-dims text { font-size: 30px; }
   .plan-count { font-size: 30px; }
+  .plate-handle circle:first-child { r: 76px; }
   .plate-handle circle:nth-child(2) { r: 28px; }
   .plate-order .primary-button, .ask-send, .ahead .secondary-button { width: 100%; }
   .steel-kinds { grid-template-columns: repeat(3, 1fr); }
