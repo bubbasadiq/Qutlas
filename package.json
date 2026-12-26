@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "build:cloudflare": "node hosting/checks.mjs before && node --test tests/*.mjs && next build && node hosting/checks.mjs after",
     "start": "next start",
     "test": "node --test",
     "lint": "eslint app --ext .js,.jsx,.ts,.tsx"
