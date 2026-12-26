@@ -144,9 +144,16 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
         const spot = land(raw);
         if (!last) { out.push(spot.p); continue; }
         const [sx, sy] = straighten(last, spot.held ? spot.p : raw, 9);
-        if (Math.abs(sy - last[1]) < 0.01) out.push([(spot.held && Math.abs(spot.p[1] - last[1]) < 14 * k ? spot.p[0] : null) ?? closest(sx, lines.filter((line) => Math.abs(line.a[0] - line.b[0]) < 0.5 && last[1] >= Math.min(line.a[1], line.b[1]) - 5 && last[1] <= Math.max(line.a[1], line.b[1]) + 5).map((line) => line.a[0]), 14 * k) ?? closest(sx, [...out, ...lines.flatMap((line) => [line.a, line.b])].map((p) => p[0]), 16 * k) ?? last[0] + toGrid(sx - last[0]), last[1]]);
-        else if (Math.abs(sx - last[0]) < 0.01) out.push([last[0], (spot.held && Math.abs(spot.p[0] - last[0]) < 14 * k ? spot.p[1] : null) ?? closest(sy, lines.filter((line) => Math.abs(line.a[1] - line.b[1]) < 0.5 && last[0] >= Math.min(line.a[0], line.b[0]) - 5 && last[0] <= Math.max(line.a[0], line.b[0]) + 5).map((line) => line.a[1]), 14 * k) ?? closest(sy, [...out, ...lines.flatMap((line) => [line.a, line.b])].map((p) => p[1]), 16 * k) ?? last[1] + toGrid(sy - last[1])]);
+        if (Math.abs(sy - last[1]) < 0.01) out.push([(spot.held && Math.abs(spot.p[1] - last[1]) < 14 * k ? spot.p[0] : null) ?? closest(sx, lines.filter((line) => Math.abs(line.a[0] - line.b[0]) < 0.5 && last[1] >= Math.min(line.a[1], line.b[1]) - 5 && last[1] <= Math.max(line.a[1], line.b[1]) + 5).map((line) => line.a[0]), 30 * k) ?? closest(sx, [...out, ...lines.flatMap((line) => [line.a, line.b])].map((p) => p[0]), 24 * k) ?? last[0] + toGrid(sx - last[0]), last[1]]);
+        else if (Math.abs(sx - last[0]) < 0.01) out.push([last[0], (spot.held && Math.abs(spot.p[0] - last[0]) < 14 * k ? spot.p[1] : null) ?? closest(sy, lines.filter((line) => Math.abs(line.a[1] - line.b[1]) < 0.5 && last[0] >= Math.min(line.a[0], line.b[0]) - 5 && last[0] <= Math.max(line.a[0], line.b[0]) + 5).map((line) => line.a[1]), 30 * k) ?? closest(sy, [...out, ...lines.flatMap((line) => [line.a, line.b])].map((p) => p[1]), 24 * k) ?? last[1] + toGrid(sy - last[1])]);
         else out.push(spot.held ? spot.p : [toGrid(sx), toGrid(sy)]);
+      }
+      // Starting a little short of a bar counts as starting on it, the same as stopping short.
+      if (out.length > 1 && !land(sketch.points[0]).held) for (const axis of [0, 1] as const) {
+        const other = axis ? 0 : 1;
+        if (Math.abs(out[0][other] - out[1][other]) > 0.01) continue;
+        const met = closest(out[0][axis], lines.filter((line) => Math.abs(line.a[axis] - line.b[axis]) < 0.5 && out[0][other] >= Math.min(line.a[other], line.b[other]) - 5 && out[0][other] <= Math.max(line.a[other], line.b[other]) + 5).map((line) => line.a[axis]), 30 * k);
+        if (met !== null && Math.abs(met - out[1][axis]) > 20) out[0] = axis ? [out[0][0], met] : [met, out[0][1]];
       }
       // Several runs in one go: make the outside of the steel a whole number, not its middle line.
       if (pen === 'bar' && out.length > 2 && !sketch.points.some((p) => land(p).held)) for (const axis of [0, 1] as const) {
