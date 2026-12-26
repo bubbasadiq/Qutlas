@@ -1,5 +1,6 @@
 // The files people can take away: a drawing (PDF), a cutting file (DXF) and a cut list (CSV). Made in the browser, nothing is uploaded.
 import { flatArt, ink, pictureArt, viewArt, viewSize, type Art, type Point } from './art.ts';
+import { BAR, SHEET, barPlans, sheetPlans } from './nest.ts';
 import type { Drawing, Flat, Piece } from './models.ts';
 
 const cell = (value: string | number) => (/[",\n]/.test(String(value)) ? `"${String(value).replace(/"/g, '""')}"` : String(value));
@@ -16,9 +17,16 @@ export function cuttingFile(pieces: Piece[]) {
   let x = 0;
   for (const piece of flatPieces(pieces)) {
     const { flat } = piece;
-    out.push(0, 'POLYLINE', 8, 'CUT', 66, 1, 10, 0, 20, 0, 30, 0, 70, 1);
-    for (const [px, py] of flat.outline) out.push(0, 'VERTEX', 8, 'CUT', 10, n(x + px), 20, n(py), 30, 0);
-    out.push(0, 'SEQEND', 8, 'CUT');
+    if (flat.disc) out.push(0, 'CIRCLE', 8, 'CUT', 10, n(x + flat.width / 2), 20, n(flat.width / 2), 30, 0, 40, n(flat.width / 2));
+    else {
+      out.push(0, 'POLYLINE', 8, 'CUT', 66, 1, 10, 0, 20, 0, 30, 0, 70, 1);
+      const r = flat.corner ?? 0;
+      const { width: w, height: h } = flat;
+      // Rounded corners go out as true arcs (a bulge of tan 22.5 degrees is a quarter circle).
+      const path: [number, number, boolean][] = r ? [[r, 0, false], [w - r, 0, true], [w, r, false], [w, h - r, true], [w - r, h, false], [r, h, true], [0, h - r, false], [0, r, true]] : flat.outline.map(([px, py]) => [px, py, false]);
+      for (const [px, py, turn] of path) out.push(0, 'VERTEX', 8, 'CUT', 10, n(x + px), 20, n(py), 30, 0, ...(turn ? [42, 0.414214] : []));
+      out.push(0, 'SEQEND', 8, 'CUT');
+    }
     for (const hole of flat.holes) out.push(0, 'CIRCLE', 8, 'CUT', 10, n(x + hole.x), 20, n(hole.y), 30, 0, 40, n(hole.d / 2));
     for (const [x1, y1, x2, y2] of flat.bends) out.push(0, 'LINE', 8, 'BEND', 10, n(x + x1), 20, n(y1), 30, 0, 11, n(x + x2), 21, n(y2), 31, 0);
     const text = Math.max(5, Math.min(30, flat.width / 16));
@@ -87,7 +95,7 @@ export function drawingPages(drawing: Drawing, sheet: Sheet): Art[][] {
 
   for (const piece of flatPieces(drawing.pieces)) {
     const { flat } = piece;
-    if (!flat.holes.length && !flat.bends.length && flat.outline.length === 4) continue;
+    if (!flat.holes.length && !flat.bends.length && !flat.disc && !flat.corner && flat.outline.length === 4) continue;
     const side2 = 78;
     const lines = [
       `${piece.thickness}mm ${piece.material === 'steel' ? 'mild steel' : 'board'}, cut ${piece.quantity}`,
@@ -101,12 +109,74 @@ export function drawingPages(drawing: Drawing, sheet: Sheet): Art[][] {
     ]);
   }
 
+  pages.push(...planPages(drawing.pieces, bottom));
+
   pages.forEach((art, index) => {
     const line = h - edge - 9;
     art.push({ k: 'poly', open: true, pts: [[edge, line], [w - edge, line]], stroke: ink.dim, w: 0.4 },
       text(edge, h - edge - 2, 'Qutlas', 5, { bold: true, fill: ink.dim }), text(edge + 24, h - edge - 2, sheet.title, 3.6, { bold: true }), text(edge + 24, h - edge + 2.6, sheet.about, 3),
       text(w - edge, h - edge - 2, `Sheet ${index + 1} of ${pages.length}, ${sheet.date}`, 3, { anchor: 'end' }), text(w - edge, h - edge + 2.6, 'All sizes in millimetres. Check before cutting.', 3, { anchor: 'end' }));
   });
+  return pages;
+}
+
+// How to cut it all from full bars and sheets.
+function planPages(pieces: Piece[], bottom: number): Art[][] {
+  const { w, edge } = PAGE;
+  const pages: Art[][] = [];
+  let page: Art[] = [];
+  let y = Infinity;
+  const room = (tall: number) => {
+    if (y + tall <= bottom) return;
+    page = [{ k: 'text', x: edge, y: edge + 6, s: 'Cutting plan', size: 6, bold: true }];
+    pages.push(page);
+    y = edge + 16;
+  };
+  const words = (x: number, at: number, s: string, size = 3.4, bold = false, anchor: 'start' | 'middle' = 'start') => page.push({ k: 'text', x, y: at, s, size, bold, anchor });
+  const box = (x: number, at: number, wide: number, tall: number, fill?: string) => page.push({ k: 'poly', pts: [[x, at], [x + wide, at], [x + wide, at + tall], [x, at + tall]], fill, stroke: ink.line, w: 0.2 });
+  for (const { name, bars } of barPlans(pieces)) {
+    const same = new Map<string, { cuts: number[]; left: number; count: number }>();
+    for (const bar of bars) { const key = bar.cuts.join(); const found = same.get(key); if (found) found.count += 1; else same.set(key, { ...bar, count: 1 }); }
+    room(24);
+    words(edge, y + 4, `${name}, ${bars.length} ${bars.length === 1 ? 'bar' : 'bars'} of 6m`, 3.6, true);
+    y += 8;
+    for (const bar of same.values()) {
+      room(13);
+      const wide = w - edge * 2 - 34;
+      let x = edge + 14;
+      words(edge, y + 5.2, `${bar.count} of`);
+      box(x, y, wide, 8, '#ffffff');
+      for (const cut of bar.cuts) { const long = (cut / BAR) * wide; box(x, y, long, 8, '#dfe5ea'); if (long > 9) words(x + long / 2, y + 5.2, String(cut), 3, false, 'middle'); x += long + (3 / BAR) * wide; }
+      words(w - edge - 18, y + 5.2, `left ${Math.round(bar.left)}`, 3);
+      y += 11;
+    }
+    y += 5;
+  }
+  for (const { name, sheets } of sheetPlans(pieces)) {
+    const same = new Map<string, { parts: (typeof sheets)[number]; count: number }>();
+    for (const parts of sheets) { const key = JSON.stringify(parts); const found = same.get(key); if (found) found.count += 1; else same.set(key, { parts, count: 1 }); }
+    const wide = 126;
+    const scale = wide / SHEET.w;
+    const tall = SHEET.h * scale;
+    room(tall + 18);
+    words(edge, y + 4, `${name}, ${sheets.length} ${sheets.length === 1 ? 'sheet' : 'sheets'} of ${SHEET.w} x ${SHEET.h}mm`, 3.6, true);
+    y += 8;
+    let column = 0;
+    for (const { parts, count } of same.values()) {
+      if (column === 0) room(tall + 10);
+      const x = edge + column * (wide + 12);
+      box(x, y, wide, tall, '#ffffff');
+      for (const part of parts) {
+        box(x + part.x * scale, y + part.y * scale, part.w * scale, part.h * scale, '#dfe5ea');
+        if (part.w * scale > 20 && part.h * scale > 5) words(x + (part.x + part.w / 2) * scale, y + (part.y + part.h / 2) * scale + 1, `${Math.round(part.w)} x ${Math.round(part.h)}`, 2.8, false, 'middle');
+      }
+      if (count > 1) words(x, y + tall + 4, `${count} of these`, 3);
+      column = 1 - column;
+      if (column === 0) y += tall + 9;
+    }
+    if (column) y += tall + 9;
+    y += 4;
+  }
   return pages;
 }
 

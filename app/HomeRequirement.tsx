@@ -26,7 +26,7 @@ export default function HomeRequirement() {
   return (
     <form className="home-ask" onSubmit={(event) => { event.preventDefault(); go(); }}>
       <label htmlFor="requirement" className="sr-only">Describe what you need</label>
-      <textarea id="requirement" rows={2} value={text} onChange={(event) => setText(event.target.value)} placeholder="Table, 1.2m by 600mm, 750 high" />
+      <textarea id="requirement" rows={2} value={text} onChange={(event) => setText(event.target.value)} placeholder="Table to hold 200kg" />
       <div className="home-ask-actions">
         <input ref={input} type="file" multiple hidden accept={acceptAttribute} onChange={(event: ChangeEvent<HTMLInputElement>) => { setFiles([...files, ...Array.from(event.currentTarget.files ?? [])]); event.currentTarget.value = ''; }} />
         <button type="button" className="home-ask-attach" onClick={() => input.current?.click()}><PaperIcon />{files.length ? `${files.length} ${files.length === 1 ? 'file' : 'files'} added` : 'Drawing or photo'}</button>

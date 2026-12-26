@@ -253,16 +253,17 @@ h3 { font-size: 1rem; font-weight: 600; line-height: 1.4; }
 
 /* Draw it */
 .draw-ask { display: flex; gap: .7rem; max-width: 52rem; }
-.draw-ask input { flex: 1; min-width: 0; height: 4rem; padding: 0 1.3rem; border: 2px solid var(--field); border-radius: var(--radius); background: var(--white); font-size: 1.15rem; }
+.draw-words { position: relative; flex: 1; min-width: 0; }
+.draw-ask input { width: 100%; height: 4rem; padding: 0 4rem 0 1.3rem; border: 2px solid var(--field); border-radius: var(--radius); background: var(--white); font-size: 1.15rem; }
 .draw-ask input::placeholder { color: var(--quiet); }
 .draw-ask button { min-height: 4rem; white-space: nowrap; }
 .draw-lost { margin-top: 1.2rem; font-size: 1.15rem; font-weight: 500; }
 .draw-lost a { color: var(--navy); }
 .draw-stage-top { margin-top: clamp(2rem, 4vw, 3.5rem); scroll-margin-top: 6rem; }
-.draw-starts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(2.5rem, 5vw, 4.5rem) var(--gap); list-style: none; }
+.draw-starts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: clamp(2.5rem, 5vw, 4.5rem) var(--gap); list-style: none; }
 .draw-starts button { display: grid; gap: 1rem; width: 100%; padding: 0; border: 0; background: none; text-align: center; }
-.draw-starts svg { width: 100%; max-height: 13rem; }
-.draw-starts strong { font-size: 1.25rem; font-weight: 650; font-stretch: 108%; }
+.draw-starts svg { width: 100%; max-height: 10rem; }
+.draw-starts strong { font-size: 1.1rem; font-weight: 650; font-stretch: 108%; }
 .draw-starts button:hover strong { text-decoration: underline; text-decoration-color: var(--amber); text-decoration-thickness: 3px; text-underline-offset: .25em; }
 .draw-studio { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(20rem, 1fr); gap: clamp(2.5rem, 5vw, 5rem); align-items: start; }
 .draw-stage { position: sticky; top: 6rem; }
@@ -287,6 +288,41 @@ h3 { font-size: 1rem; font-weight: 600; line-height: 1.4; }
 .draw-list tr:last-child td { border-bottom: 0; }
 .draw-list :is(th, td):last-child { padding-right: 0; text-align: right; white-space: nowrap; }
 .draw-list td:first-child, .draw-list td:last-child { font-weight: 600; }
+.draw-3d-wrap { position: relative; }
+.draw-pull { position: absolute; top: 0; left: 0; display: grid; place-items: center; min-width: 3.4rem; height: 2.4rem; padding: 0 .8rem; border: 0; border-radius: var(--radius); background: var(--amber); color: var(--ink); font-size: var(--small); font-weight: 650; cursor: grab; touch-action: none; user-select: none; }
+.draw-pull[hidden] { display: none; }
+.draw-pull::before { content: ""; position: absolute; inset: -.6rem; }
+.draw-pull::after { content: ""; position: absolute; width: .55rem; height: .55rem; border: solid var(--navy); border-width: 3px 3px 0 0; transform: rotate(var(--turn, 0rad)) translateX(var(--off, 2.4rem)) rotate(45deg); }
+.draw-pull.is-held { background: var(--navy); color: var(--white); cursor: grabbing; }
+.draw-chosen, .draw-apart { position: absolute; left: 1rem; bottom: 1rem; }
+.draw-chosen { right: 1rem; width: fit-content; padding: .7rem 1rem; border-radius: var(--radius); background: var(--navy); color: var(--white); font-size: var(--small); pointer-events: none; }
+.draw-chosen strong { display: block; font-size: 1rem; }
+.draw-apart { min-height: 2.8rem; padding: 0 1.1rem; border: 0; border-radius: var(--radius); background: var(--white); color: var(--navy); font-weight: 600; }
+.draw-undo { display: grid; place-items: center; width: 2.8rem; margin-left: auto; }
+.draw-undo:disabled { opacity: .3; cursor: default; }
+.draw-speak { position: absolute; top: 50%; right: .6rem; display: grid; place-items: center; width: 2.9rem; height: 2.9rem; padding: 0; border: 0; border-radius: var(--radius); background: none; color: var(--navy); transform: translateY(-50%); }
+.draw-speak.is-on { background: var(--amber); color: var(--ink); }
+.draw-ask .draw-speak { width: 2.9rem; min-height: 0; }
+.draw-holes { display: grid; gap: 1rem; }
+.draw-holes-plate { display: grid; height: clamp(20rem, 52vh, 34rem); border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line); cursor: crosshair; touch-action: none; }
+.draw-holes-plate svg { width: 100%; height: 100%; }
+.draw-holes-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 1rem; align-items: end; }
+.draw-holes > p { min-height: 2rem; color: var(--quiet); }
+.draw-plan { display: grid; gap: 1.8rem; padding: 1.8rem 0 1rem; }
+.draw-plan h3 { margin-bottom: .6rem; }
+.draw-plan p { color: var(--quiet); font-size: var(--small); }
+.draw-bar { display: flex; height: 1.7rem; margin-bottom: .35rem; background: var(--white); box-shadow: inset 0 0 0 1px var(--line); }
+.draw-bar span { overflow: hidden; border-right: 2px solid var(--white); background: #b9c6d1; font-size: .78rem; font-weight: 550; line-height: 1.7rem; text-align: center; }
+.draw-sheets { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.draw-sheets rect { fill: #b9c6d1; stroke: var(--white); stroke-width: 6; }
+.draw-sheets .is-sheet { fill: var(--white); stroke: var(--line); }
+.draw-strong { color: var(--quiet); }
+.draw-strong strong { display: block; color: var(--ink); font-size: 1.15rem; font-weight: 650; }
+.draw-own { display: grid; place-items: center; height: clamp(22rem, 62vh, 40rem); padding: 2rem; border-radius: 16px; background: var(--panel); }
+.draw-own svg { width: 100%; height: 100%; min-height: 0; overflow: visible; }
+.draw-own path { fill: #8d99a6; filter: drop-shadow(0 3px 0 #5d6977); }
+.draw-own-start { display: grid; justify-items: start; gap: 1.4rem; }
+.draw-own-start p { color: var(--quiet); }
 .draw-files { display: flex; flex-wrap: wrap; gap: .3rem 1.8rem; margin-top: 1rem; }
 .draw-side { display: grid; gap: 1.8rem; }
 .draw-side > .text-button { justify-self: start; }
@@ -424,6 +460,7 @@ h3 { font-size: 1rem; font-weight: 600; line-height: 1.4; }
   .mobile-search input { height: 3.4rem; }
   .mobile-search .primary-button { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; overflow: hidden; clip-path: inset(50%); }
   .draw-stage { position: static; }
+  .draw-starts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .draw-studio, .hero, .plate, .ahead, .ask.has-aside, .steel-pricer, .product-layout, .cart-layout, .lab-forms { grid-template-columns: minmax(0, 1fr); }
   .ask-aside, .steel-summary, .product-summary, .cart-summary { position: static; }
   .ask-aside { order: -1; }
@@ -437,10 +474,12 @@ h3 { font-size: 1rem; font-weight: 600; line-height: 1.4; }
 @media (max-width: 620px) {
   html { font-size: 106.25%; }
   .draw-ask { flex-wrap: wrap; }
-  .draw-ask input { flex-basis: 100%; }
+  .draw-words { flex-basis: 100%; }
   .draw-ask button { width: 100%; min-height: 3.6rem; }
   .draw-starts { grid-template-columns: 1fr 1fr; gap: 2.4rem 1rem; }
-  .draw-3d { height: 46vh; }
+  .draw-3d, .draw-own { height: 50vh; }
+  .draw-holes-plate { height: 46vh; }
+  .draw-sheets { grid-template-columns: 1fr; }
   .draw-views, .draw-list { height: auto; }
   .draw-views { grid-template: none / 1fr 1fr; padding: 1.2rem .8rem; }
   .draw-views .is-front { grid-area: auto / 1 / auto / 3; }
