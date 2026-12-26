@@ -8,7 +8,7 @@ export type Rect = { x: number; y: number; w: number; h: number; near: number; f
 export type NewItem = Omit<BarItem, 'id'> | Omit<ShapeItem, 'id'>;
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
-export function rectOf(points: Vec[], view: View): Rect {
+function rectOf(points: Vec[], view: View): Rect {
   const { across, up, into } = ways[view];
   const range = (i: number) => { const all = points.map((p) => p[i]); return [Math.min(...all), Math.max(...all)]; };
   const [x0, x1] = range(across);
@@ -38,7 +38,7 @@ export function itemRect(item: Item, view: View): Rect {
 
 const items = (edits: Edits) => edits.items ?? [];
 export const itemOf = (edits: Edits, id: string) => items(edits).find((item) => item.id === id);
-export const newId = (edits: Edits) => `+${items(edits).reduce((most, item) => Math.max(most, Number(item.id.slice(1)) || 0), 0) + 1}`;
+const newId = (edits: Edits) => `+${items(edits).reduce((most, item) => Math.max(most, Number(item.id.slice(1)) || 0), 0) + 1}`;
 const add = (edits: Edits, ...more: NewItem[]): { edits: Edits; ids: string[] } => {
   let next = edits;
   const ids: string[] = [];
@@ -202,7 +202,7 @@ export function depthFor(drawing: Drawing, view: View, box: { x: number; y: numb
 // What a pen can leave behind.
 export type Pen = 'bar' | 'plate' | 'board' | 'cut';
 const PLATE = 5;
-export function addSketch(edits: Edits, drawing: Drawing, view: View, sketch: Sketch, pen: Pen, tube: number, z: number): { edits: Edits; ids: string[] } {
+export function addSketch(edits: Edits, view: View, sketch: Sketch, pen: Pen, tube: number, z: number): { edits: Edits; ids: string[] } {
   const bar = (a: [number, number], b: [number, number]) => ({ type: 'bar', view, z, size: tube, join: true, ...fromEnds(a, b) }) as NewItem;
   const flat = (shape: ShapeName, box: { x: number; y: number; w: number; h: number }, more: object = {}) => ({ type: 'shape', shape, view, x: r1(box.x + box.w / 2), y: r1(box.y + box.h / 2), z, w: Math.max(5, Math.round(box.w)), h: Math.max(5, Math.round(box.h)), t: pen === 'board' ? 18 : PLATE, ...(pen === 'board' ? { wood: true } : {}), ...(pen === 'cut' ? { cut: true } : {}), ...more }) as NewItem;
   const ownShape = (loop: Loop) => { const box = boxOf([loop]); return flat('own', box, { loops: [loop.map(([x, y]) => [r3((x - box.x) / box.w), r3((y - box.y) / box.h)])] }); };

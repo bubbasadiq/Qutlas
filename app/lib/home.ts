@@ -1,7 +1,7 @@
 import { getCatalogue, getCollectionCards, getMenu, shopConfigured, type ProductCard } from './shopify';
 import { departmentsFrom } from '../shop/components';
 
-export type DepartmentTile = { title: string; href: string; count: number; image: ProductCard['featuredImage'] };
+type DepartmentTile = { title: string; href: string; count: number; image: ProductCard['featuredImage'] };
 
 // Everything the homepage needs from Shopify, gathered once at build time.
 export async function getHomeData() {

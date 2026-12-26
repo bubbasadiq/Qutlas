@@ -8,6 +8,13 @@ export type ShapeName = (typeof shapeList)[number] | 'own';
 export const lines: ShapeName[] = ['scroll', 'curl', 'wave']; // drawn as a strip, so they always have a width
 
 export const areaOf = (loop: Loop) => loop.reduce((sum, [x, y], i) => { const [a, b] = loop[(i + 1) % loop.length]; return sum + x * b - a * y; }, 0) / 2;
+export const inLoop = ([x, y]: [number, number], loop: Loop) => loop.reduce((hit, [ax, ay], i) => { const [bx, by] = loop[(i + 1) % loop.length]; return ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax ? !hit : hit; }, false);
+// The shadow of some points, as an outline.
+export function hullOf(points: Loop): Loop {
+  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const half = (list: Loop) => { const out: Loop = []; for (const p of list) { while (out.length > 1 && (out[out.length - 1][0] - out[out.length - 2][0]) * (p[1] - out[out.length - 2][1]) - (out[out.length - 1][1] - out[out.length - 2][1]) * (p[0] - out[out.length - 2][0]) <= 1e-9) out.pop(); out.push(p); } return out.slice(0, -1); };
+  return [...half(sorted), ...half(sorted.reverse())];
+}
 export const lengthOf = (loop: Loop) => loop.reduce((sum, [x, y], i) => { const [a, b] = loop[(i + 1) % loop.length]; return sum + Math.hypot(a - x, b - y); }, 0);
 export const boxOf = (loops: Loop[]) => { const all = loops.flat(); const xs = all.map((p) => p[0]); const ys = all.map((p) => p[1]); return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }; };
 export const turned = ([x, y]: [number, number], degrees: number): [number, number] => { if (!degrees) return [x, y]; const a = (degrees * Math.PI) / 180; return [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)]; };

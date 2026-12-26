@@ -9,7 +9,6 @@ const apiVersion = process.env.NEXT_PUBLIC_SHOPIFY_STOREFRONT_API_VERSION || '20
 export const shopConfigured = Boolean(domain && token);
 
 import type { Money } from './money';
-export type { Money };
 export type ShopImage = { url: string; altText: string | null; width: number | null; height: number | null };
 
 export type ProductCard = {
@@ -45,7 +44,7 @@ export type Product = Omit<ProductCard, 'variants'> & {
 
 export type PageInfo = { hasNextPage: boolean; endCursor: string | null };
 
-export type CartLine = {
+type CartLine = {
   id: string;
   quantity: number;
   cost: { totalAmount: Money };
@@ -69,9 +68,8 @@ export type Cart = {
 
 export type MenuItem = { title: string; url: string; items: MenuItem[] };
 
-export { formatMoney } from './money';
 
-export class ShopifyError extends Error {}
+class ShopifyError extends Error {}
 
 type FetchOptions = { variables?: Record<string, unknown> };
 
@@ -154,7 +152,7 @@ const FULL_PRODUCT = `
   collections(first: 10) { nodes { handle title } }
 `;
 
-export type CollectionSummary = { handle: string; title: string; description: string; productHandles: string[] };
+type CollectionSummary = { handle: string; title: string; description: string; productHandles: string[] };
 
 let cataloguePromise: Promise<{ products: Product[]; collections: CollectionSummary[] }> | null = null;
 
@@ -200,7 +198,7 @@ export function getCatalogue() {
   return cataloguePromise;
 }
 
-export function toCard(product: Product): ProductCard {
+function toCard(product: Product): ProductCard {
   return {
     id: product.id,
     handle: product.handle,
@@ -295,7 +293,7 @@ export async function removeCartLine(cartId: string, lineId: string) {
 
 // Helpers shared by pages.
 
-export function collectionHandleFromUrl(url: string) {
+function collectionHandleFromUrl(url: string) {
   const match = /\/collections\/([^/?#]+)/.exec(url);
   return match ? match[1] : null;
 }

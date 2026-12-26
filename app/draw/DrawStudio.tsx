@@ -12,7 +12,7 @@ import { approved, designOf, fits, fromQuery, makeable, rounded, toQuery } from 
 import { crowded, draw, findModel, models, settle, startSizes, type Drawing, type Edits, type Item, type Model, type Param } from '../lib/draw/models';
 import { readRequest, type Spec } from '../lib/draw/read';
 import { mergeNotes, newKey, nowAt, printOf, whenWas, type Note } from '../lib/draw/review';
-import { find, fromFile, keep, keepVersion, me, restore, toFile, type Saved } from '../lib/draw/shelf';
+import { find, fromFile, keep, keepVersion, restore, toFile, type Saved } from '../lib/draw/shelf';
 import { hasStep, stepFile } from '../lib/draw/step';
 import { holds, strongEnough, type Holds } from '../lib/draw/strength';
 import { routeBrief } from '../lib/route-brief';
@@ -26,6 +26,7 @@ import Editor, { type ToolName, type Underlay } from './Editor';
 import { pngOf, stlOf } from './exports';
 import { loadKernel, type Fit } from '../lib/draw/kernel';
 import { askKernel } from './ask-kernel';
+import CheckFile from './CheckFile';
 import HoleEditor from './HoleEditor';
 import Icon from './Icon';
 import Inspect from './Inspect';
@@ -99,6 +100,7 @@ export default function DrawStudio() {
   const [lost, setLost] = useState(first?.kind === 'unknown' ? brief : '');
   const [own, setOwn] = useState(false);
   const [wrong, setWrong] = useState('');
+  const [checking, setChecking] = useState<File | null>(null);
   const stage = useRef<HTMLDivElement>(null);
   const { spec, notes, hint, asked } = state;
 
@@ -129,9 +131,10 @@ export default function DrawStudio() {
   const openSaved = (one: Saved) => { const got = fromQuery(new URLSearchParams(one.link)); if (got) { land({ state: { ...empty, spec: { ...got, id: one.id } }, can: one.can === 'look' || one.can === 'note' ? one.can : 'change' }); show(); } };
   const copySpec = (one: Spec) => { land({ state: { ...empty, spec: fresh(one) }, can: 'change' }); show(); };
   const openFile = async (file: File) => {
+    if (/\.stl$/i.test(file.name)) { setWrong(''); setChecking(file); return; }
     const got = file.size < 5e6 ? fromFile(await file.text().catch(() => '')) : null;
     const next = got && arrive(got.link);
-    if (!got || !next?.state.spec) { setWrong('That is not a Qutlas drawing file.'); return; }
+    if (!got || !next?.state.spec) { setWrong('We can open Qutlas drawings and STL files here.'); return; }
     const id = next.state.spec.id!;
     if (!find(id) && got.versions.length) restore({ id, link: got.link, at: nowAt(), versions: got.versions });
     land(next);
@@ -177,7 +180,7 @@ export default function DrawStudio() {
   };
 
   return (
-    <div className="draw" onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }} onDrop={(event) => { const file = [...event.dataTransfer.files].find((one) => /\.qutlas$/i.test(one.name)); if (file) { event.preventDefault(); void openFile(file); } }}>
+    <div className="draw" onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }} onDrop={(event) => { const file = [...event.dataTransfer.files].find((one) => /\.(qutlas|stl)$/i.test(one.name)); if (file) { event.preventDefault(); void openFile(file); } }}>
       {can !== 'change' && spec ? <div className="draw-ask draw-visitor"><p>{can === 'look' ? 'You are looking at someone\'s drawing.' : 'You can comment on this drawing.'}</p><button type="button" className="secondary-button" onClick={() => copySpec(spec)}>Make my own copy</button></div> : <form className="draw-ask" onSubmit={(event: FormEvent) => { event.preventDefault(); say(text.trim()); }}>
         <label htmlFor="draw-words" className="sr-only">{spec ? 'Say what to change' : 'Describe what you need'}</label>
         <span className="draw-words"><input id="draw-words" value={text} onChange={(event) => setText(event.target.value)} placeholder={spec ? '200mm taller' : 'Table for 200kg'} autoComplete="off" enterKeyHint="go" /><Speak onHeard={(said, done) => { setText(said); if (done) say(said.trim()); }} /></span>
@@ -188,10 +191,11 @@ export default function DrawStudio() {
       {lost && <p className="draw-lost" role="status">We cannot draw that from words yet. <button type="button" className="text-button" onClick={() => blank(lost)}>Draw it yourself</button> or <Link href={`${routeBrief(lost)}?brief=${encodeURIComponent(lost)}`}>send it to our team</Link></p>}
 
       {wrong && <p className="draw-lost" role="alert">{wrong}</p>}
+      {checking && <CheckFile file={checking} onClose={() => setChecking(null)} />}
 
       <div ref={stage} className="draw-stage-top">
         {own ? <OwnShape onBack={() => setOwn(false)} /> : spec
-          ? <Net onBack={() => { if (past.length) undo(); else setState(empty); }}><Studio key={spec.id} spec={spec} notes={notes} hint={hint} asked={asked} can={can} full={full} copy={() => copySpec(spec)}
+          ? <Net onBack={() => { if (past.length) undo(); else setState(empty); }}><Studio key={spec.id} spec={spec} notes={notes} hint={hint} asked={asked} can={can} full={full}
               setSpec={(next, remember) => change({ ...state, spec: next, hint: '' }, remember)} mark={mark}
               undo={past.length ? undo : undefined} redo={ahead.length ? redo : undefined} /></Net>
           : <><Yours onOpen={openSaved} onCopy={(one) => { const got = fromQuery(new URLSearchParams(one.link)); if (got) copySpec(got); }} onFile={openFile} onSave={(one) => { const got = fromQuery(new URLSearchParams(one.link)); save(fileName(got), toFile(one.link, one.versions), 'application/json'); }} /><Starts onBlank={() => { blank(); }} onPick={(model) => { setCan('change'); change({ ...empty, spec: { id: newKey(), model: model.id, sizes: startSizes(model), units: 1 } }); setKept(false); setText(''); setLost(''); show(); }} onOwn={() => { setOwn(true); setLost(''); show(); }} /></>}
@@ -244,7 +248,7 @@ function Starts({ onBlank, onPick, onOwn }: { onBlank: () => void; onPick: (mode
 
 type Side = 'sizes' | 'pieces' | 'comments';
 type Alert = { words: string; ids?: string[] };
-function Studio({ spec, setSpec: put, mark, undo, redo, notes, hint, asked, can, full: noRoom, copy }: { spec: Spec; setSpec: (spec: Spec, remember?: boolean) => void; mark: () => void; undo?: () => void; redo?: () => void; notes: string[]; hint: string; asked: string; can: Can; full: boolean; copy: () => void }) {
+function Studio({ spec, setSpec: put, mark, undo, redo, notes, hint, asked, can, full: noRoom }: { spec: Spec; setSpec: (spec: Spec, remember?: boolean) => void; mark: () => void; undo?: () => void; redo?: () => void; notes: string[]; hint: string; asked: string; can: Can; full: boolean }) {
   // Someone who may only comment, or only look, changes nothing else.
   const setSpec = (next: Spec, remember?: boolean) => { if (can === 'change') put(next, remember); else if (can === 'note' && next.sizes === spec.sizes && next.edits === spec.edits && next.units === spec.units) put(next, false); };
   const router = useRouter();
@@ -316,7 +320,7 @@ function Studio({ spec, setSpec: put, mark, undo, redo, notes, hint, asked, can,
   const twice = doubled(drawing);
   const long = drawing.parts.filter((part) => part.kind !== 'board' && (part.run ?? (part.kind === 'tube' ? part.length : Math.hypot(...part.to.map((n, i) => n - part.from[i])))) > 6000).map((part) => part.id);
   const tooLong = long.length > 0;
-  const payable = !tooLong && !crammed && used.every((id) => id === 'steel' || id === 'wood') && lines.length > 0 && !drawing.pieces.some((piece) => piece.bar) && lines.length <= 60 && !odd && !twice.length && !shut.length && !drawing.engineer && !weak && canOrder(order, lines.length) && toQuery({ ...spec, notes: undefined, locked: undefined }).length < 1700; // a longer drawing goes to the team with its files
+  const payable = !tooLong && !crammed && used.every((id) => id === 'steel' || id === 'wood') && lines.length > 0 && drawing.pieces.every((piece) => piece.material !== 'steel' || piece.line) && lines.length <= 60 && !odd && !twice.length && !shut.length && !drawing.engineer && !weak && canOrder(order, lines.length) && toQuery({ ...spec, notes: undefined, locked: undefined }).length < 1700; // a longer drawing goes to the team with its files
   const whole = drawing.pieces.length === 1; // one cut part, nothing to weld
   const loose = [...new Set(drawing.loose.map((id) => drawing.parts.find((part) => part.id === id)?.label ?? ''))].filter(Boolean);
   const gapping = Boolean(widest && widest.d > 100 && model.id !== 'gate');
@@ -325,6 +329,7 @@ function Studio({ spec, setSpec: put, mark, undo, redo, notes, hint, asked, can,
     twice.length ? [{ words: 'Two pieces are in exactly the same place. Move or remove one.', ids: twice }] : [],
     fit && !twice.length ? [...new Map(fit.clashes.map((one) => { const names = [...one.labels].sort(); return [names.join(), names[0] === names[1] ? `Two pieces called ${names[0]} run into each other.` : `${names[0]} and ${names[1]} run into each other.`] as const; }))].slice(0, 3).map(([key, words]) => ({ words, ids: [...new Set(fit.clashes.filter((one) => [...one.labels].sort().join() === key).flatMap((one) => one.ids))] })) : [],
     fit?.apart.length ? [{ words: 'A cut goes right across a piece, so it falls in two.', ids: fit.apart.map((one) => one.id) }] : [],
+    fit?.gone.length ? [{ words: 'A cut takes a whole piece away. Move the cut or remove the piece.', ids: fit.gone.map((one) => one.id) }] : [],
     drawing.missed.length ? [{ words: 'A cut-out has nothing under it.', ids: drawing.missed }] : [],
     long.length ? [{ words: 'A bar here is over 6m, the longest we cut in one piece. Make it shorter, or ask us.', ids: long }] : [],
     loose.map((label) => ({ words: `${label}: something here is not joined to the rest.`, ids: drawing.loose.filter((id) => drawing.parts.find((part) => part.id === id)?.label === label) })),
@@ -418,10 +423,10 @@ function Studio({ spec, setSpec: put, mark, undo, redo, notes, hint, asked, can,
               <button type="button" onClick={() => setWindow('versions')}>Versions</button>
               <hr />
               <button type="button" onClick={() => save(`${file}.pdf`, makePdf(), 'application/pdf')}>Drawing<i>PDF</i></button>
-              <button type="button" onClick={async () => { const png = await pngOf(pictureArt(drawing, { x: 0, y: 0, w: 100, h: 72 }, 0.13), title, name.replace(`${title}, `, '')); if (png) save(`${file}.png`, new Uint8Array(await png.arrayBuffer()), 'image/png'); }}>Picture<i>PNG</i></button>
+              <button type="button" onClick={() => { const png = pngOf(pictureArt(drawing, { x: 0, y: 0, w: 100, h: 72 }, 0.13), title, name.replace(`${title}, `, '')); if (png) save(`${file}.png`, png, 'image/png'); }}>Picture<i>PNG</i></button>
               {flatPieces(drawing.pieces).length > 0 && <button type="button" onClick={() => save(`${file}.dxf`, cuttingFile(drawing.pieces), 'application/dxf')}>Cutting file<i>DXF</i></button>}
-              {hasStep(drawing) && <button type="button" onClick={async () => { if (drawing.solids.some((solid) => solid.bites?.length)) await loadKernel(); save(`${file}.step`, stepFile(drawing, name, new Date()), 'model/step'); }}>3D file<i>STEP</i></button>}
-              <button type="button" onClick={async () => save(`${file}.stl`, await stlOf(drawing), 'model/stl')}>3D print<i>STL</i></button>
+              {hasStep(drawing) && <button type="button" onClick={async () => { if (await loadKernel()) save(`${file}.step`, stepFile(drawing, name, new Date()), 'model/step'); }}>3D file<i>STEP</i></button>}
+              <button type="button" onClick={async () => { const stl = await stlOf(drawing); if (stl) save(`${file}.stl`, stl, 'model/stl'); }}>3D print<i>STL</i></button>
               <button type="button" onClick={() => save(`${file} cut list.csv`, cutListCsv(drawing.pieces), 'text/csv')}>Cut list<i>CSV</i></button>
             </Menu>}
 {!nothing && can !== 'look' && <button type="button" className="draw-share" onClick={() => setWindow('share')} aria-label={can === 'note' ? 'Send it back' : 'Share'} title={can === 'note' ? 'Send it back' : 'Share'}><Icon name="share" /><span>{can === 'note' ? 'Send back' : 'Share'}</span></button>}
@@ -466,7 +471,7 @@ function Studio({ spec, setSpec: put, mark, undo, redo, notes, hint, asked, can,
               {own ? <input className="draw-name" aria-label="What is it" placeholder="What is it?" maxLength={60} value={spec.name ?? ''} onChange={(event) => setSpec({ ...spec, name: event.target.value || undefined }, false)} /> : <h2>{model.name}</h2>}
               <div className="draw-rows">
             {own && !nothing && <><Size param={{ key: '@w', label: 'Width', min: 60, max: 12000, step: 10, start: 0, unit: 'mm' }} value={whole3[0]} onChange={(value) => change('@w', value)} /><Size param={{ key: '@h', label: 'Height', min: 60, max: 12000, step: 10, start: 0, unit: 'mm' }} value={whole3[1]} onChange={(value) => change('@h', value)} /></>}
-            {model.params.filter((param) => !(own && nothing && param.key === 'deep')).filter((param) => !(boardOf && param.key === 'thickness')).filter((param) => !(param.key === 'hole' && !spec.sizes.holes && !spec.holes)).filter((param) => !(param.key === 'holes' && spec.holes) && !(spec.sizes.shape === 1 && ['width', 'corner'].includes(param.key))).map((param) => <Size key={param.key} param={['top', 'deck'].includes(param.key) && param.names ? { ...param, names: param.names.map((words) => (words === 'Board' ? stuff[spec.edits?.made?.wood ?? 'wood'].name : words)) } : param.key === 'length' && spec.sizes.shape === 1 ? { ...param, label: 'Across' } : { ...param, label: called(param) }} value={spec.sizes[param.key]} onChange={(value) => change(param.key, value)} />)}
+            {model.params.filter((param) => !(own && nothing && param.key === 'deep')).filter((param) => !(boardOf && param.key === 'thickness')).filter((param) => !(param.key === 'hole' && !spec.sizes.holes && !spec.holes)).filter((param) => !(param.key === 'holes' && (spec.holes || (!spec.sizes.holes && spec.edits?.items?.some((item) => item.type === 'shape' && item.cut)))) && !(spec.sizes.shape === 1 && ['width', 'corner'].includes(param.key))).map((param) => <Size key={param.key} param={['top', 'deck'].includes(param.key) && param.names ? { ...param, names: param.names.map((words) => (words === 'Board' ? stuff[spec.edits?.made?.wood ?? 'wood'].name : words)) } : param.key === 'length' && spec.sizes.shape === 1 ? { ...param, label: 'Across' } : { ...param, label: called(param) }} value={spec.sizes[param.key]} onChange={(value) => change(param.key, value)} />)}
             {!nothing && groups.map((group) => { const now = spec.edits?.made?.[group] ?? group; return <Field key={group} label={groups.length > 1 ? (group === 'steel' ? 'Frame' : 'Boards') : 'Made of'}><select value={now} onChange={(event) => use(group, event.target.value)}>{choices(model.id, group).map((id) => <option key={id} value={id}>{stuff[id].name}</option>)}</select></Field>; })}
             {!nothing && boardOf && boardNow && <Field label="Board thickness"><select value={boardNow} onChange={(event) => setEdits({ ...spec.edits, made: { ...spec.edits?.made, thick: Number(event.target.value) } })}>{stuff[boardOf].sheet.map((t) => <option key={t} value={t}>{t} mm</option>)}</select></Field>}
             {!nothing && <Size param={{ key: 'units', label: 'How many', min: 1, max: 500, step: 1, start: 1 }} value={spec.units} onChange={(value) => setSpec({ ...spec, units: Math.min(500, Math.max(1, Math.round(value))) })} />}
@@ -537,7 +542,7 @@ function Sheet({ drawing, view }: { drawing: Drawing; view: View }) {
 
 const shown = (param: Param, value: number) => (param.names ? param.names[param.choices!.indexOf(value)] : `${value}${param.unit ?? ''}`).toLowerCase();
 
-export function Size({ param, value, unit = param.unit, blank = false, onChange }: { param: Param; value: number; unit?: string; blank?: boolean; onChange: (value: number) => void }) {
+function Size({ param, value, unit = param.unit, blank = false, onChange }: { param: Param; value: number; unit?: string; blank?: boolean; onChange: (value: number) => void }) {
   const [typed, setTyped] = useState<string | null>(null);
   if (param.choices) return <Field label={param.label}><select value={value} onChange={(event) => onChange(Number(event.target.value))}>{param.choices.map((choice, index) => <option key={choice} value={choice}>{param.names ? param.names[index] : `${choice} mm`}</option>)}</select></Field>;
   const done = () => { if (typed !== null && (Number(typed) > 0 || typed === '0' || (blank && typed === ''))) onChange(Number(typed)); setTyped(null); };

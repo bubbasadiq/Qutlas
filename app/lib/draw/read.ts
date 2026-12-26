@@ -1,9 +1,9 @@
 // Reads a request in plain words and turns it into a part and its sizes. No AI and no network, so it is instant and free.
 import type { Approval, Note } from './review.ts';
 import { choices, type Made } from './stuff.ts';
-import { type ShapeName } from './shapes.ts';
+import type { ShapeName } from './shapes.ts';
 import { holds, strongEnough } from './strength.ts';
-import { addThing, hasEdits, partRects, remove, resize, setItem, stretch, wholeRect } from './edit.ts';
+import { addThing, hasEdits, remove, resize, setItem, stretch, wholeRect } from './edit.ts';
 import { draw, findModel, models, settle, startSizes, type Model, type Edits, type Hole, type Param, type Sizes } from './models.ts';
 
 export type Spec = { model: string; sizes: Sizes; units: number; load?: number; holes?: Hole[]; edits?: Edits; name?: string; id?: string; notes?: Note[]; locked?: string[]; ok?: Approval }; // load in kg; holes only when placed by hand
@@ -209,7 +209,7 @@ function madeIn(model: Model, clean: string): Made {
 
 const loadIn = (clean: string) => { const m = clean.match(/(\d+(?:\.\d+)?)\s*(kg|kilos?|kilograms?|tonnes?|tons?)\b/); return m ? Number(m[1]) * (/^t/.test(m[2]) ? 1000 : 1) : null; };
 
-export function nameModel(text: string): Model | undefined {
+function nameModel(text: string): Model | undefined {
   const clean = tidy(text);
   const model = findNamed(clean);
   return model && madeOf(model, clean) ? model : undefined;

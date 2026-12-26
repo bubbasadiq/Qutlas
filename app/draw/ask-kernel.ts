@@ -1,15 +1,12 @@
 // Asks the kernel in the background. Where that cannot run, the same sums are done on the page.
-import { fitOf, joined, loadKernel, type Fit, type Mesh } from '../lib/draw/kernel';
-import type { Drawing } from '../lib/draw/models';
-import { widestOpening } from '../lib/draw/openings';
+import { loadKernel } from '../lib/draw/kernel';
+import { needsKernel, work, type Answer, type Asked, type Work } from './work';
 
-const onPage = { fit: fitOf, joined, widest: widestOpening };
-type Answers = { fit: Fit | null; joined: Mesh | null; widest: ReturnType<typeof widestOpening> };
 let worker: Worker | null = null;
 let broken = false;
 let count = 0;
-const file = () => new URL(new URL('manifold-3d/manifold.wasm', import.meta.url).href, window.location.href).href;
 const waiting = new Map<number, { done: (answer: unknown) => void; failed: () => void }>();
+const file = () => new URL(new URL('manifold-3d/manifold.wasm', import.meta.url).href, window.location.href).href;
 
 function open(): Worker {
   if (worker) return worker;
@@ -19,9 +16,9 @@ function open(): Worker {
   return worker;
 }
 
-export async function askKernel<W extends keyof Answers>(what: W, drawing: Drawing): Promise<Answers[W]> {
+export async function askKernel<W extends Work>(what: W, asked: Asked<W>): Promise<Answer<W> | null> {
   if (!broken) try {
-    return await new Promise<Answers[W]>((done, failed) => { const id = count += 1; const background = open(); waiting.set(id, { done: done as (answer: unknown) => void, failed }); background.postMessage({ id, what, drawing, from: file() }); });
+    return await new Promise<Answer<W>>((done, failed) => { const id = count += 1; const background = open(); waiting.set(id, { done: done as (answer: unknown) => void, failed }); background.postMessage({ id, what, asked, from: file() }); });
   } catch { /* on the page instead */ }
-  return what === 'widest' || (await loadKernel()) ? (onPage[what](drawing) as Answers[W]) : null;
+  return !needsKernel(what) || (await loadKernel()) ? (work[what] as (one: Asked<W>) => Answer<W>)(asked) : null;
 }

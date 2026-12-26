@@ -1,12 +1,16 @@
 // The things Qutlas can draw by itself. Each model turns a few sizes into real pieces: what to show, what to cut, what to check.
 // Pure functions, no network. All sizes are in millimetres. x runs left to right, y up, z front to back.
 import { sheetGauges } from '../steel.ts';
-import { Job, outlineOf, plus, scaled, spread, type Drawing, type Edits, type Flat, type Hole, type Vec } from './job.ts';
+import { Job, outlineOf, spread, type Drawing, type Edits, type Flat } from './job.ts';
+import type { Hole } from './solid.ts';
+import { plus, scaled, type Vec } from './vec.ts';
 
 export * from './job.ts';
+export * from './solid.ts';
+export type { Vec };
 
 // What each edge of the model changes when it is pulled: left to right, up, and front to back.
-export type Pull = [string | null, string | null, string | null];
+type Pull = [string | null, string | null, string | null];
 export type Param = { key: string; label: string; min: number; max: number; step: number; start: number; unit?: 'mm'; choices?: number[]; names?: string[]; axis?: 'width' | 'length' | 'height' | 'depth' };
 export type Sizes = Record<string, number>;
 export type Model = { id: string; name: string; many: string; words: RegExp; order: string[]; pull: Pull; params: Param[]; build: (s: Sizes, job: Job, holes?: Hole[]) => Drawing };
@@ -391,7 +395,7 @@ export const findModel = (id: string) => models.find((model) => model.id === id)
 export const startSizes = (model: Model): Sizes => Object.fromEntries(model.params.map((param) => [param.key, param.start]));
 
 // Keeps a value inside what can be made: the nearest choice, or within the limits.
-export function fit(param: Param, value: number) {
+function fit(param: Param, value: number) {
   if (param.choices) return param.choices.reduce((best, choice) => (Math.abs(choice - value) < Math.abs(best - value) ? choice : best));
   const held = Math.min(param.max, Math.max(param.min, value));
   return Math.round(held);

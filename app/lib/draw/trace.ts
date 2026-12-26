@@ -1,5 +1,6 @@
 // Turns a picture of a shape or logo into lines a cutter can follow. Runs in the browser, the picture is never uploaded.
-export type Loop = [number, number][];
+import type { Loop } from './shapes.ts';
+
 export type Trace = { width: number; height: number; loops: Loop[]; parts: number }; // sizes in picture dots, y up from the bottom
 
 const areaOf = (loop: Loop) => loop.reduce((sum, [x, y], i) => { const [a, b] = loop[(i + 1) % loop.length]; return sum + x * b - a * y; }, 0) / 2;

@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { carved, kernelReady, loadKernel } from '../lib/draw/kernel';
-import type { Drawing, Solid } from '../lib/draw/models';
+import type { Drawing } from '../lib/draw/models';
+import type { Loop } from '../lib/draw/shapes';
+import { standing, type Solid } from '../lib/draw/solid';
 import { stuff as materials, type Stuff } from '../lib/draw/stuff';
 import type * as Three from 'three';
 
@@ -23,7 +25,7 @@ export default function Model3D({ drawing, name, shape, picked, apart, slice, ha
   const [ready, setReady] = useState(false);
   const [pulling, setPulling] = useState(-1);
   const [kernel, setKernel] = useState(kernelReady);
-  const cuts = drawing.solids.some((solid) => solid.bites?.length);
+  const cuts = drawing.solids.some((solid) => solid.bites?.length || solid.ease);
   useEffect(() => { if (cuts && !kernel) void loadKernel().then(setKernel); }, [cuts, kernel]);
   useEffect(() => { pick.current = onPick; }, [onPick]);
 
@@ -194,7 +196,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
 
   return {
     show(look) {
-      const same = last?.drawing === look.drawing && (last.kernel === look.kernel || !look.drawing.solids.some((solid) => solid.bites));
+      const same = last?.drawing === look.drawing && (last.kernel === look.kernel || !look.drawing.solids.some((solid) => solid.bites || solid.ease));
       const first = !last || last.shape !== look.shape;
       const anchor = box.min.clone().add(model.position); // while a size is pulled, the far corner stays still
       last = look;
@@ -278,36 +280,21 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
 }
 
 // Our drawings measure depth going away from you, three.js measures it coming towards you, so depth is turned round here.
-export function shapeOf(THREE: typeof Three, solid: Solid) {
-  const { at, u, v, w, hollow, holes, face: edgeOf, inner } = solid;
-  const mesh = solid.bites?.length ? carved(solid) : null;
+function shapeOf(THREE: typeof Three, solid: Solid) {
+  const mesh = solid.bites?.length || solid.ease ? carved(solid) : null;
   if (mesh) {
     const shape = new THREE.BufferGeometry();
-    shape.setAttribute('position', new THREE.Float32BufferAttribute(mesh.triangles.flat().flatMap((i) => mesh.points[i]), 3));
+    const spots = new Float32Array(mesh.triangles.length * 3);
+    mesh.triangles.forEach((corner, i) => { for (let k = 0; k < 3; k += 1) spots[i * 3 + k] = mesh.points[corner * 3 + k]; });
+    shape.setAttribute('position', new THREE.BufferAttribute(spots, 3));
     shape.computeVertexNormals();
     return shape;
   }
-  const turn = ([x, y, z]: [number, number, number]) => new THREE.Vector3(x, y, -z);
-  let edges = [turn(u), turn(v), turn(w)];
-  const lengths = () => edges.map((item) => item.length());
-  if (hollow) { // run the tube along its length so its open ends show
-    const long = lengths().indexOf(Math.max(...lengths()));
-    edges = [edges[(long + 1) % 3], edges[(long + 2) % 3], edges[long]];
-  }
-  const [a, b, c] = lengths();
-  const points = (list: [number, number][]) => list.map(([x, y]) => new THREE.Vector2(x, y));
-  const face = new THREE.Shape(points(edgeOf ?? [[0, 0], [a, 0], [a, b], [0, b]]));
-  if (hollow) face.holes.push(new THREE.Path(points([[hollow, hollow], [hollow, b - hollow], [a - hollow, b - hollow], [a - hollow, hollow]])));
-  for (const loop of inner ?? []) face.holes.push(new THREE.Path(points(loop)));
-  for (const hole of holes ?? []) face.holes.push(new THREE.Path().absarc(hole.x, hole.y, hole.d / 2, 0, Math.PI * 2, true) as Three.Path);
-  const shape = new THREE.ExtrudeGeometry(face, { depth: c, bevelEnabled: false, curveSegments: 24 });
-  const [x, y, z] = edges.map((item) => item.clone().normalize());
-  const mirrored = new THREE.Vector3().crossVectors(x, y).dot(z) < 0;
-  shape.applyMatrix4(new THREE.Matrix4().makeBasis(x, y, z).setPosition(turn(at)));
-  if (mirrored) { // keep the faces pointing outwards
-    const position = shape.getAttribute('position').array as Float32Array;
-    for (let i = 0; i < position.length; i += 9) for (let k = 0; k < 3; k += 1) [position[i + 3 + k], position[i + 6 + k]] = [position[i + 6 + k], position[i + 3 + k]];
-  }
-  shape.computeVertexNormals();
-  return shape;
+  // Anything plain can be shown at once, before the kernel is here.
+  const { at, U, V, W, deep, loops: [outer, ...openings] } = standing(solid, 0.1);
+  const points = (loop: Loop) => loop.map(([x, y]) => new THREE.Vector2(x, y));
+  const face = new THREE.Shape(points(outer));
+  for (const loop of openings) face.holes.push(new THREE.Path(points(loop)));
+  const [x, y, z, corner] = [U, V, W, at].map((side) => new THREE.Vector3(...side));
+  return new THREE.ExtrudeGeometry(face, { depth: deep, bevelEnabled: false }).applyMatrix4(new THREE.Matrix4().makeBasis(x, y, z).setPosition(corner));
 }

@@ -12,7 +12,6 @@
   },
   "dependencies": {
     "@fontsource-variable/mona-sans": "^5.3.1",
-    "@supabase/supabase-js": "^2.118.0",
     "earcut": "^3.3.0",
     "fflate": "^0.8.4",
     "manifold-3d": "4.0.0",

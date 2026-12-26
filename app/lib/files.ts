@@ -1,5 +1,5 @@
 // The files people can attach to a request. The order server applies the same limits.
-export const acceptedExtensions = ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'dxf', 'dwg', 'step', 'stp', 'csv', 'xlsx'];
+const acceptedExtensions = ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'dxf', 'dwg', 'step', 'stp', 'csv', 'xlsx'];
 export const acceptAttribute = `${acceptedExtensions.map((extension) => `.${extension}`).join(',')},image/*`;
 const maxFileSize = 10 * 1024 * 1024;
 const maxFiles = 8;

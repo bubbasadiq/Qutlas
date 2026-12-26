@@ -6,7 +6,7 @@ import { addSketch, addThing, asItem, depthFor, gapsOf, itemOf, itemRect, joinRe
 import { cornersOf, shapeNames, worldAt, ways, type Drawing, type Edits, type Item, type ShapeItem, type Solid, type Vec, type View } from '../lib/draw/models';
 import { barLine, endsOf, fromEnds, partLines } from '../lib/draw/joints';
 import { recognise, straighten, type Sketch } from '../lib/draw/sketch';
-import { areaOf, boxOf, shapeList, shapeOutline, turned, type Loop, type ShapeName } from '../lib/draw/shapes';
+import { areaOf, boxOf, shapeList, shapeOutline, turned, type Loop } from '../lib/draw/shapes';
 import { type Note } from '../lib/draw/review';
 import { trace, type Trace } from '../lib/draw/trace';
 import Icon, { type IconName } from './Icon';
@@ -212,7 +212,7 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
     const t = pen === 'bar' ? tube : pen === 'board' ? 18 : 5;
     const flatKind = pen === 'bar' && (sketch.kind === 'round' || sketch.kind === 'curve' || sketch.kind === 'blob');
     const z = depthFor(drawing, view, box, flatKind ? 5 : t, pen === 'cut' ? 'cut' : pen === 'bar' && !flatKind ? 'bar' : 'on');
-    const made = addSketch(edits, drawing, view, sketch, pen, tube, z);
+    const made = addSketch(edits, view, sketch, pen, tube, z);
     onChange(made.edits);
     setChosen(made.ids);
   };
@@ -647,7 +647,7 @@ function Shapes({ canCut, onPick, children }: { canCut: boolean; onPick: (thing:
 }
 
 // Any picture of black on white, as lines from 0 to 1 that can be stretched to any size.
-export function unitLoops(found: Trace): { loops: Loop[]; ratio: number } {
+function unitLoops(found: Trace): { loops: Loop[]; ratio: number } {
   const box = boxOf(found.loops);
   return { ratio: box.h / box.w, loops: found.loops.map((loop) => loop.map(([x, y]) => [Math.round(((x - box.x) / box.w) * 1000) / 1000, Math.round(((y - box.y) / box.h) * 1000) / 1000])) };
 }
@@ -696,7 +696,7 @@ function Picture({ canCut, onPick, say }: { canCut: boolean; say: (words: string
   return <><input ref={input} type="file" hidden accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={pick} /><button type="button" aria-label="Logo from a picture" onClick={() => input.current?.click()}>Logo</button></>;
 }
 
-export async function tracePicture(file: File, most = 700): Promise<Trace | null> {
+async function tracePicture(file: File, most = 700): Promise<Trace | null> {
   try {
     const bitmap = await createImageBitmap(file);
     const scale = Math.min(1, most / Math.max(bitmap.width, bitmap.height));
@@ -793,4 +793,3 @@ function sizeWords(drawing: Drawing, edits: Edits, id: string) {
   const item = itemOf(edits, id) ?? (() => { const part = drawing.parts.find((one) => one.id === id); return part && asItem(part); })();
   return !item ? '' : item.type === 'bar' ? `${Math.round(item.length)}` : `${Math.round(item.w)} x ${Math.round(item.h)}`;
 }
-export type { ShapeName };

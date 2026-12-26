@@ -3,7 +3,7 @@ import { formatMoney } from '../lib/money';
 import type { ProductCard } from '../lib/shopify';
 import ProductImage from './ProductImage';
 
-export function ProductTile({ product, priority = false }: { product: ProductCard; priority?: boolean }) {
+function ProductTile({ product, priority = false }: { product: ProductCard; priority?: boolean }) {
   const { minVariantPrice, maxVariantPrice } = product.priceRange;
   const ranged = minVariantPrice.amount !== maxVariantPrice.amount;
   const sku = product.variants.nodes[0]?.sku;

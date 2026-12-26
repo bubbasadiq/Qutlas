@@ -14,7 +14,8 @@ import { approved, designOf, fits, fromQuery, toQuery } from '../app/lib/draw/li
 import { barPlans, sheetPlans } from '../app/lib/draw/nest.ts';
 import { stepFile } from '../app/lib/draw/step.ts';
 import { plainLoop, stretches } from '../app/lib/draw/arcs.ts';
-import { carved, fitOf, joined, loadKernel } from '../app/lib/draw/kernel.ts';
+import { carved, checkFile, fitOf, joined, loadKernel } from '../app/lib/draw/kernel.ts';
+import { mend } from '../app/lib/draw/mend.ts';
 import { holds, strongEnough } from '../app/lib/draw/strength.ts';
 import { choices } from '../app/lib/draw/stuff.ts';
 import { trace } from '../app/lib/draw/trace.ts';
@@ -136,7 +137,8 @@ test('the cutting plan uses every piece once and never overlaps', () => {
   }
 });
 
-test('the 3D file holds one solid for each part', () => {
+test('the 3D file holds one solid for each part', async () => {
+  await loadKernel();
   const drawing = draw(findModel('table'), startSizes(findModel('table')), 1);
   const text = stepFile(drawing, "Bubba's table", new Date(0));
   assert.equal(text.match(/MANIFOLD_SOLID_BREP/g).length, drawing.solids.length);
@@ -243,7 +245,7 @@ test('gaps and copies are measured from the real edges', () => {
 
 const sheet = findModel('own');
 const onSheet = (edits, deep = 0, tube = 40) => draw(sheet, { deep, tube }, 1, undefined, edits);
-const sketched = (...strokes) => strokes.reduce((edits, points) => addSketch(edits, onSheet(edits), 'front', { kind: 'line', points }, 'bar', 40, 20).edits, {});
+const sketched = (...strokes) => strokes.reduce((edits, points) => addSketch(edits, 'front', { kind: 'line', points }, 'bar', 40, 20).edits, {});
 const wobbly = (points, seed = 7) => { let n = seed; const off = () => { n = (n * 16807) % 2147483647; return (n / 2147483647 - 0.5) * 14; }; return points.slice(1).flatMap((b, i) => { const a = points[i]; return Array.from({ length: 24 }, (_, k) => [a[0] + ((b[0] - a[0]) * k) / 24 + off(), a[1] + ((b[1] - a[1]) * k) / 24 + off()]); }).concat([points[points.length - 1]]); };
 
 test('rough strokes become what was meant', () => {
@@ -291,7 +293,7 @@ test('a joined frame stays joined when one bar moves', () => {
 });
 
 test('sloping bars are mitred, with the right lengths', () => {
-  const { edits } = addSketch({}, onSheet({}), 'front', { kind: 'corners', points: [[0, 0], [1000, 0], [500, 866.025]] }, 'bar', 40, 20);
+  const { edits } = addSketch({}, 'front', { kind: 'corners', points: [[0, 0], [1000, 0], [500, 866.025]] }, 'bar', 40, 20);
   const drawing = onSheet(edits);
   // Equal sides of 1000 on the middle line. The outside of a 40mm tube at a 60 degree corner is 2 x 20 x tan 60 longer.
   for (const piece of drawing.pieces) { assert.ok(Math.abs(piece.line.length - 1069) <= 1, piece.size); assert.match(piece.size, /cut 60 degrees/); }
@@ -324,7 +326,7 @@ test('bars that cross are cut, never put through each other', () => {
   const steel = drawing.pieces.reduce((sum, piece) => sum + piece.line.length * piece.quantity, 0);
   assert.equal(steel, 3 * 940 + 6 * 360);
   // Across a window guard, the new rail fits between the bars that are there.
-  const rail = addSketch({}, edited({}), 'front', { kind: 'line', points: [[12, 600], [1188, 600]] }, 'bar', 25, 12.5);
+  const rail = addSketch({}, 'front', { kind: 'line', points: [[12, 600], [1188, 600]] }, 'bar', 25, 12.5);
   const pieces = edited(rail.edits).pieces.filter((piece) => piece.label === 'Rail');
   assert.equal(pieces.reduce((sum, piece) => sum + piece.quantity, 0), 9);
   assert.deepEqual(edited(rail.edits).loose, []);
@@ -506,8 +508,9 @@ test('materials can be asked for in words', () => {
   assert.deepEqual(made('make it aluminium', readRequest('gate 3m').spec), { steel: 'aluminium' });
 });
 
-const volume = ({ points, triangles }) => triangles.reduce((sum, triangle) => { const [p, q, r] = triangle.map((i) => points[i]); return sum + (p[0] * (q[1] * r[2] - q[2] * r[1]) - p[1] * (q[0] * r[2] - q[2] * r[0]) + p[2] * (q[0] * r[1] - q[1] * r[0])) / 6; }, 0);
-const closed = ({ triangles }) => { const edges = new Map(); for (const [a, b, c] of triangles) for (const [x, y] of [[a, b], [b, c], [c, a]]) edges.set(`${x},${y}`, (edges.get(`${x},${y}`) ?? 0) + 1); return [...edges].every(([key, n]) => edges.get(key.split(',').reverse().join()) === n); };
+const sides = ({ points, triangles }) => Array.from({ length: triangles.length / 3 }, (_, i) => [0, 1, 2].map((k) => { const at = triangles[i * 3 + k] * 3; return points.slice(at, at + 3); }));
+const volume = (mesh) => sides(mesh).reduce((sum, [p, q, r]) => sum + (p[0] * (q[1] * r[2] - q[2] * r[1]) - p[1] * (q[0] * r[2] - q[2] * r[0]) + p[2] * (q[0] * r[1] - q[1] * r[0])) / 6, 0);
+const closed = ({ triangles }) => { const edges = new Map(); triangles.forEach((a, i) => { const key = `${a},${triangles[i % 3 === 2 ? i - 2 : i + 1]}`; edges.set(key, (edges.get(key) ?? 0) + 1); }); return [...edges].every(([key, n]) => edges.get(key.split(',').reverse().join()) === n); };
 
 test('every ready design joins into one closed solid, and no two of its pieces take up the same space', async () => {
   assert.equal(await loadKernel(), true);
@@ -515,7 +518,7 @@ test('every ready design joins into one closed solid, and no two of its pieces t
     const drawing = draw(model, startSizes(model), 1);
     const one = joined(drawing);
     assert.ok(one && closed(one) && volume(one) > 0, model.id);
-    assert.deepEqual(fitOf(drawing), { clashes: [], apart: [] }, model.id);
+    assert.deepEqual(fitOf(drawing), { clashes: [], apart: [], gone: [] }, model.id);
   }
 });
 
@@ -523,9 +526,9 @@ test('the kernel finds pieces that run into each other, and leaves ones that onl
   await loadKernel();
   const own = findModel('own');
   const box = { kind: 'box', x: 0, y: 0, w: 800, h: 600 };
-  const frame = addSketch({}, draw(own, startSizes(own), 1), 'front', box, 'bar', 40, 20).edits;
+  const frame = addSketch({}, 'front', box, 'bar', 40, 20).edits;
   assert.deepEqual(fitOf(draw(own, startSizes(own), 1, undefined, frame)).clashes, []);
-  const through = addSketch(frame, draw(own, startSizes(own), 1, undefined, frame), 'front', box, 'plate', 40, 20).edits;
+  const through = addSketch(frame, 'front', box, 'plate', 40, 20).edits;
   assert.equal(fitOf(draw(own, startSizes(own), 1, undefined, through)).clashes.length, 4);
 });
 
@@ -551,6 +554,10 @@ test('a shape cuts right through a bar, in the list, the weight, the link and th
   assert.deepEqual(draw(gate, back.sizes, 1, undefined, back.edits).pieces, cut.pieces);
   const across = { items: [{ ...edits.items[0], shape: 'square', w: 90, h: 30 }] };
   assert.equal(fitOf(draw(gate, sizes, 1, undefined, across)).apart.length, 1);
+  const all = draw(gate, sizes, 1, undefined, { items: [{ ...edits.items[0], shape: 'square', w: 90, h: 9000 }] });
+  assert.ok(fitOf(all).gone.length && !fitOf(all).apart.some((one) => fitOf(all).gone.includes(one)));
+  assert.doesNotMatch(stepFile(all, 'x', new Date(0)), /NaN|undefined/);
+  assert.ok(closed(joined(all)));
   assert.equal(draw(gate, sizes, 1, undefined, { items: [{ ...edits.items[0], x: 240, y: 200 }] }).missed.length, 1);
 });
 
@@ -573,4 +580,61 @@ test('holes stay in a plate that is made smaller by hand', () => {
   const plate = findModel('plate');
   const start = startSizes(plate);
   for (const w of [120, 260, 700]) for (const { flat } of draw(plate, start, 1, undefined, setMove({}, 'Plate~1', { w, h: 150 })).pieces) for (const hole of flat.holes) assert.ok(hole.x > hole.d / 2 && hole.y > hole.d / 2 && hole.x < flat.width - hole.d / 2 && hole.y < flat.height - hole.d / 2, `${w}`);
+});
+
+const near = (got, want, by, words) => assert.ok(Math.abs(got / want - 1) < by, `${words}: ${got} against ${want}`);
+const box = ([w, h, d]) => { const p = [[0, 0, 0], [w, 0, 0], [w, h, 0], [0, h, 0], [0, 0, d], [w, 0, d], [w, h, d], [0, h, d]]; return [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]].map((t) => t.map((i) => p[i])); };
+
+test('a broken 3D file is closed up, whatever is wrong with it', () => {
+  const whole = box([60, 40, 20]);
+  const cases = { whole, 'a side missing': whole.slice(2), 'one triangle missing': whole.slice(1), 'inside out': whole.map(([a, b, c]) => [a, c, b]), 'some turned over': whole.map(([a, b, c], i) => (i % 4 ? [a, b, c] : [a, c, b])), doubled: [...whole, ...whole] };
+  for (const [name, list] of Object.entries(cases)) { const made = mend(list.flat(2)); assert.ok(made && closed(made), name); near(volume(made), 48000, 1e-6, name); }
+  assert.equal(mend(whole.slice(2).flat(2)).gaps, 1);
+  assert.equal(mend([]), null);
+  assert.equal(mend(whole.slice(0, 1).flat(2)), null);
+  assert.equal(mend(Array.from({ length: 90 }, () => NaN)), null);
+});
+
+test('an STL is read, measured and closed', async () => {
+  await loadKernel();
+  const list = box([60, 40, 20]).slice(1);
+  const file = new DataView(new ArrayBuffer(84 + list.length * 50));
+  file.setUint32(80, list.length, true);
+  list.forEach((triangle, i) => triangle.flat().forEach((n, k) => file.setFloat32(96 + i * 50 + k * 4, n, true)));
+  const words = new TextEncoder().encode(`solid x\n${list.map((t) => `facet normal 0 0 0\nouter loop\n${t.map((p) => `vertex ${p.join(' ')}`).join('\n')}\nendloop\nendfacet`).join('\n')}\nendsolid`);
+  for (const bytes of [file.buffer, words.buffer]) { const found = checkFile(bytes); assert.deepEqual(found.span.map(Math.round), [60, 40, 20]); near(found.cm3, 48, 1e-5, 'volume'); assert.equal(found.gaps, 1); }
+  assert.equal(checkFile(new TextEncoder().encode('not a shape at all, only some words').buffer), null);
+});
+
+test('edges round the way a router cuts them, and only where there is room', async () => {
+  await loadKernel();
+  const plate = findModel('plate');
+  const sizes = { ...startSizes(plate), length: 300, width: 200, thickness: 10, holes: 0 };
+  const made = (move) => draw(plate, sizes, 1, undefined, setMove({}, 'Plate~1', move));
+  const drawing = made({ ease: 3 });
+  // Added up in thin layers, each one smaller by the curve.
+  let sum = 0;
+  for (let i = 0; i < 3000; i += 1) { const by = 3 - Math.sqrt(9 - (3 - (i + 0.5) / 1000) ** 2); sum += ((300 - 2 * by) * (200 - 2 * by)) / 1000; }
+  const solid = carved(drawing.solids[0]);
+  assert.ok(closed(solid));
+  near(volume(solid), 2 * sum + 300 * 200 * 4, 3e-4, 'volume');
+  const [piece] = drawing.pieces;
+  assert.match(piece.size, /edges rounded 3mm/);
+  assert.equal(piece.line, undefined);
+  near(piece.kg, (volume(solid) * 7850) / 1e9, 2e-3, 'weight');
+  assert.match(made({ ease: 5 }).pieces[0].size, /edges fully rounded/);
+  assert.match(made({ ease: 5, w: 22, h: 9 }).checks.join(), /too narrow/);
+  const back = fromQuery(new URLSearchParams(toQuery({ model: 'plate', sizes, units: 1, edits: setMove({}, 'Plate~1', { ease: 3 }) })));
+  assert.equal(back.edits.moved['Plate~1'].ease, 3);
+});
+
+test('thousands of holes stay quick, and a tube shorter than it is wide is still open along its run', async () => {
+  await loadKernel();
+  const n = 50;
+  const holes = Array.from({ length: n * n }, (_, i) => ({ x: 5 + 10 * (i % n), y: 5 + 10 * Math.floor(i / n), d: 6 }));
+  const start = performance.now();
+  const made = carved({ label: 'x', material: 'steel', at: [0, 0, 0], u: [500, 0, 0], v: [0, 500, 0], w: [0, 0, 5], holes });
+  assert.ok(performance.now() - start < 20000);
+  near(volume(made), 500 * 500 * 5 - n * n * Math.PI * 9 * 5, 2e-3, 'volume');
+  near(volume(carved({ label: 'x', material: 'steel', hollow: 2, at: [0, 0, 0], u: [50, 0, 0], v: [0, 20, 0], w: [0, 0, 50] })), (50 ** 2 - 46 ** 2) * 20, 1e-6, 'short tube');
 });

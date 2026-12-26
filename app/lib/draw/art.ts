@@ -5,6 +5,7 @@ import { combine } from './combine.ts';
 import { cornersOf, ways, type Drawing, type Flat, type Material, type Solid, type Vec, type View } from './models.ts';
 import { areaOf } from './shapes.ts';
 import { stuff } from './stuff.ts';
+import { dot } from './vec.ts';
 
 export type { View };
 
@@ -19,7 +20,6 @@ export type Box = { x: number; y: number; w: number; h: number };
 export const ink = { line: '#14152e', dim: '#2a2a72', quiet: '#4f5667' };
 const tonesOf = (id: Material) => (id === 'panel' ? ['#3b3f8f', '#2a2a72', '#1d1d57'] : stuff[id].tones);
 
-const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const unit = (a: Vec): Vec => { const n = Math.hypot(...a) || 1; return [a[0] / n, a[1] / n, a[2] / n]; };
 const mix = (a: Vec, b: Vec, t: number): Vec => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
@@ -200,7 +200,7 @@ function paint(drawing: Drawing, view: View | 'picture', place: (p: Vec) => Poin
 const flatten = ({ right, up }: Camera) => (p: Vec): Point => [dot(right, p), -dot(up, p)];
 const boundsOf = (drawing: Drawing) => { const all = drawing.solids.flatMap(cornersOf); if (!all.length) return { min: [0, 0, 0] as Vec, max: [0, 0, 0] as Vec }; return { min: [0, 1, 2].map((i) => Math.min(...all.map((c) => c[i]))) as Vec, max: [0, 1, 2].map((i) => Math.max(...all.map((c) => c[i]))) as Vec }; };
 
-export const say = (value: number) => String(Math.round(value));
+const say = (value: number) => String(Math.round(value));
 
 function across(x1: number, x2: number, y: number, label: string, size: number): Art[] {
   const tick = size * 0.45;

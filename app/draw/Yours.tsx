@@ -23,7 +23,7 @@ export default function Yours({ onOpen, onCopy, onFile, onSave }: { onOpen: (one
       return model ? [{ one, name: spec.name || model.name, art: pictureArt(draw(model, spec.sizes, 1, spec.holes, spec.edits), { x: 4, y: 4, w: 92, h: 72 }, 0.3) }] : [];
     } catch { return []; }
   }), [list, more]);
-  const pick = <><input ref={input} type="file" hidden accept=".qutlas,application/json" onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) onFile(file); }} /><button type="button" className="text-button" onClick={() => input.current?.click()}>Open a file</button></>;
+  const pick = <><input ref={input} type="file" hidden accept=".qutlas,.stl,application/json" onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) onFile(file); }} /><button type="button" className="text-button" onClick={() => input.current?.click()}>Open a file</button></>;
   if (!cards.length && !gone) return <p className="draw-open">{pick}</p>;
   return (
     <section className="draw-yours">

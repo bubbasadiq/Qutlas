@@ -1,9 +1,10 @@
 import type { Art } from '../lib/draw/art';
 import { askKernel } from './ask-kernel';
+import type { Mesh } from '../lib/draw/kernel';
 import type { Drawing } from '../lib/draw/models';
 
 // The drawing as a picture, for a chat or a report.
-export async function pngOf(art: Art[], title: string, size: string): Promise<Blob | null> {
+export function pngOf(art: Art[], title: string, size: string): Uint8Array | null {
   const [w, h, by] = [1600, 1200, 14];
   const canvas = document.createElement('canvas');
   canvas.width = w;
@@ -35,30 +36,22 @@ export async function pngOf(art: Art[], title: string, size: string): Promise<Bl
   pen.textAlign = 'right';
   pen.fillStyle = '#2a2a72';
   pen.fillText('qutlas.com', w - 70, h - 42);
-  return new Promise((done) => canvas.toBlob(done, 'image/png'));
+  // Not toBlob, which waits for the page to be idle and can take seconds beside a 3D view.
+  return Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), (letter) => letter.charCodeAt(0));
 }
 
-// The whole thing as one closed solid, for a 3D printer or a scale model. In millimetres, standing up.
-// Without the kernel, on a device too old for it, each piece goes in on its own.
-export async function stlOf(drawing: Drawing): Promise<Uint8Array> {
-  const one = await askKernel('joined', drawing);
-  const spots = one ? Float32Array.from(one.triangles.flat().flatMap((i) => one.points[i])) : await apartOf(drawing);
-  const count = spots.length / 9;
+// A closed solid for a 3D printer or a scale model. In millimetres.
+export function toStl({ points, triangles }: Mesh): Uint8Array {
+  const count = triangles.length / 3;
   const file = new DataView(new ArrayBuffer(84 + count * 50));
   file.setUint32(80, count, true);
-  let at = 84;
-  for (let i = 0; i < spots.length; i += 9) {
-    at += 12; // direction left at zero, which every reader works out for itself
-    for (let k = 0; k < 9; k += 3) { file.setFloat32(at, spots[i + k], true); file.setFloat32(at + 4, -spots[i + k + 2], true); file.setFloat32(at + 8, spots[i + k + 1], true); at += 12; }
-    at += 2;
-  }
+  // Each triangle starts with its direction, left at zero, which every reader works out for itself.
+  triangles.forEach((corner, i) => { for (let k = 0; k < 3; k += 1) file.setFloat32(96 + Math.floor(i / 3) * 50 + (i % 3) * 12 + k * 4, points[corner * 3 + k], true); });
   return new Uint8Array(file.buffer);
 }
-async function apartOf(drawing: Drawing): Promise<Float32Array> {
-  const [THREE, { shapeOf }] = await Promise.all([import('three'), import('./Model3D')]);
-  const sets = drawing.solids.filter((solid) => solid.material !== 'panel').map((solid) => { const shape = shapeOf(THREE, solid); const plain = shape.index ? shape.toNonIndexed() : shape; return plain.getAttribute('position').array as Float32Array; });
-  const all = new Float32Array(sets.reduce((sum, set) => sum + set.length, 0));
-  let at = 0;
-  for (const set of sets) { all.set(set, at); at += set.length; }
-  return all;
+
+// The whole drawing as one, standing up. Null if the kernel cannot be reached.
+export async function stlOf(drawing: Drawing): Promise<Uint8Array | null> {
+  const one = await askKernel('joined', drawing);
+  return one && toStl({ ...one, points: one.points.map((_, i, all) => (i % 3 === 0 ? all[i] : i % 3 === 1 ? -all[i + 1] : all[i - 1])) });
 }

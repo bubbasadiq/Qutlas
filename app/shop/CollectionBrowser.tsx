@@ -14,7 +14,7 @@ const sortOptions: [SortKey, string][] = [
   ['name', 'Name, A to Z'],
 ];
 
-export function sortCards(products: ProductCard[], sort: SortKey) {
+function sortCards(products: ProductCard[], sort: SortKey) {
   const price = (product: ProductCard) => Number(product.priceRange.minVariantPrice.amount);
   if (sort === 'price-asc') return [...products].sort((a, b) => price(a) - price(b));
   if (sort === 'price-desc') return [...products].sort((a, b) => price(b) - price(a));
@@ -22,7 +22,7 @@ export function sortCards(products: ProductCard[], sort: SortKey) {
   return products;
 }
 
-export function SortControl({ value, onChange, featuredLabel = 'Featured' }: { value: SortKey; onChange: (value: SortKey) => void; featuredLabel?: string }) {
+function SortControl({ value, onChange, featuredLabel = 'Featured' }: { value: SortKey; onChange: (value: SortKey) => void; featuredLabel?: string }) {
   return (
     <label className="shop-sort">
       <span>Sort by</span>

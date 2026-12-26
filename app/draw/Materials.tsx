@@ -5,7 +5,7 @@ import { draw, type Edits, type Model, type Sizes } from '../lib/draw/models';
 import { choices, stuff, type Group, type Stuff } from '../lib/draw/stuff';
 import Dialog from './Dialog';
 
-export const weightOf = (kg: number) => (kg >= 1000 ? `${(kg / 1000).toFixed(1)} tonnes` : kg >= 20 ? `${Math.round(kg)}kg` : `${kg.toFixed(1)}kg`);
+export const weightOf = (kg: number) => (kg >= 1000 ? `${(kg / 1000).toFixed(1)} tonnes` : kg >= 20 ? `${Math.round(kg)}kg` : kg >= 1 ? `${kg.toFixed(1)}kg` : `${Math.round(kg * 1000)}g`);
 
 // The same design in every material it could be made of, side by side.
 export default function Materials({ model, sizes, edits, groups, onUse, onClose }: { model: Model; sizes: Sizes; edits: Edits; groups: Group[]; onUse: (group: Group, id: Stuff) => void; onClose: () => void }) {

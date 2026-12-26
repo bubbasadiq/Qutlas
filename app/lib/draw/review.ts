@@ -1,7 +1,7 @@
 // Comments and sign-off. They travel inside the drawing's own link and file, so no account or server is needed.
-import type { View } from './job.ts';
+import type { View } from './solid.ts';
 
-export type Reply = { who: string; at: number; text: string }; // at: seconds since 1970
+type Reply = { who: string; at: number; text: string }; // at: seconds since 1970
 export type Note = Reply & { id: string; view?: View; x?: number; y?: number; done?: boolean; re?: Reply[] }; // view, x, y: where its pin sits, in mm
 export type Approval = { who: string; at: number; key: string }; // key: the exact design that was approved. Change anything and it no longer counts
 

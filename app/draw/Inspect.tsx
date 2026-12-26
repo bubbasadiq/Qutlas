@@ -46,7 +46,7 @@ export default function Inspect({ model, drawing, edits, ids, view, deep, onChan
   const rest = edits.made?.[kind] ?? kind;
   const options = part ? choices(part.kind === 'board' && kind === 'steel' ? 'plate' : model, kind).filter((one) => part.kind === 'board' || stuff[one].bars) : [];
   const own = part ? item?.m ?? edits.moved?.[part.id]?.m : undefined;
-  const keep = (change: { m?: Stuff; fill?: Fill; t?: number }) => { if (item) set(change as Partial<ShapeItem>); else if (id) onChange(setMove(edits, id, change)); };
+  const keep = (change: { m?: Stuff; fill?: Fill; t?: number; ease?: number }) => { if (item) set(change as Partial<ShapeItem>); else if (id) onChange(setMove(edits, id, change)); };
   const swap = (to: string) => { const next = to as Stuff | ''; const t = part?.kind === 'board' ? part.t : 0; keep({ m: next || undefined, ...(t && !stuff[next || kind].sheet.includes(t) ? { t: thickOf(next || kind, t) } : {}) }); };
   const fill = part?.kind === 'board' ? part.fill : undefined;
   const least = part?.kind === 'board' && isMetal(madeOf) ? Math.max(5, part.t) : 8; // a hole smaller than the plate is thick does not cut cleanly
@@ -94,6 +94,7 @@ export default function Inspect({ model, drawing, edits, ids, view, deep, onChan
           {across && part?.kind === 'board' && <Field label="Thickness"><select value={part.t} onChange={(event) => onChange(setMove(edits, id, { t: Number(event.target.value) }))}>{[...new Set([part.t, ...stuff[madeOf].sheet])].sort((a, b) => a - b).map((t) => <option key={t} value={t}>{t} mm</option>)}</select></Field>}
           {shape && shape.shape !== 'own' && !shape.wood && <Num label={lines.includes(shape.shape) ? 'Strip' : 'Outline'} value={shape.band ?? 0} least={lines.includes(shape.shape) ? 4 : 0} most={400} onChange={(band) => set({ band })} />}
           {(shape?.shape === 'square' || (across && part?.kind === 'board' && !part.cut.disc)) && <Num label="Rounded corners" value={shape ? shape.corner ?? 0 : part?.kind === 'board' ? part.cut.corner ?? 0 : 0} least={0} most={600} onChange={(corner) => (shape ? set({ corner }) : onChange(setMove(edits, id, { corner })))} />}
+          {part?.kind === 'board' && !fill && <Field label="Edges"><select value={Math.min(part.ease ?? 0, part.t / 2)} onChange={(event) => keep({ ease: Number(event.target.value) })}><option value={0}>Sharp</option>{[2, 5, 10].filter((r) => r < part.t / 2).map((r) => <option key={r} value={r}>{r} mm round</option>)}<option value={part.t / 2}>Full round</option></select></Field>}
           {item && <Num label="Turn" unit="°" value={item.turn ?? 0} least={-360} most={360} onChange={(turn) => set({ turn })} />}
         </div>
       )}

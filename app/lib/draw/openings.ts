@@ -1,5 +1,8 @@
 // The biggest ball that could pass through a gate, guard or railing, seen from the front. Found by filling a grid, so it is right however the bars were moved.
-import { cornersOf, scaled, plus, type Drawing } from './models.ts';
+import type { Drawing } from './models.ts';
+import { hullOf } from './shapes.ts';
+import { cornersOf } from './solid.ts';
+import { plus, scaled } from './vec.ts';
 
 export function widestOpening(drawing: Drawing): { d: number; x: number; y: number } | null {
   const all = drawing.solids.flatMap(cornersOf);
@@ -15,7 +18,7 @@ export function widestOpening(drawing: Drawing): { d: number; x: number; y: numb
     const U = scaled(u, 1 / Math.hypot(...u));
     const V = scaled(v, 1 / Math.hypot(...v));
     // A shape facing us is filled from its outline, anything else from its shadow.
-    const loops = Math.abs(deep[2]) > 0.99 * Math.hypot(...deep) ? [face ?? [[0, 0], [Math.hypot(...u), 0], [Math.hypot(...u), Math.hypot(...v)], [0, Math.hypot(...v)]] as [number, number][], ...(inner ?? [])].map((loop) => loop.map(([x, y]) => plus(at, plus(scaled(U, x), scaled(V, y))))) : [hull(cornersOf({ at, u, v, w: deep, face } as Parameters<typeof cornersOf>[0]).map((p) => [p[0], p[1]]))];
+    const loops = Math.abs(deep[2]) > 0.99 * Math.hypot(...deep) ? [face ?? [[0, 0], [Math.hypot(...u), 0], [Math.hypot(...u), Math.hypot(...v)], [0, Math.hypot(...v)]] as [number, number][], ...(inner ?? [])].map((loop) => loop.map(([x, y]) => plus(at, plus(scaled(U, x), scaled(V, y))))) : [hullOf(cornersOf({ at, u, v, w: deep, face } as Parameters<typeof cornersOf>[0]).map((p) => [p[0], p[1]]))];
     const ys = loops.flat().map((p) => p[1]);
     for (let j = Math.max(0, Math.floor((Math.min(...ys) - y0) / step)); j < Math.min(h, Math.ceil((Math.max(...ys) - y0) / step)); j += 1) {
       const y = y0 + (j + 0.5) * step;
@@ -53,10 +56,4 @@ export function widestOpening(drawing: Drawing): { d: number; x: number; y: numb
   for (let i = 1; i < field.length; i += 1) if (field[i] > field[best]) best = i;
   if (field[best] <= 0 || field[best] >= far / 2) return null;
   return { d: Math.round((2 * Math.sqrt(field[best]) - 1) * step), x: x0 + ((best % w) + 0.5) * step, y: y0 + (Math.floor(best / w) + 0.5) * step };
-}
-
-function hull(points: [number, number][]) {
-  const sorted = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  const half = (list: [number, number][]) => { const out: [number, number][] = []; for (const p of list) { while (out.length > 1) { const [a, b] = [out[out.length - 2], out[out.length - 1]]; if ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 0) break; out.pop(); } out.push(p); } return out.slice(0, -1); };
-  return [...half(sorted), ...half(sorted.reverse())];
 }

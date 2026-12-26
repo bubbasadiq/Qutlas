@@ -532,6 +532,9 @@ html:has(.draw-studio) { font-size: 87.5%; }
 .draw-knife input { flex: 1; min-width: 5rem; height: 2.4rem; margin: 0; accent-color: var(--navy); }
 .draw-pay:not(:has(.draw-total)) > button { max-width: none; }
 .draw-compare { justify-self: start; min-height: 2rem; margin-top: -.5rem; }
+.draw-weights { width: 100%; border-collapse: collapse; }
+.draw-weights th, .draw-weights td { padding: .55rem 0; border-top: 1px solid var(--line); font-weight: 400; text-align: left; }
+.draw-weights td { text-align: right; font-weight: 600; }
 .draw-stuff { display: grid; gap: .6rem; }
 .draw-stuff ul { display: grid; gap: .3rem; margin: 0 -.7rem; list-style: none; }
 .draw-stuff button { display: grid; grid-template-columns: 3rem minmax(0, 1fr) auto; align-items: center; gap: 1rem; width: 100%; padding: .7rem; border: 0; border-radius: 10px; background: none; line-height: 1.45; text-align: left; }

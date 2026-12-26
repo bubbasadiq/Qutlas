@@ -1,5 +1,6 @@
 // How bars drawn by hand meet. People draw to the middle of things. Steel stops at the face, so ends are cut back or run over to make real joints.
-import { ways, type BarItem, type Part, type View } from './job.ts';
+import type { BarItem, Part } from './job.ts';
+import { ways, type View } from './solid.ts';
 
 type Point = [number, number];
 type Line = { id: string; a: Point; b: Point; size: number; z: number; fixed: boolean };
