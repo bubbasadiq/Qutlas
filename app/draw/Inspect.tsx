@@ -1,14 +1,15 @@
 'use client';
 
 import { useState } from 'react';
-import { even, gapsOf, itemOf, itemRect, mirror, partRects, remove, repeat, setItem, setMove, shift, tubeSizes, wholeRect } from '../lib/draw/edit';
+import { even, gapsOf, itemOf, itemRect, joinRects, mirror, partRects, remove, repeat, resize, setItem, setMove, shift, tubeSizes, wholeRect } from '../lib/draw/edit';
 import { nameOf, ways, type Drawing, type Edits, type Item, type ShapeItem, type View } from '../lib/draw/models';
 import { lines } from '../lib/draw/shapes';
 import { sheetGauges } from '../lib/steel';
 import { Field } from '../request/parts';
+import { lengthTo } from './Editor';
 
 // Everything about the chosen piece, as numbers. What you type is what gets cut.
-export default function Inspect({ drawing, edits, ids, view, onChange, setChosen }: { drawing: Drawing; edits: Edits; ids: string[]; view: View; onChange: (edits: Edits) => void; setChosen: (ids: string[]) => void }) {
+export default function Inspect({ drawing, edits, ids, view, deep, onChange, setChosen }: { drawing: Drawing; edits: Edits; ids: string[]; view: View; deep: boolean; onChange: (edits: Edits) => void; setChosen: (ids: string[]) => void }) {
   const [many, setMany] = useState(3);
   const rects = partRects(drawing, view);
   const rectFor = (id: string) => { const item = itemOf(edits, id); return rects.get(id) ?? (item ? itemRect(item, view) : undefined); };
@@ -23,6 +24,7 @@ export default function Inspect({ drawing, edits, ids, view, onChange, setChosen
   const whole = wholeRect(drawing, view);
   const rect = list[0];
   const gaps = id ? gapsOf(rect, [...rects].filter(([other]) => other !== id).map(([, other]) => other)) : null;
+  const group = !id && ids.every((one) => itemOf(edits, one)) ? joinRects(list) : null;
   const slide = (dx: number, dy: number, dz = 0) => onChange(shift(edits, ids, view, dx, dy, dz));
   const set = (change: Partial<ShapeItem> & { length?: number; size?: number }) => onChange(setItem(edits, id!, change as Partial<Item>));
   const shape = item?.type === 'shape' ? item : undefined;
@@ -48,8 +50,9 @@ export default function Inspect({ drawing, edits, ids, view, onChange, setChosen
 
       {id && (
         <div className="draw-sizes">
-          {part?.kind === 'tube' && !part.mitre && <Num label="Length" value={part.length} least={20} most={6000} onChange={(length) => (item ? set({ length }) : onChange(setMove(edits, id, { run: length })))} />}
-          {part?.kind === 'slant' && item && <Num label="Length" value={(item as { length: number }).length} least={20} most={6000} onChange={(length) => set({ length })} />}
+          {part?.kind === 'tube' && !part.mitre && <Num label="Length" value={part.run ?? part.length} least={20} most={6000} onChange={(length) => onChange(lengthTo(edits, drawing, id, view, length))} />}
+          {part?.kind === 'slant' && item && <Num label="Length" value={part.run ?? Math.hypot(...part.to.map((n, i) => n - part.from[i]))} least={20} most={6000} onChange={(length) => onChange(lengthTo(edits, drawing, id, view, length))} />}
+          {deep && item?.type === 'bar' && item.view === 'front' && (item.turn ?? 0) % 180 === 0 && <Field label="Shelf on it"><select value={item.shelf ?? ''} onChange={(event) => onChange(setItem(edits, id, { shelf: (event.target.value || undefined) as 'wood' | 'steel' | undefined } as Partial<Item>))}><option value="">None</option><option value="wood">Board</option><option value="steel">Steel</option></select></Field>}
           {(part?.kind === 'tube' || part?.kind === 'slant') && <Field label="Tube"><select value={part.size} onChange={(event) => { const size = Number(event.target.value); if (item) set({ size }); else onChange(setMove(edits, id, { size })); }}>{tubeSizes.map((size) => <option key={size} value={size}>{size} mm</option>)}</select></Field>}
           {shape && <><Num label="Width" value={shape.w} least={10} most={2440} onChange={(w) => set(shape.shape === 'own' || shape.shape === 'circle' ? { w, h: Math.round((w * shape.h) / shape.w) } : { w })} />{shape.shape !== 'circle' && <Num label="Height" value={shape.h} least={10} most={2440} onChange={(h) => set(shape.shape === 'own' ? { h, w: Math.round((h * shape.w) / shape.h) } : { h })} />}</>}
           {across && !(part?.kind === 'board' && part.cut.disc) && <><Num label="Width" value={across.w} least={20} most={2440} onChange={(w) => onChange(setMove(edits, id, { w }))} /><Num label="Height" value={across.h} least={20} most={2440} onChange={(h) => onChange(setMove(edits, id, { h }))} /></>}
@@ -68,12 +71,21 @@ export default function Inspect({ drawing, edits, ids, view, onChange, setChosen
         </div>
       )}
 
-      <div className="draw-sizes">
+      {!id && group && (
+        <div className="draw-sizes">
+          <Num label="Width" value={group.w} least={20} most={12000} onChange={(w) => onChange(resize(edits, drawing, ids, view, { w }))} />
+          <Num label="Height" value={group.h} least={20} most={12000} onChange={(h) => onChange(resize(edits, drawing, ids, view, { h }))} />
+          <Num label="From left" value={group.x - whole.x} least={-2000} most={12000} onChange={(x) => slide(x - (group.x - whole.x), 0)} />
+          <Num label={view === 'top' ? 'From front' : 'From floor'} value={group.y - whole.y} least={-2000} most={12000} onChange={(y) => slide(0, y - (group.y - whole.y))} />
+        </div>
+      )}
+
+      <details className="draw-more"><summary>Repeat it</summary><div className="draw-sizes">
         <Num label="Repeat" unit="more" value={many} least={1} most={50} onChange={setMany} />
         <Num label="Every" value={every} least={1} most={6000} onChange={setEvery} />
         <Field label="Going"><select value={way} onChange={(event) => { const next = event.target.value as 'across' | 'up'; setWay(next); setEvery(Math.round((next === 'across' ? rect.w : rect.h) + 100)); }}><option value="across">Across</option><option value="up">{view === 'top' ? 'Back' : 'Up'}</option></select></Field>
         <div className="draw-acts draw-acts-end"><button type="button" onClick={() => { const made = repeat(edits, drawing, ids, view, many, way === 'across' ? every : 0, way === 'up' ? every : 0); onChange(made.edits); setChosen([...ids, ...made.ids]); }}>Repeat</button></div>
-      </div>
+      </div></details>
     </div>
   );
 }

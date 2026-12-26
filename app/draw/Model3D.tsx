@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Drawing, Solid } from '../lib/draw/models';
 import type * as Three from 'three';
 
-export type Handle = { key: string; label: string; value: number } | null; // left to right, up, and front to back
+export type Handle = { key: string; label: string; value: number; words?: string } | null; // words: shown instead of the number. Left to right, up, and front to back
 type Look = { drawing: Drawing; shape: string; picked: string[]; apart: boolean };
 type Stage = { show: (look: Look) => void; hold: (axis: number, event: PointerEvent, value: number, change: (value: number) => void, done: () => void) => void; stop: () => void };
 
@@ -46,7 +46,7 @@ export default function Model3D({ drawing, name, shape, picked, apart, handles, 
             stage.current?.hold(axis, event.nativeEvent, handle.value, (value) => onPull(handle.key, value), () => { setPulling(-1); onPulled(); });
           }}
           onKeyDown={(event) => { const way = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[event.key]; if (way) { event.preventDefault(); onPull(handle.key, handle.value + way * 10); onPulled(); } }}>
-          {handle.value}
+          {handle.words ?? handle.value}
         </button>
       ))}
     </div>

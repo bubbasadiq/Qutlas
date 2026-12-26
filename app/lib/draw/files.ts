@@ -1,7 +1,8 @@
 // The files people can take away: a drawing (PDF), a cutting file (DXF) and a cut list (CSV). Made in the browser, nothing is uploaded.
 import { flatArt, ink, pictureArt, viewArt, viewSize, type Art, type Point } from './art.ts';
+import { partRects, wholeRect } from './edit.ts';
 import { BAR, SHEET, barPlans, sheetPlans } from './nest.ts';
-import type { Drawing, Flat, Piece } from './models.ts';
+import type { Drawing, Flat, Piece, View } from './models.ts';
 
 const cell = (value: string | number) => (/[",\n]/.test(String(value)) ? `"${String(value).replace(/"/g, '""')}"` : String(value));
 export const cutListCsv = (pieces: Piece[]) => [['Part', 'Material', 'Size', 'How many'], ...pieces.map((piece) => [piece.label, piece.material === 'steel' ? 'Mild steel' : 'Board', piece.size, piece.quantity])].map((row) => row.map(cell).join(',')).join('\r\n');
@@ -43,7 +44,7 @@ export function cuttingFile(pieces: Piece[]) {
   return `${out.join('\r\n')}\r\n`;
 }
 
-export type Sheet = { title: string; about: string; date: string };
+export type Sheet = { title: string; about: string; date: string; places?: boolean }; // places: list where each piece goes, for anything changed by hand
 const PAGE = { w: 297, h: 210, edge: 12 };
 
 // The drawing as A4 pages: the views, the cut list, then each flat part that has holes, bends or corners cut out.
@@ -69,9 +70,9 @@ export function drawingPages(drawing: Drawing, sheet: Sheet): Art[][] {
   const top = { x: area.x, y: area.y + rowA, w: colA, h: th * scale + padY };
   const name = (box: { x: number; y: number }, s: string) => text(box.x, box.y - 1, s, 3.2, { bold: true });
   pages.push([
-    name(front, 'Front'), ...viewArt(drawing, 'front', front, size, scale),
+    name(front, 'Front'), ...viewArt(drawing, 'front', front, size, scale, sheet.places ? tagsFor(drawing, 'front') : undefined),
     name(side, 'Side'), ...viewArt(drawing, 'side', side, size, scale),
-    name(top, 'From above'), ...viewArt(drawing, 'top', top, size, scale),
+    name(top, 'From above'), ...viewArt(drawing, 'top', top, size, scale, sheet.places ? tagsFor(drawing, 'top') : undefined),
     ...pictureArt(drawing, { x: area.x + colA + 10, y: area.y + rowA + 6, w: area.w - colA - 14, h: area.h - rowA - 8 }, 0.12),
   ]);
 
@@ -115,6 +116,7 @@ export function drawingPages(drawing: Drawing, sheet: Sheet): Art[][] {
     ]);
   }
 
+  if (sheet.places) pages.push(...placePages(drawing, bottom));
   pages.push(...planPages(drawing.pieces, bottom));
 
   pages.forEach((art, index) => {
@@ -123,6 +125,39 @@ export function drawingPages(drawing: Drawing, sheet: Sheet): Art[][] {
       text(edge, h - edge - 2, 'Qutlas', 5, { bold: true, fill: ink.dim }), text(edge + 24, h - edge - 2, sheet.title, 3.6, { bold: true }), text(edge + 24, h - edge + 2.6, sheet.about, 3),
       text(w - edge, h - edge - 2, `Sheet ${index + 1} of ${pages.length}, ${sheet.date}`, 3, { anchor: 'end' }), text(w - edge, h - edge + 2.6, 'All sizes in millimetres. Check before cutting.', 3, { anchor: 'end' }));
   });
+  return pages;
+}
+
+// The pieces worth a number: those placed by hand, in the view they were placed in.
+const numbered = (drawing: Drawing) => drawing.parts.filter((part) => part.item);
+function tagsFor(drawing: Drawing, view: View) {
+  const rects = partRects(drawing, view);
+  return numbered(drawing).flatMap((part, i) => { const rect = rects.get(part.id); return rect && part.item!.view === view ? [{ x: rect.x + rect.w / 2, y: rect.y + rect.h / 2, n: i + 1 }] : []; });
+}
+
+// Every piece with its distance from the left and the floor, to its own edges.
+function placePages(drawing: Drawing, bottom: number): Art[][] {
+  const { w, edge } = PAGE;
+  const pages: Art[][] = [];
+  const columns = [edge, edge + 14, edge + 74, edge + 176, edge + 206, edge + 236] as const;
+  let page: Art[] = [];
+  let y = Infinity;
+  const line = (values: string[], bold = false) => values.forEach((s, i) => page.push({ k: 'text', x: columns[i], y: y + 4.4, s, size: 3.2, bold }));
+  const whole = { front: wholeRect(drawing, 'front'), top: wholeRect(drawing, 'top') };
+  const rects = { front: partRects(drawing, 'front'), top: partRects(drawing, 'top') };
+  const list = numbered(drawing);
+  const rows = [...list.map((part, i) => [String(i + 1), part] as const), ...drawing.parts.filter((part) => !part.item && !/\/(back|side|shelf)$/.test(part.id)).map((part) => ['', part] as const)];
+  for (const [n, part] of rows) {
+    if (y + 6 > bottom) { page = [{ k: 'text', x: edge, y: edge + 6, s: 'Where each piece goes', size: 6, bold: true }]; pages.push(page); y = edge + 12; line(['', 'Piece', 'Size', 'From left', 'From floor', 'From front'], true); y += 6; }
+    const front = rects.front.get(part.id);
+    const top = rects.top.get(part.id);
+    if (!front || !top) continue;
+    const key = drawing.solids.find((solid) => solid.part === part.id)?.piece;
+    page.push({ k: 'poly', open: true, pts: [[edge, y], [w - edge, y]], stroke: '#ccd4db', w: 0.15 });
+    line([n, part.label.slice(0, 32), wrap(drawing.pieces.find((piece) => piece.key === key)?.size ?? '', 58)[0], one(front.x - whole.front.x), one(front.y - whole.front.y), one(top.y - whole.top.y)]);
+    y += 6;
+  }
+  if (drawing.parts.some((part) => part.id.endsWith('/back')) && page.length) page.push({ k: 'text', x: edge, y: y + 5, s: 'The back is the same as the front, joined by the side rails.', size: 3.2, fill: ink.quiet });
   return pages;
 }
 

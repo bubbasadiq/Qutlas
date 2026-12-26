@@ -345,6 +345,12 @@ function cabinet(s: Sizes, job: Job): Drawing {
 
 const flatThickness = (start: number, choices = thicknesses) => pick('thickness', 'Thickness', start, choices);
 
+// A blank sheet. Everything on it is drawn by hand.
+function ownDrawing(s: Sizes, job: Job): Drawing {
+  job.deep = s.deep;
+  return job.done();
+}
+
 export const models: Model[] = [
   { id: 'bracket', name: 'Bracket', many: 'brackets', words: /\b(brackets?|l[- ]?shape[ds]?|angle bracket)\b/, order: ['wall', 'arm', 'width'], pull: ['width', 'wall', 'arm'], build: bracket,
     params: [mm('wall', 'Up the wall', 150, 40, 600, 'height'), mm('arm', 'Arm', 200, 40, 600, 'length'), mm('width', 'Width', 50, 30, 600, 'width'), flatThickness(5, [2, 3, 4, 5, 6]), count('holes', 'Holes', 4, 0, 12), pick('hole', 'Hole size', 10, [6, 8, 10, 12, 14, 16, 18])] },
@@ -370,6 +376,8 @@ export const models: Model[] = [
     params: [pick('litres', 'Tank', 1000, [500, 1000, 2000, 3000], ['500 litres', '1000 litres', '2000 litres', '3000 litres']), mm('height', 'Height', 3000, 800, 6000, 'height', 50), mm('side', 'Top, each side', 1300, 700, 2400, 'width', 10), tubeChoice(75, [60, 75, 100])] },
   { id: 'solar', name: 'Solar frame', many: 'solar frames', words: /\b(solar( panels?)?( (frames?|stands?|racks?|mounts?|mounting|structures?|supports?))?)\b/, order: ['front'], pull: [null, 'front', null], build: solar,
     params: [count('panels', 'Panels', 4, 1, 8), mm('front', 'Front height', 400, 200, 2500, 'height', 10), pick('tilt', 'Tilt', 10, [5, 10, 15, 20], ['5 degrees', '10 degrees', '15 degrees', '20 degrees']), tubeChoice(50, [40, 50, 60])] },
+  { id: 'own', name: 'Your design', many: 'of your design', words: /(?!)/, order: [], pull: [null, null, 'deep'], build: ownDrawing,
+    params: [mm('deep', 'Front to back', 0, 0, 3000, 'depth', 10), pick('tube', 'Tube', 40, [20, 25, 40, 50, 60, 75])] },
   { id: 'frame', name: 'Frame', many: 'frames', words: /\b(frames?|grids?)\b/, order: ['width', 'height'], pull: ['width', 'height', null], build: frame,
     params: [mm('width', 'Width', 1200, 200, 6000, 'width', 10), mm('height', 'Height', 900, 200, 3000, 'height', 10), count('across', 'Bars across', 0, 0, 12), count('down', 'Bars down', 0, 0, 20), tubeChoice(25, [20, 25, 40, 50, 60]), pick('joint', 'Corners', 0, [0, 1], ['Square', 'Mitred'])] },
   { id: 'plate', name: 'Plate', many: 'plates', words: /\b(base ?plates?|discs?|disks?|round plates?|foot ?plates?|end ?plates?|flanges?|gussets?|plates?|sheets?)\b/, order: ['length', 'width'], pull: ['length', null, 'width'], build: basePlate,
@@ -393,6 +401,7 @@ export function settle(model: Model, sizes: Sizes): Sizes {
   if (model.id === 'table' || model.id === 'rack') for (const key of ['width', 'length', 'depth']) if (key in next) next[key] = Math.max(next[key], next.tube * 2 + 100);
   if (model.id === 'plate' && next.shape === 1) next.width = next.length = Math.min(next.length, 1220);
   if ('corner' in next) next.corner = Math.min(next.corner, Math.floor(Math.min(next.length, next.width) / 2));
+  if (model.id === 'own' && next.deep < next.tube * 2 + 20) next.deep = 0; // too shallow to have a front and a back
   if (model.id === 'channel') next.sides = Math.max(6 * next.thickness, Math.min(next.sides, Math.floor((1215 - next.width) / 2)));
   if (model.id === 'channel') next.width = Math.max(next.width, 8 * next.thickness);
   if (model.id === 'frame') {

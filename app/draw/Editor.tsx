@@ -2,18 +2,23 @@
 
 import { ChangeEvent, PointerEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { plainView } from '../lib/draw/art';
-import { addThing, asItem, gapsOf, itemOf, itemRect, partRects, remove, repeat, setItem, setMove, shift, wholeRect, type NewThing, type Rect } from '../lib/draw/edit';
+import { addSketch, addThing, asItem, depthFor, gapsOf, itemOf, itemRect, partRects, remove, repeat, setItem, setMove, sheetRect, shift, wholeRect, type NewThing, type Pen, type Rect } from '../lib/draw/edit';
 import { cornersOf, shapeNames, worldAt, ways, type Drawing, type Edits, type Item, type ShapeItem, type Solid, type Vec, type View } from '../lib/draw/models';
+import { barLine, endsOf, fromEnds, partLines } from '../lib/draw/joints';
+import { recognise, straighten, type Sketch } from '../lib/draw/sketch';
 import { areaOf, boxOf, shapeList, shapeOutline, turned, type Loop, type ShapeName } from '../lib/draw/shapes';
 import { trace, type Trace } from '../lib/draw/trace';
 
 type Look = { x: number; y: number; k: number }; // the middle of the screen in mm, and mm for each dot
+export type Underlay = { url: string; x: number; y: number; w: number; h: number; turn: number; sized: boolean }; // a picture to draw over: its middle, size and lean, in mm
 type Guide = { x?: number; y?: number };
 type Drag =
   | { kind: 'move'; from: [number, number]; base: Edits; rect: Rect; others: Rect[]; ids: string[]; started: boolean }
   | { kind: 'size'; from: [number, number]; base: Edits; id: string; sx: number; sy: number; rect: Rect; others: Rect[]; started: boolean }
   | { kind: 'turn'; base: Edits; id: string; started: boolean }
   | { kind: 'box'; from: [number, number]; to: [number, number]; keep: string[] }
+  | { kind: 'ink'; points: [number, number][]; tapped: string | null }
+  | { kind: 'rule'; from: [number, number]; to: [number, number] }
   | { kind: 'pan'; at: [number, number]; look: Look; moved: boolean };
 
 const viewNames: Record<View, string> = { front: 'Front', side: 'Side', top: 'Above' };
@@ -32,9 +37,10 @@ function shadow(solid: Solid, view: View): Loop[] {
   return [[...half(points), ...half([...points].reverse())]];
 }
 
-export default function Editor({ drawing, edits, view, setView, chosen, setChosen, onChange, mark, full, onFull, widest }: {
+export default function Editor({ drawing, edits, view, setView, chosen, setChosen, onChange, mark, full, onFull, widest, tube, tool, setTool, underlay, setUnderlay }: {
   drawing: Drawing; edits: Edits; view: View; setView: (view: View) => void; chosen: string[]; setChosen: (ids: string[]) => void;
   onChange: (edits: Edits, remember?: boolean) => void; mark: () => void; full: boolean; onFull: () => void; widest: { d: number; x: number; y: number } | null;
+  tube: number; tool: 'select' | 'draw'; setTool: (tool: 'select' | 'draw') => void; underlay: Underlay | null; setUnderlay: (underlay: Underlay | null) => void;
 }) {
   const svg = useRef<SVGSVGElement>(null);
   const [area, setArea] = useState<[number, number]>([0, 0]);
@@ -42,6 +48,12 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
   const [guides, setGuides] = useState<Guide[]>([]);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [open, setOpen] = useState<'' | 'shapes' | 'letters'>('');
+  const [pen, setPen] = useState<Pen>('bar');
+  const [ruled, setRuled] = useState<{ from: [number, number]; to: [number, number] } | null>(null); // a line drawn along something of known size
+  const [typed, setTyped] = useState('');
+  const sizing = Boolean(underlay && !underlay.sized);
+  const lines = useMemo(() => [...(edits.items ?? []).flatMap((item) => (item.type === 'bar' && item.view === view ? [barLine(item)] : [])), ...partLines(drawing.parts, view)], [edits, drawing, view]);
+  const empty = !drawing.solids.length;
   const fingers = useRef(new Map<number, [number, number]>());
   const before = useRef<string[]>(chosen); // what was chosen when the first finger went down
   const pinch = useRef<{ gap: number; look: Look; at: [number, number] } | null>(null);
@@ -60,7 +72,7 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
   const fit = useCallback((size = area) => {
     if (!size[0]) return;
     // Clear of the bars along the top and bottom.
-    const [side, top, low] = size[0] < 500 ? [28, 76, 96] : [56, 84, 104];
+    const [side, top, low] = size[0] < 500 ? [28, 76, 132] : [56, 84, 136];
     const k = Math.max(whole.w / Math.max(60, size[0] - side * 2), whole.h / Math.max(60, size[1] - top - low), 0.05);
     setLook({ k, x: whole.x + whole.w / 2, y: whole.y + whole.h / 2 - ((low - top) / 2) * k });
   }, [area, whole]);
@@ -105,6 +117,71 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
   };
   const stopsOf = (others: Rect[], axis: 'x' | 'y') => { const size = axis === 'x' ? 'w' : 'h'; return [whole, ...others].flatMap((rect) => [rect[axis], rect[axis] + rect[size], rect[axis] + rect[size] / 2]); };
 
+  const grid = k < 0.6 ? 5 : k < 8 ? 10 : 50;
+  const toGrid = (n: number) => Math.round(n / grid) * grid;
+  const closest = (value: number, stops: number[], reach: number) => stops.reduce<number | null>((best, stop) => (Math.abs(stop - value) < Math.min(reach, best === null ? Infinity : Math.abs(best - value)) ? stop : best), null);
+  // A point lands on the end of a bar, else on its middle line, else on a whole number.
+  const land = ([x, y]: [number, number]): { p: [number, number]; held: boolean } => {
+    const ends = lines.flatMap((line) => [line.a, line.b]);
+    const end = ends.map((p) => ({ p, d: Math.hypot(p[0] - x, p[1] - y) })).sort((a, b) => a.d - b.d)[0];
+    if (end && end.d < 18 * k) return { p: end.p, held: true };
+    for (const { a, b, size } of lines) {
+      const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+      const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+      const p: [number, number] = [a[0] + t * dx, a[1] + t * dy];
+      if (Math.hypot(p[0] - x, p[1] - y) < Math.max(18 * k, size / 2)) return { p: Math.abs(dx) < 0.5 ? [p[0], toGrid(p[1])] : Math.abs(dy) < 0.5 ? [toGrid(p[0]), p[1]] : p, held: true };
+    }
+    return { p: [closest(x, ends.map((p) => p[0]), 9 * k) ?? toGrid(x), closest(y, ends.map((p) => p[1]), 9 * k) ?? toGrid(y)], held: false };
+  };
+  // What the pen drew, tidied and joined to what is already there.
+  const meant = (points: [number, number][]): Sketch | null => {
+    const sketch = recognise(points, k);
+    if (!sketch) return null;
+    if (sketch.kind === 'line') {
+      const out: [number, number][] = [];
+      for (const raw of sketch.points) {
+        const last = out[out.length - 1];
+        const spot = land(raw);
+        if (!last) { out.push(spot.p); continue; }
+        const [sx, sy] = straighten(last, spot.held ? spot.p : raw, 9);
+        if (Math.abs(sy - last[1]) < 0.01) out.push([(spot.held && Math.abs(spot.p[1] - last[1]) < 14 * k ? spot.p[0] : null) ?? closest(sx, lines.filter((line) => Math.abs(line.a[0] - line.b[0]) < 0.5 && last[1] >= Math.min(line.a[1], line.b[1]) - 5 && last[1] <= Math.max(line.a[1], line.b[1]) + 5).map((line) => line.a[0]), 14 * k) ?? closest(sx, [...out, ...lines.flatMap((line) => [line.a, line.b])].map((p) => p[0]), 16 * k) ?? last[0] + toGrid(sx - last[0]), last[1]]);
+        else if (Math.abs(sx - last[0]) < 0.01) out.push([last[0], (spot.held && Math.abs(spot.p[0] - last[0]) < 14 * k ? spot.p[1] : null) ?? closest(sy, lines.filter((line) => Math.abs(line.a[1] - line.b[1]) < 0.5 && last[0] >= Math.min(line.a[0], line.b[0]) - 5 && last[0] <= Math.max(line.a[0], line.b[0]) + 5).map((line) => line.a[1]), 14 * k) ?? closest(sy, [...out, ...lines.flatMap((line) => [line.a, line.b])].map((p) => p[1]), 16 * k) ?? last[1] + toGrid(sy - last[1])]);
+        else out.push(spot.held ? spot.p : [toGrid(sx), toGrid(sy)]);
+      }
+      // Several runs in one go: make the outside of the steel a whole number, not its middle line.
+      if (pen === 'bar' && out.length > 2 && !sketch.points.some((p) => land(p).held)) for (const axis of [0, 1] as const) {
+        const over = overall(out, tube)[axis];
+        const [low, high] = [Math.min(...out.map((p) => p[axis])), Math.max(...out.map((p) => p[axis]))];
+        const by = toGrid(over) - over;
+        if (high - low > 5) for (const p of out) if (Math.abs(p[axis] - high) < 0.5) p[axis] += by;
+      }
+      return { kind: 'line', points: out.filter((p, i) => i === 0 || Math.hypot(p[0] - out[i - 1][0], p[1] - out[i - 1][1]) > 1) };
+    }
+    if (sketch.kind === 'box') {
+      // Whole numbers go on the outside of the steel, which is what people measure.
+      const half = pen === 'bar' ? tube / 2 : 0;
+      const xs = lines.flatMap((line) => (Math.abs(line.a[0] - line.b[0]) < 0.5 ? [line.a[0]] : [line.a[0], line.b[0]]));
+      const ys = lines.flatMap((line) => (Math.abs(line.a[1] - line.b[1]) < 0.5 ? [line.a[1]] : [line.a[1], line.b[1]]));
+      const side = (value: number, stops: number[], way: number) => closest(value, stops, 12 * k) ?? toGrid(value + way * half) - way * half;
+      const [x0, x1, y0, y1] = [side(sketch.x, xs, -1), side(sketch.x + sketch.w, xs, 1), side(sketch.y, ys, -1), side(sketch.y + sketch.h, ys, 1)];
+      return x1 - x0 > 5 && y1 - y0 > 5 ? { kind: 'box', x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+    }
+    if (sketch.kind === 'round') { const [w, h] = [Math.max(grid, toGrid(sketch.w)), Math.max(grid, toGrid(sketch.h))]; const [cx, cy] = [toGrid(sketch.x + sketch.w / 2), toGrid(sketch.y + sketch.h / 2)]; return { kind: 'round', x: cx - w / 2, y: cy - h / 2, w, h }; }
+    if (sketch.kind === 'corners') return { kind: 'corners', points: sketch.points.map((p) => land(p).p) };
+    return sketch;
+  };
+  const finish = (points: [number, number][]) => {
+    const sketch = meant(points);
+    if (!sketch || (sketch.kind === 'line' && sketch.points.length < 2)) return;
+    const box = 'points' in sketch ? boxOf([sketch.points]) : sketch;
+    const t = pen === 'bar' ? tube : pen === 'board' ? 18 : 5;
+    const flatKind = pen === 'bar' && (sketch.kind === 'round' || sketch.kind === 'curve' || sketch.kind === 'blob');
+    const z = depthFor(drawing, view, box, flatKind ? 5 : t, pen === 'cut' ? 'cut' : pen === 'bar' && !flatKind ? 'bar' : 'on');
+    const made = addSketch(edits, drawing, view, sketch, pen, tube, z);
+    onChange(made.edits);
+    setChosen(made.ids);
+  };
+
   const down = (event: PointerEvent<SVGSVGElement>) => {
     if (!look) return;
     setOpen('');
@@ -115,13 +192,16 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
     if (fingers.current.size === 2) {
       const [a, b] = [...fingers.current.values()];
       pinch.current = { gap: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, look, at: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
-      if (drag && !('started' in drag && drag.started)) setChosen(before.current);
+      if (drag && !('started' in drag && drag.started) && drag.kind !== 'ink') setChosen(before.current);
       setDrag(null);
       return;
     }
     before.current = chosen;
     const from = at(event);
     const target = event.target as Element;
+    setTyped('');
+    if (event.button !== 1 && sizing) { setRuled(null); setDrag({ kind: 'rule', from, to: from }); return; }
+    if (event.button !== 1 && tool === 'draw') { setDrag({ kind: 'ink', points: [from], tapped: target.getAttribute('data-part') }); return; }
     const handle = target.getAttribute('data-handle');
     const others = (ids: string[]) => [...rects].filter(([id]) => !ids.includes(id)).map(([, rect]) => rect);
     if (handle && chosen.length === 1) {
@@ -161,6 +241,13 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
     const begin = () => { if (!('started' in drag) || drag.started) return; mark(); setDrag({ ...drag, started: true }); };
     if (drag.kind === 'pan') { setLook({ ...drag.look, x: drag.look.x - (event.clientX - drag.at[0]) * k, y: drag.look.y + (event.clientY - drag.at[1]) * k }); if (!drag.moved && Math.hypot(event.clientX - drag.at[0], event.clientY - drag.at[1]) > 5) setDrag({ ...drag, moved: true }); return; }
     const [x, y] = at(event);
+    if (drag.kind === 'ink') {
+      // Fast strokes arrive as several points at once.
+      const more = (event.nativeEvent.getCoalescedEvents?.() ?? []).map(at);
+      setDrag((now) => (now?.kind === 'ink' ? { ...now, points: [...now.points, ...(more.length ? more : [[x, y] as [number, number]])] } : now));
+      return;
+    }
+    if (drag.kind === 'rule') { setDrag({ ...drag, to: [x, y] }); return; }
     if (drag.kind === 'box') { setDrag({ ...drag, to: [x, y] }); return; }
     if (drag.kind === 'turn') {
       const item = itemOf(drag.base, drag.id)!;
@@ -192,6 +279,15 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
     // Stretching: the far side stays where it is.
     const { rect: r, sx, sy, id } = drag;
     const item = itemOf(drag.base, id);
+    if (item?.type === 'bar' && item.join) { // its end goes where a pen would put it
+      const ends = endsOf(item);
+      const still = ends[sx > 0 ? 0 : 1];
+      const free = ends[sx > 0 ? 1 : 0];
+      const spot = land([free[0] + dx, free[1] + dy]);
+      const to = event.altKey ? [free[0] + dx, free[1] + dy] as [number, number] : straighten(still, spot.p, spot.held ? 1 : 5);
+      if (Math.hypot(to[0] - still[0], to[1] - still[1]) > 20) onChange(setItem(drag.base, id, sx > 0 ? fromEnds(still, to) : fromEnds(to, still)), false);
+      return;
+    }
     const plain = !((item?.turn ?? 0) % 90);
     const gx = sx && plain ? snap([(sx > 0 ? r.x + r.w : r.x) + dx], stopsX, event.altKey) : { by: 0, to: undefined };
     const gy = sy && plain ? snap([(sy > 0 ? r.y + r.h : r.y) + dy], stopsY, event.altKey) : { by: 0, to: undefined };
@@ -202,6 +298,12 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
   const up = (event: PointerEvent<SVGSVGElement>) => {
     fingers.current.delete(event.pointerId);
     if (fingers.current.size < 2) pinch.current = null;
+    if (drag?.kind === 'ink') {
+      const travel = boxOf([drag.points]);
+      if (Math.hypot(travel.w, travel.h) < 12 * k) setChosen(drag.tapped ? [drag.tapped] : []);
+      else finish(drag.points);
+    }
+    if (drag?.kind === 'rule' && Math.hypot(drag.to[0] - drag.from[0], drag.to[1] - drag.from[1]) > 20 * k) setRuled({ from: drag.from, to: drag.to });
     if (drag?.kind === 'pan' && !drag.moved && event.button !== 1) setChosen([]);
     if (drag?.kind === 'box') {
       const [x0, x1] = [Math.min(drag.from[0], drag.to[0]), Math.max(drag.from[0], drag.to[0])];
@@ -215,6 +317,12 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
 
   const keys = (event: React.KeyboardEvent) => {
     if ((event.target as Element).closest('input,select,textarea')) return;
+    // Draw a line, type its length, press Enter.
+    if (/^[\d.]$/.test(event.key) && chosen.length === 1 && !event.ctrlKey && !event.metaKey) { event.preventDefault(); setTyped((now) => (now + event.key).slice(0, 7)); return; }
+    if (typed && event.key === 'Backspace') { event.preventDefault(); setTyped(typed.slice(0, -1)); return; }
+    if (typed && event.key === 'Enter') { event.preventDefault(); const to = Number(typed); if (to >= 5 && to <= 6000) onChange(lengthTo(edits, drawing, chosen[0], view, to)); setTyped(''); return; }
+    if (event.key.toLowerCase() === 'v') setTool('select');
+    if (event.key.toLowerCase() === 'p') setTool('draw');
     const by = event.shiftKey ? 50 : 5;
     const step = ({ ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, by], ArrowDown: [0, -by] } as Record<string, [number, number]>)[event.key];
     if (step && chosen.length) { event.preventDefault(); onChange(shift(edits, chosen, view, ...step)); }
@@ -239,17 +347,20 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
   const onePart = drawing.parts.find((part) => part.id === one);
   const facing = oneItem ? oneItem.view === view : true;
   const gaps = one && oneRect && !drag?.kind.match(/turn|box|pan/) ? gapsOf(oneRect, [...rects].filter(([id]) => id !== one).map(([, rect]) => rect)) : null;
-  const handles = one && oneRect && facing ? handlesFor(drawing, edits, one, view, oneRect) : [];
+  const handles = one && oneRect && facing && tool === 'select' && !sizing ? handlesFor(drawing, edits, one, view, oneRect) : [];
+  const ghost = drag?.kind === 'ink' ? meant(drag.points) : null;
   const X = (x: number) => (x - (look?.x ?? 0)) / k + area[0] / 2;
   const Y = (y: number) => ((look?.y ?? 0) - y) / k + area[1] / 2;
   const canCut = drawing.parts.some((part) => part.kind === 'board' && Math.abs(part.u[ways[view].into]) < 0.01 && Math.abs(part.v[ways[view].into]) < 0.01);
 
   return (
     <div className="draw-edit" onKeyDown={keys}>
-      <svg ref={svg} tabIndex={0} className="draw-canvas-2d" role="application" aria-label="Editor. Tap a piece to change it." onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+      <svg ref={svg} tabIndex={0} className={sizing || tool === 'draw' ? 'draw-canvas-2d is-pen' : 'draw-canvas-2d'} role="application" aria-label="Editor. Tap a piece to change it." onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
         {look && (
           <>
             <Grid look={look} area={area} />
+            {underlay && <image href={underlay.url} x={X(underlay.x) - underlay.w / k / 2} y={Y(underlay.y) - underlay.h / k / 2} width={underlay.w / k} height={underlay.h / k} preserveAspectRatio="none" opacity={sizing ? 0.9 : 0.45} transform={`rotate(${underlay.turn} ${X(underlay.x)} ${Y(underlay.y)})`} />}
+            {empty && !underlay && <line className="draw-floor" x1={X(0)} x2={X(sheetRect.w)} y1={Y(0)} y2={Y(0)} />}
             <g transform={`translate(${area[0] / 2 - look.x / k} ${area[1] / 2 + look.y / k}) scale(${1 / k})`}>
               {art.map((item, index) => (item.k === 'poly' ? <path key={index} d={`M${item.pts.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L')}${item.open ? '' : 'Z'}`} fill={item.fill ?? 'none'} stroke={item.stroke} strokeWidth="1.1" vectorEffect="non-scaling-stroke" strokeLinejoin="round" /> : null))}
               {cuts.map((item) => <path key={item.id} d={outlineIn(item, view)} className="draw-cut" vectorEffect="non-scaling-stroke" />)}
@@ -266,6 +377,11 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
                 {gaps.up ? <Gap a={[X(oneRect.x + oneRect.w / 2), Y(oneRect.y + oneRect.h)]} b={[X(oneRect.x + oneRect.w / 2), Y(oneRect.y + oneRect.h + gaps.up)]} value={gaps.up} /> : null}
               </g>
             )}
+            {drag?.kind === 'ink' && <path className="draw-ink" d={`M${drag.points.map(([x, y]) => `${X(x).toFixed(1)} ${Y(y).toFixed(1)}`).join('L')}`} />}
+            {ghost && <Ghost sketch={ghost} pen={pen} tube={tube} X={X} Y={Y} k={k} />}
+            {(drag?.kind === 'rule' || ruled) && (() => { const { from, to } = drag?.kind === 'rule' ? drag : ruled!; return <g className="draw-rule"><line x1={X(from[0])} y1={Y(from[1])} x2={X(to[0])} y2={Y(to[1])} /><circle cx={X(from[0])} cy={Y(from[1])} r="4" /><circle cx={X(to[0])} cy={Y(to[1])} r="4" /></g>; })()}
+            {typed && oneRect && <text className="draw-tag is-typed" x={X(oneRect.x + oneRect.w / 2)} y={Y(oneRect.y + oneRect.h) - 16}>{typed} mm</text>}
+            <Scale k={k} area={area} />
             {drag?.kind === 'box' && <rect className="draw-marquee" x={X(Math.min(drag.from[0], drag.to[0]))} y={Y(Math.max(drag.from[1], drag.to[1]))} width={Math.abs(drag.to[0] - drag.from[0]) / k} height={Math.abs(drag.to[1] - drag.from[1]) / k} />}
             {handles.map((handle) => (
               <g key={handle.name} transform={`translate(${X(handle.x) + handle.ox} ${Y(handle.y) + handle.oy})`} className={handle.name === 'turn' ? 'draw-handle is-turn' : 'draw-handle'}>
@@ -285,18 +401,93 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
         <Tool label="See it all" onClick={() => fit()}><path d="M5 9V5h4M15 5h4v4M19 15v4h-4M9 19H5v-4" /></Tool>
         <Tool label={full ? 'Leave full screen' : 'Full screen'} onClick={onFull}>{full ? <path d="M9 5v4H5M15 5v4h4M19 15h-4v4M5 15h4v4" /> : <path d="M13.5 5H19v5.500M19 5l-6.5 6.500M10.5 19H5v-5.500M5 19l6.5-6.5" />}</Tool>
       </div>
+      {empty && !drag && !underlay && tool === 'draw' && <p className="draw-hello">Draw a line, a box or a circle.</p>}
       {open === 'shapes' && <Shapes canCut={canCut} onPick={put} />}
       {open === 'letters' && <Letters canCut={canCut} onPick={put} />}
-      <div className="draw-tools" role="toolbar" aria-label="Add">
-        <Tool label="Upright bar" words="Upright" onClick={() => put({ type: 'bar', upright: true })}><path d="M10 4h4v16h-4z" /></Tool>
-        <Tool label="Cross bar" words="Cross" onClick={() => put({ type: 'bar', upright: false })}><path d="M4 10h16v4H4z" /></Tool>
-        <Tool label="Shapes" words="Shape" on={open === 'shapes'} onClick={() => setOpen(open === 'shapes' ? '' : 'shapes')}><path d="M12 3l2.6 5.8 6.2.600-4.7 4.2 1.4 6.200L12 16.500l-5.5 3.3 1.4-6.200L3.2 9.400l6.2-.600z" /></Tool>
+      {sizing && !ruled && <p className="draw-pop draw-ask-size">Draw along something you know the size of.</p>}
+      {sizing && ruled && <KnownSize onSize={(mm) => {
+        const [dx, dy] = [ruled.to[0] - ruled.from[0], ruled.to[1] - ruled.from[1]];
+        const by = mm / Math.hypot(dx, dy);
+        const lean = (Math.atan2(dy, dx) * 180) / Math.PI;
+        const level = Math.round(lean / 90) * 90;
+        const off = Math.abs(lean - level) < 12 ? lean - level : 0; // a photo taken slightly crooked is set straight
+        const middle = turned([(underlay!.x - ruled.from[0]) * by, (underlay!.y - ruled.from[1]) * by], -off);
+        const w = underlay!.w * by;
+        const h = underlay!.h * by;
+        setUnderlay({ ...underlay!, w, h, x: empty ? w / 2 : ruled.from[0] + middle[0], y: empty ? h / 2 : ruled.from[1] + middle[1], turn: underlay!.turn + off, sized: true });
+        setRuled(null);
+        setTool('draw');
+        if (empty) setLook({ x: w / 2, y: h / 2, k: Math.max(w / (area[0] - 40), h / (area[1] - 180), 0.05) });
+      }} />}
+      {tool === 'draw' && !open && !sizing && (
+        <div className="draw-pens" role="group" aria-label="Draw with">{([['bar', 'Bar'], ['plate', 'Plate'], ['board', 'Board'], ...(canCut ? [['cut', 'Cut out']] : [])] as [Pen, string][]).map(([name, words]) => <button key={name} type="button" aria-pressed={pen === name} onClick={() => setPen(name)}>{words}</button>)}</div>
+      )}
+      <div className="draw-tools" role="toolbar" aria-label="Tools">
+        <Tool label="Select and move" words="Select" on={tool === 'select' && !open} onClick={() => { setTool('select'); setOpen(''); }}><path d="M6 4l12 7.5-5.2 1.3L10 18z" /></Tool>
+        <Tool label="Draw by hand" words="Draw" on={tool === 'draw' && !open} onClick={() => { setTool('draw'); setOpen(''); }}><path d="M4 20l1-4.500L16.5 4l3.5 3.500L8.5 19zM14 6.500l3.5 3.5" /></Tool>
+        <Tool label="Shapes" words="Shape" on={open === 'shapes'} onClick={() => setOpen(open === 'shapes' ? '' : 'shapes')}><path d="M12 3l2.6 5.8 6.2.6-4.7 4.2 1.4 6.200L12 16.500l-5.5 3.3 1.4-6.200L3.2 9.400l6.2-.600z" /></Tool>
         <Tool label="Letters" words="Letters" on={open === 'letters'} onClick={() => setOpen(open === 'letters' ? '' : 'letters')}><path d="M5 6V4.500h14V6M12 4.500v15M9 19.500h6" /></Tool>
         <Picture canCut={canCut} onPick={put} />
-        <Tool label="Board" words="Board" onClick={() => put({ type: 'shape', shape: 'square', wood: true })}><path d="M3 8l12-3 6 4-12 3zM3 8v3l6 4 12-3V9M9 12v3" /></Tool>
+        <Under underlay={underlay} setUnderlay={(next) => { setUnderlay(next); setRuled(null); setOpen(''); }} at={look} area={area} />
       </div>
     </div>
   );
+}
+
+// The outside size of bars drawn along a line: half a bar more wherever a run lies along the edge.
+function overall(points: [number, number][], tube: number): [number, number] {
+  return ([0, 1] as const).map((axis) => {
+    const all = points.map((p) => p[axis]);
+    const [low, high] = [Math.min(...all), Math.max(...all)];
+    const lies = (edge: number) => points.some((p, i) => i > 0 && Math.abs(p[axis] - edge) < 0.5 && Math.abs(points[i - 1][axis] - edge) < 0.5);
+    return high - low + (lies(low) ? tube / 2 : 0) + (lies(high) ? tube / 2 : 0);
+  }) as [number, number];
+}
+
+// What the stroke will become, shown while the pen is still down.
+function Ghost({ sketch, pen, tube, X, Y, k }: { sketch: Sketch; pen: Pen; tube: number; X: (x: number) => number; Y: (y: number) => number; k: number }) {
+  const wide = pen === 'bar' ? Math.max(3, tube / k) : 2;
+  const half = pen === 'bar' ? tube / 2 : 0;
+  const tag = (x: number, y: number, words: string) => <text className="draw-tag" x={X(x)} y={Y(y) - 14 - half / k}>{words}</text>;
+  if (sketch.kind === 'line') return <g className="draw-ghost"><path d={`M${sketch.points.map(([x, y]) => `${X(x)} ${Y(y)}`).join('L')}`} strokeWidth={wide} />{sketch.points.length > 2 && pen === 'bar' ? tag((Math.min(...sketch.points.map((p) => p[0])) + Math.max(...sketch.points.map((p) => p[0]))) / 2, Math.max(...sketch.points.map((p) => p[1])), overall(sketch.points, tube).map(Math.round).join(' x ')) : sketch.points.slice(1).map((p, i) => { const q = sketch.points[i]; return <g key={i}>{tag((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, String(Math.round(Math.hypot(p[0] - q[0], p[1] - q[1]))))}</g>; })}</g>;
+  if (sketch.kind === 'box') return <g className="draw-ghost"><rect x={X(sketch.x)} y={Y(sketch.y + sketch.h)} width={sketch.w / k} height={sketch.h / k} strokeWidth={wide} />{tag(sketch.x + sketch.w / 2, sketch.y + sketch.h, `${Math.round(sketch.w + 2 * half)} x ${Math.round(sketch.h + 2 * half)}`)}</g>;
+  if (sketch.kind === 'round') return <g className="draw-ghost"><ellipse cx={X(sketch.x + sketch.w / 2)} cy={Y(sketch.y + sketch.h / 2)} rx={sketch.w / 2 / k} ry={sketch.h / 2 / k} strokeWidth="3" />{tag(sketch.x + sketch.w / 2, sketch.y + sketch.h, Math.abs(sketch.w - sketch.h) < 1 ? `${Math.round(sketch.w)} across` : `${Math.round(sketch.w)} x ${Math.round(sketch.h)}`)}</g>;
+  return <g className="draw-ghost"><path d={`M${sketch.points.map(([x, y]) => `${X(x)} ${Y(y)}`).join('L')}${sketch.kind === 'curve' ? '' : 'Z'}`} strokeWidth={sketch.kind === 'corners' ? wide : 3} /></g>;
+}
+
+// A length to judge by, since a blank sheet has none.
+function Scale({ k, area }: { k: number; area: [number, number] }) {
+  const mm = [10, 20, 50, 100, 200, 500, 1000, 2000].find((size) => size / k > 44) ?? 5000;
+  const [x, y] = [18, area[0] < 500 ? 72 : area[1] - 22];
+  return <g className="draw-scale"><path d={`M${x} ${y - 4}v8M${x} ${y}h${mm / k}M${x + mm / k} ${y - 4}v8`} /><text x={x + mm / k + 7} y={y + 4}>{mm >= 1000 ? `${mm / 1000}m` : `${mm}mm`}</text></g>;
+}
+
+function KnownSize({ onSize }: { onSize: (mm: number) => void }) {
+  const [text, setText] = useState('');
+  return <form className="draw-pop draw-letters" onSubmit={(event) => { event.preventDefault(); const mm = Number(text); if (mm > 0 && mm < 20000) onSize(mm); }}><input autoFocus inputMode="decimal" value={text} onChange={(event) => setText(event.target.value.replace(/[^\d.]/g, ''))} aria-label="How long is it, in millimetres" placeholder="How long is it? mm" /><button type="submit" className="primary-button">Set size</button></form>;
+}
+
+// A photo or scan of a sketch, laid under the drawing to follow.
+function Under({ underlay, setUnderlay, at, area }: { underlay: Underlay | null; setUnderlay: (underlay: Underlay | null) => void; at: Look | null; area: [number, number] }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [problem, setProblem] = useState(false);
+  const pick = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file || !at) return;
+    try {
+      const bitmap = await createImageBitmap(file);
+      const scale = Math.min(1, 2000 / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(bitmap.width * scale);
+      canvas.height = Math.round(bitmap.height * scale);
+      canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const by = Math.min((area[0] - 40) / canvas.width, (area[1] - 180) / canvas.height) * at.k;
+      setUnderlay({ url: canvas.toDataURL('image/jpeg', 0.85), x: at.x, y: at.y, w: canvas.width * by, h: canvas.height * by, turn: 0, sized: false });
+      setProblem(false);
+    } catch { setProblem(true); }
+  };
+  return <><input ref={input} type="file" hidden accept="image/*" onChange={pick} /><Tool label={problem ? 'That picture would not open. Use a PNG or JPG.' : underlay ? 'Take the picture away' : 'Draw over a photo of a sketch'} words={problem ? 'Try another' : underlay ? 'Clear' : 'Trace'} on={Boolean(underlay)} onClick={() => (underlay ? setUnderlay(null) : input.current?.click())}><path d="M4 7h3l1.5-2h7L17 7h3v12H4zM12 16.500a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" /></Tool></>;
 }
 
 const outlineIn = (item: ShapeItem, view: View) => {
@@ -468,6 +659,24 @@ function stretched(base: Edits, drawing: Drawing, id: string, view: View, sx: nu
     return setMove(base, id, { d, w: flat ? w : h, h: flat ? h : w });
   }
   return base;
+}
+
+// Sets the length of a bar, or the width of anything else, keeping its left or lower end where it is.
+export function lengthTo(edits: Edits, drawing: Drawing, id: string, view: View, to: number): Edits {
+  const item = itemOf(edits, id);
+  const part = drawing.parts.find((one) => one.id === id);
+  if (item?.type === 'bar') {
+    // The typed number is the finished piece. What is stored runs to the middle of its neighbours.
+    const now = part?.run ?? (part?.kind === 'tube' ? part.length : item.length);
+    const [a, b] = endsOf(item);
+    const long = item.length + to - now;
+    const by = long / item.length;
+    // An end that is joined stays put, so the free one moves.
+    const loose = (p: [number, number]) => !partLines(drawing.parts, view).concat((edits.items ?? []).flatMap((other) => (other.type === 'bar' && other.id !== id && other.view === item.view ? [barLine(other)] : []))).some((line) => { const [dx, dy] = [line.b[0] - line.a[0], line.b[1] - line.a[1]]; const t = Math.max(0, Math.min(1, ((p[0] - line.a[0]) * dx + (p[1] - line.a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(p[0] - line.a[0] - t * dx, p[1] - line.a[1] - t * dy) < line.size / 2 + 3; });
+    return long < 10 ? edits : setItem(edits, id, loose(a) && !loose(b) ? fromEnds([b[0] - (b[0] - a[0]) * by, b[1] - (b[1] - a[1]) * by], b) : fromEnds(a, [a[0] + (b[0] - a[0]) * by, a[1] + (b[1] - a[1]) * by]));
+  }
+  if (item) return setItem(edits, id, item.shape === 'circle' || item.shape === 'own' ? { w: to, h: Math.round((to * item.h) / item.w) } : { w: to });
+  return part?.kind === 'tube' && !part.mitre ? setMove(edits, id, { run: to }) : edits;
 }
 
 function sizeWords(drawing: Drawing, edits: Edits, id: string) {

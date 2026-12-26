@@ -59,6 +59,19 @@ function middle(shape: ShapeName): Loop {
 
 const fitTo = (loop: Loop, w: number, h: number, edge = 0): Loop => { const box = boxOf([loop]); return loop.map(([x, y]) => [edge + ((x - box.x) / box.w) * (w - 2 * edge), edge + ((y - box.y) / box.h) * (h - 2 * edge)]); };
 
+// A strip of steel along a line of any shape.
+export function stripOf(line: Loop, wide: number): Loop[] {
+  const parts = line.slice(1).map((b, i): MultiPolygon => {
+    const a = line[i];
+    const long = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const [nx, ny] = [(-(b[1] - a[1]) / long) * (wide / 2), ((b[0] - a[0]) / long) * (wide / 2)];
+    const cap: Loop = Array.from({ length: 12 }, (_, k) => [b[0] + (wide / 2) * Math.cos((k * Math.PI) / 6), b[1] + (wide / 2) * Math.sin((k * Math.PI) / 6)]);
+    const side: MultiPolygon = [[[[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny], [b[0] - nx, b[1] - ny], [a[0] - nx, a[1] - ny]]]];
+    return i < line.length - 2 ? polygonClipping.union(side, [[cap]]) : side;
+  });
+  return parts.length ? polygonClipping.union(parts[0], ...parts.slice(1)).flat().map((loop) => loop.slice(0, -1) as Loop) : [];
+}
+
 export type Outline = { shape: ShapeName; w: number; h: number; band?: number; corner?: number; flip?: boolean; loops?: Loop[] };
 
 export function shapeOutline(outline: Outline): MultiPolygon {

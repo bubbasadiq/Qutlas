@@ -12,12 +12,13 @@ const digits = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_
 const tight = (loops: Loop[]) => loops.map((loop) => loop.flat().map((n) => { const v = Math.round(Math.min(1, Math.max(0, n)) * 4000); return digits[v >> 6] + digits[v & 63]; }).join('')).join('.');
 const loose = (text: string): Loop[] => text.split('.').map((loop) => { const all = (loop.match(/../g) ?? []).map((pair) => (digits.indexOf(pair[0]) * 64 + digits.indexOf(pair[1])) / 4000); return Array.from({ length: Math.floor(all.length / 2) }, (_, i) => [all[i * 2], all[i * 2 + 1]]); });
 
-export function toQuery({ model, sizes, units, load, holes, edits }: Spec) {
+export function toQuery({ model, sizes, units, load, holes, edits, name }: Spec) {
   const start = startSizes(findModel(model)!);
   const query = new URLSearchParams({ part: model });
   for (const [key, value] of Object.entries(sizes)) if (value !== start[key]) query.set(key, String(value));
   if (units > 1) query.set('n', String(units));
   if (load) query.set('hold', String(load));
+  if (name) query.set('called', name.slice(0, 60));
   if (holes) query.set('at', holes.map((hole) => [hole.x, hole.y, hole.d].join('.')).join('_'));
   if (hasEdits(edits)) query.set('by', pack(JSON.stringify(edits, (key, value) => (key === 'loops' ? tight(value) : typeof value === 'number' ? Math.round(value * 1000) / 1000 : value))));
   return query.toString();
@@ -33,7 +34,7 @@ export function fromQuery(query: URLSearchParams): Spec | null {
   const holes = at?.split('_').slice(0, 200).map((item) => item.split('.').map(Number)).filter((item) => item.length === 3 && item.every((n) => Number.isFinite(n) && n > 0)).map(([x, y, d]) => ({ x, y, d }));
   const load = whole('hold', 100000);
   const edits = editsIn(query.get('by'));
-  return { model: model.id, sizes: settle(model, sizes), units: whole('n', 500) || 1, ...(load ? { load } : {}), ...(holes ? { holes } : {}), ...(edits ? { edits } : {}) };
+  return { model: model.id, sizes: settle(model, sizes), units: whole('n', 500) || 1, ...(load ? { load } : {}), ...(holes ? { holes } : {}), ...(edits ? { edits } : {}), ...(query.get('called') ? { name: query.get('called')!.slice(0, 60) } : {}) };
 }
 
 // A link can come from anyone, so only changes that make sense are let in.

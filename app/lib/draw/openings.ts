@@ -15,7 +15,7 @@ export function widestOpening(drawing: Drawing): { d: number; x: number; y: numb
     const U = scaled(u, 1 / Math.hypot(...u));
     const V = scaled(v, 1 / Math.hypot(...v));
     // A shape facing us is filled from its outline, anything else from its shadow.
-    const loops = Math.abs(deep[2]) > 0.99 * Math.hypot(...deep) ? [face ?? [[0, 0], [Math.hypot(...u), 0], [Math.hypot(...u), Math.hypot(...v)], [0, Math.hypot(...v)]] as [number, number][], ...(inner ?? [])].map((loop) => loop.map(([x, y]) => plus(at, plus(scaled(U, x), scaled(V, y))))) : [hull(cornersOf({ at, u, v, w: deep } as Parameters<typeof cornersOf>[0]).map((p) => [p[0], p[1]]))];
+    const loops = Math.abs(deep[2]) > 0.99 * Math.hypot(...deep) ? [face ?? [[0, 0], [Math.hypot(...u), 0], [Math.hypot(...u), Math.hypot(...v)], [0, Math.hypot(...v)]] as [number, number][], ...(inner ?? [])].map((loop) => loop.map(([x, y]) => plus(at, plus(scaled(U, x), scaled(V, y))))) : [hull(cornersOf({ at, u, v, w: deep, face } as Parameters<typeof cornersOf>[0]).map((p) => [p[0], p[1]]))];
     const ys = loops.flat().map((p) => p[1]);
     for (let j = Math.max(0, Math.floor((Math.min(...ys) - y0) / step)); j < Math.min(h, Math.ceil((Math.max(...ys) - y0) / step)); j += 1) {
       const y = y0 + (j + 0.5) * step;

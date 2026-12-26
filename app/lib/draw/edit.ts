@@ -1,6 +1,8 @@
 // Changing a drawing by hand. Every function takes the changes so far and gives back new ones, so undo is just going back.
 import { cornersOf, nameOf, tubes, ways, type BarItem, type Drawing, type Edits, type Item, type Move, type Part, type ShapeItem, type Vec, type View } from './models.ts';
-import { lines, turned, type ShapeName } from './shapes.ts';
+import { carried, endsOf, fromEnds } from './joints.ts';
+import { boxOf, lines, stripOf, turned, type Loop, type ShapeName } from './shapes.ts';
+import type { Sketch } from './sketch.ts';
 
 export type Rect = { x: number; y: number; w: number; h: number; near: number; far: number }; // across, up, and how deep it goes, all in mm
 type NewItem = Omit<BarItem, 'id'> | Omit<ShapeItem, 'id'>;
@@ -14,7 +16,9 @@ export function rectOf(points: Vec[], view: View): Rect {
   const [near, far] = range(into);
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, near, far };
 }
-export const wholeRect = (drawing: Drawing, view: View) => rectOf(drawing.solids.flatMap(cornersOf), view);
+// The sheet people start on, before there is anything to measure.
+export const sheetRect: Rect = { x: 0, y: 0, w: 2000, h: 1500, near: 0, far: 40 };
+export const wholeRect = (drawing: Drawing, view: View) => (drawing.solids.length ? rectOf(drawing.solids.flatMap(cornersOf), view) : sheetRect);
 // Where every piece is in this view.
 export function partRects(drawing: Drawing, view: View) {
   const points = new Map<string, Vec[]>();
@@ -48,12 +52,16 @@ export function shift(edits: Edits, ids: string[], view: View, dx: number, dy: n
   const { across, up, into } = ways[view];
   const d: Vec = [0, 0, 0];
   d[across] = dx; d[up] = dy; d[into] = dz;
+  // Bars joined to the ones being moved stay joined.
+  const bars = items(edits).filter((item): item is BarItem => item.type === 'bar');
+  const pulled = carried(bars.filter((bar) => bar.view === view), ids, dx, dy);
+  const start = pulled.size ? { ...edits, items: items(edits).map((item) => (pulled.has(item.id) ? ({ ...item, ...pulled.get(item.id) } as Item) : item)) } : edits;
   return ids.reduce((next, id) => {
     const item = itemOf(next, id);
     if (item) { const own = ways[item.view]; return setItem(next, id, { x: r1(item.x + d[own.across]), y: r1(item.y + d[own.up]), z: r1(item.z + d[own.into]) }); }
     const old = next.moved?.[id]?.d ?? [0, 0, 0];
     return setMove(next, id, { d: old.map((n, i) => r1(n + d[i])) as Vec });
-  }, edits);
+  }, start);
 }
 
 export const remove = (edits: Edits, ids: string[]): Edits => ({
@@ -153,6 +161,80 @@ export function gapsOf(rect: Rect, others: Rect[]) {
   };
 }
 
+// How far in something new should lie: in a cut-out's plate, on the face of the bars it crosses, or level with what is there.
+export function depthFor(drawing: Drawing, view: View, box: { x: number; y: number; w: number; h: number }, t: number, kind: 'bar' | 'on' | 'cut'): number {
+  const { into } = ways[view];
+  const rects = [...partRects(drawing, view)];
+  if (!rects.length) return t / 2;
+  const over = rects.filter(([, rect]) => rect.x < box.x + box.w && rect.x + rect.w > box.x && rect.y < box.y + box.h && rect.y + rect.h > box.y);
+  const nearest = (list: [string, Rect][]) => list.slice().sort((a, b) => (view === 'front' ? a[1].near - b[1].near : b[1].far - a[1].far))[0]?.[1];
+  if (kind === 'cut') { const face = nearest(over.filter(([id]) => drawing.parts.some((part) => part.id === id && part.kind === 'board' && Math.abs(part.u[into]) < 0.01 && Math.abs(part.v[into]) < 0.01))); if (face) return r1((face.near + face.far) / 2); }
+  const tubesOnly = rects.filter(([id]) => drawing.parts.some((part) => part.id === id && part.kind !== 'board'));
+  const face = nearest(over.length ? over : tubesOnly.length ? tubesOnly : rects)!;
+  if (kind === 'on') return r1(over.length ? (view === 'front' ? face.near - t / 2 : face.far + t / 2) : (face.near + face.far) / 2);
+  return r1((face.near + face.far) / 2);
+}
+
+// What a pen can leave behind.
+export type Pen = 'bar' | 'plate' | 'board' | 'cut';
+const PLATE = 5;
+export function addSketch(edits: Edits, drawing: Drawing, view: View, sketch: Sketch, pen: Pen, tube: number, z: number): { edits: Edits; ids: string[] } {
+  const bar = (a: [number, number], b: [number, number]) => ({ type: 'bar', view, z, size: tube, join: true, ...fromEnds(a, b) }) as NewItem;
+  const flat = (shape: ShapeName, box: { x: number; y: number; w: number; h: number }, more: object = {}) => ({ type: 'shape', shape, view, x: r1(box.x + box.w / 2), y: r1(box.y + box.h / 2), z, w: Math.max(5, Math.round(box.w)), h: Math.max(5, Math.round(box.h)), t: pen === 'board' ? 18 : PLATE, ...(pen === 'board' ? { wood: true } : {}), ...(pen === 'cut' ? { cut: true } : {}), ...more }) as NewItem;
+  const ownShape = (loop: Loop) => { const box = boxOf([loop]); return flat('own', box, { loops: [loop.map(([x, y]) => [r3((x - box.x) / box.w), r3((y - box.y) / box.h)])] }); };
+  if (pen === 'bar') {
+    if (sketch.kind === 'line') return add(edits, ...sketch.points.slice(1).map((p, i) => bar(sketch.points[i], p)));
+    if (sketch.kind === 'box') { const { x, y, w, h } = sketch; return add(edits, bar([x, y], [x + w, y]), bar([x, y + h], [x + w, y + h]), bar([x, y], [x, y + h]), bar([x + w, y], [x + w, y + h])); }
+    if (sketch.kind === 'corners') return add(edits, ...sketch.points.map((p, i) => bar(p, sketch.points[(i + 1) % sketch.points.length])));
+    if (sketch.kind === 'round') return add(edits, flat('circle', sketch, { band: 12 }));
+    // A free line is a strip cut from plate, following the pen.
+    const strip = stripOf(sketch.kind === 'blob' ? [...sketch.points, sketch.points[0]] : sketch.points, 12);
+    const box = boxOf(strip);
+    return add(edits, flat('own', box, { loops: strip.map((loop) => loop.map(([x, y]) => [r3((x - box.x) / box.w), r3((y - box.y) / box.h)])) }));
+  }
+  if (sketch.kind === 'box') return add(edits, flat('square', sketch));
+  if (sketch.kind === 'round') return add(edits, flat('circle', sketch));
+  if (sketch.kind === 'corners' || sketch.kind === 'blob') return add(edits, ownShape(sketch.points));
+  const strip = stripOf(sketch.points, pen === 'board' ? 90 : 12);
+  const box = boxOf(strip);
+  return add(edits, flat('own', box, { loops: strip.map((loop) => loop.map(([x, y]) => [r3((x - box.x) / box.w), r3((y - box.y) / box.h)])) }));
+}
+const r3 = (n: number) => Math.round(n * 10000) / 10000;
+
+// Makes the chosen pieces, or everything, a new width or height. Steel keeps its thickness: only lengths and places change.
+export function resize(edits: Edits, drawing: Drawing, ids: string[], view: View, to: { w?: number; h?: number }): Edits {
+  const rects = partRects(drawing, view);
+  const chosen = items(edits).filter((item) => ids.includes(item.id) && item.view === view);
+  if (!chosen.length) return edits;
+  const rect = joinRects(chosen.map((item) => rects.get(item.id) ?? itemRect(item, view)));
+  const points = chosen.flatMap((item): [number, number][] => (item.type === 'bar' ? endsOf(item) : [[item.x - item.w / 2, item.y - item.h / 2], [item.x + item.w / 2, item.y + item.h / 2]]));
+  const raw = boxOf([points]);
+  // The steel sticks out past the middle lines by the same amount however big it gets.
+  const by = [to.w && raw.w > 1 ? (to.w - (rect.w - raw.w)) / raw.w : 1, to.h && raw.h > 1 ? (to.h - (rect.h - raw.h)) / raw.h : 1].map((n) => Math.max(0.02, n));
+  const place = ([x, y]: [number, number]): [number, number] => [raw.x + Math.round((x - raw.x) * by[0]), raw.y + Math.round((y - raw.y) * by[1])]; // whole millimetres
+  return { ...edits, items: items(edits).map((item) => {
+    if (!chosen.includes(item)) return item;
+    if (item.type === 'bar') { const [a, b] = endsOf(item); return { ...item, ...fromEnds(place(a), place(b)) }; }
+    const [x, y] = place([item.x, item.y]);
+    const only = chosen.length === 1;
+    return { ...item, x: r1(x), y: r1(y), ...(only || !(item.shape === 'circle') ? { w: Math.max(5, r1(item.w * by[0])), h: Math.max(5, r1(item.h * by[1])) } : {}) };
+  }) };
+}
+export const joinRects = (list: Rect[]): Rect => { const x = Math.min(...list.map((one) => one.x)); const y = Math.min(...list.map((one) => one.y)); return { x, y, w: Math.max(...list.map((one) => one.x + one.w)) - x, h: Math.max(...list.map((one) => one.y + one.h)) - y, near: Math.min(...list.map((one) => one.near)), far: Math.max(...list.map((one) => one.far)) }; };
+
+// Pieces lying in exactly the same place, which would be paid for twice.
+export function doubled(drawing: Drawing): string[] {
+  const seen = new Map<string, string>();
+  const out: string[] = [];
+  for (const solid of drawing.solids) if (solid.part && !solid.seam) {
+    const all = cornersOf(solid);
+    const key = [0, 1, 2].flatMap((i) => { const n = all.map((p) => p[i]); return [Math.round(Math.min(...n) / 3), Math.round(Math.max(...n) / 3)]; }).join() + (solid.face?.length ?? 0);
+    const other = seen.get(key);
+    if (other && other !== solid.part) out.push(solid.part); else seen.set(key, solid.part);
+  }
+  return [...new Set(out)];
+}
+
 export type NewThing = { type: 'bar'; upright: boolean } | { type: 'shape'; shape: ShapeName; cut?: boolean; wood?: boolean; text?: string; loops?: ShapeItem['loops']; ratio?: number };
 
 // Puts something new in the middle, or where it was dropped, at a size that suits what is there.
@@ -175,7 +257,7 @@ export function addThing(edits: Edits, drawing: Drawing, view: View, thing: NewT
     const gaps = gapsOf({ x: x - 0.5, y: y - 0.5, w: 1, h: 1, near: z - 1, far: z + 1 }, [...rects.values()]);
     const [a, b] = thing.upright ? [gaps.down, gaps.up] : [gaps.left, gaps.right];
     const free = a !== null && b !== null;
-    const length = free ? Math.max(40, Math.round(a + b + 1)) : Math.round((thing.upright ? whole.h : whole.w) * 0.5);
+    const length = free ? Math.max(40, Math.round(a + b + 1)) : Math.max(40, Math.round((thing.upright ? whole.h : whole.w) * 0.5));
     const move = free ? (b - a) / 2 : 0;
     return add(edits, { type: 'bar', view, x: thing.upright ? x : r1(x + move), y: thing.upright ? r1(y + move) : y, z, turn: thing.upright ? 90 : 0, length: Math.min(6000, length), size: tube } as NewItem);
   }

@@ -1,6 +1,6 @@
 // Turns a drawing into lines, shapes and words. The screen and the PDF draw the same list, so they always match.
 import earcut from 'earcut';
-import { cornersOf, type Drawing, type Flat, type Solid, type Vec, type View } from './models.ts';
+import { cornersOf, ways, type Drawing, type Flat, type Solid, type Vec, type View } from './models.ts';
 
 export type { View };
 
@@ -167,7 +167,7 @@ function paint(drawing: Drawing, view: View | 'picture', place: (p: Vec) => Poin
 }
 
 const flatten = ({ right, up }: Camera) => (p: Vec): Point => [dot(right, p), -dot(up, p)];
-const boundsOf = (drawing: Drawing) => { const all = drawing.solids.flatMap(cornersOf); return { min: [0, 1, 2].map((i) => Math.min(...all.map((c) => c[i]))) as Vec, max: [0, 1, 2].map((i) => Math.max(...all.map((c) => c[i]))) as Vec }; };
+const boundsOf = (drawing: Drawing) => { const all = drawing.solids.flatMap(cornersOf); if (!all.length) return { min: [0, 0, 0] as Vec, max: [0, 0, 0] as Vec }; return { min: [0, 1, 2].map((i) => Math.min(...all.map((c) => c[i]))) as Vec, max: [0, 1, 2].map((i) => Math.max(...all.map((c) => c[i]))) as Vec }; };
 
 export const say = (value: number) => String(Math.round(value));
 
@@ -197,7 +197,8 @@ export function viewSize(drawing: Drawing, view: View): Point {
 }
 
 // One flat view, to scale, with its overall sizes and, from the front, the height of each level.
-export function viewArt(drawing: Drawing, view: View, box: Box, size: number, fixed?: number): Art[] {
+export function viewArt(drawing: Drawing, view: View, box: Box, size: number, fixed?: number, tags: { x: number; y: number; n: number }[] = []): Art[] {
+  if (!drawing.solids.length) return [];
   const { min, max } = boundsOf(drawing);
   const [realW, realH] = viewSize(drawing, view);
   const levels = view === 'front' ? levelsOf(drawing, min[1], realH) : [];
@@ -214,6 +215,11 @@ export function viewArt(drawing: Drawing, view: View, box: Box, size: number, fi
   const art = paint(drawing, view, (p) => { const [x, y] = flat(p); return [x0 + (x - ox) * scale, y0 + (y - oy) * scale]; }, size * 0.06);
   art.push(...across(x0, x0 + realW * scale, y0 - size * 0.9, say(realW), size));
   art.push(...upright(x0 - size * 0.9, y0, y0 + realH * scale, say(realH), size));
+  const { across: h, up: v } = ways[view];
+  for (const tag of tags) {
+    const [x, y] = [x0 + (tag.x - min[h]) * scale, y0 + (max[v] - tag.y) * scale];
+    art.push({ k: 'circle', x, y, r: size * 0.72, fill: ink.dim }, { k: 'text', x, y: y + size * 0.3, s: String(tag.n), size: size * 0.8, anchor: 'middle', bold: true, fill: '#ffffff' });
+  }
   for (const level of levels) {
     const y = y0 + (realH - level) * scale;
     const x = x0 + realW * scale;
@@ -233,6 +239,7 @@ function levelsOf(drawing: Drawing, floor: number, height: number) {
 
 // The part seen from the front right and above.
 export function pictureArt(drawing: Drawing, box: Box, line = 0.25): Art[] {
+  if (!drawing.solids.length) return [];
   const flat = flatten(cameras.picture);
   const all = drawing.solids.flatMap((solid) => cornersOf(solid).map(flat));
   const xs = all.map((p) => p[0]);

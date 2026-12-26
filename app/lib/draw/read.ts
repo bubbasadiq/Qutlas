@@ -1,10 +1,10 @@
 // Reads a request in plain words and turns it into a part and its sizes. No AI and no network, so it is instant and free.
 import { type ShapeName } from './shapes.ts';
 import { holds, strongEnough } from './strength.ts';
-import { addThing, hasEdits, partRects, remove, setItem, stretch, wholeRect } from './edit.ts';
+import { addThing, hasEdits, partRects, remove, resize, setItem, stretch, wholeRect } from './edit.ts';
 import { draw, findModel, models, settle, startSizes, type Model, type Edits, type Hole, type Param, type Sizes } from './models.ts';
 
-export type Spec = { model: string; sizes: Sizes; units: number; load?: number; holes?: Hole[]; edits?: Edits }; // load in kg; holes only when placed by hand
+export type Spec = { model: string; sizes: Sizes; units: number; load?: number; holes?: Hole[]; edits?: Edits; name?: string }; // load in kg; holes only when placed by hand
 export type Reading =
   | { kind: 'drawn'; spec: Spec; limited: string[]; notes: string[] } // limited: sizes brought back to what can be made
   | { kind: 'unclear' } // a change with nothing we recognise in it
@@ -74,7 +74,7 @@ function readSizes(model: Model, source: string, from: Sizes, fresh: boolean) {
       || take(/(\d+)\s*(?:shel(?:f|ves)|levels?|tiers?|layers?|steps?)/, (m) => { got.shelves = Number(m[1]); });
   }
   if (has('doors')) take(/(?:no|without)(?: any)? doors?|open front/, () => { got.doors = 0; }) || take(/(\d)\s*doors?/, (m) => { got.doors = Number(m[1]); }) || take(/with (?:a )?(doors?)/, (m) => { got.doors = m[1] === 'doors' ? 2 : 1; });
-  if (has('leaves')) take(/([12])\s*(?:leaf|leaves|panels?|sided?|swing)/, (m) => { got.leaves = Number(m[1]); }) || take(/double|twin/, () => { got.leaves = 2; }) || take(/single/, () => { got.leaves = 1; });
+  if (has('leaves')) take(/([12])\s*(?:leaf|leaves|panels?|sided?|swing)/, (m) => { got.leaves = Number(m[1]); }) || take(/double|twin/, () => { got.leaves = 2; }) || take(/single|sliding|slide/, () => { got.leaves = 1; });
   if (has('gap')) take(new RegExp(`(?:gaps?|spac(?:ing|ed)|centres?)\\s*(?:of|at|between bars|to|is)?\\s*${NUM}${UNIT}`), (m) => { got.gap = Number(m[1]) * (m[2] ? unitScale[m[2]] : 1); }) || take(new RegExp(`${NUM}${UNIT}\\s*(?:apart|gaps?|spacing|between)`), (m) => { got.gap = Number(m[1]) * (m[2] ? unitScale[m[2]] : 1); });
   if (has('thickness')) take(new RegExp(`${NUM}mm\\s*(?:thick(?:ness)?|gauge|plate|sheet|ply(?:wood)?|board|mdf|hdf|(?:mild )?steel|metal)`), (m) => { got.thickness = Number(m[1]); }) || take(new RegExp(`thick(?:ness)?\\s*(?:of|is|to)?\\s*${NUM}(?:mm)?`), (m) => { got.thickness = Number(m[1]); });
   if (has('litres')) take(/(\d+(?:\.\d+)?)\s*(?:l|lt?rs?|litres?|liters?)\b/, (m) => { got.litres = Number(m[1]); });
@@ -142,11 +142,13 @@ function readSizes(model: Model, source: string, from: Sizes, fresh: boolean) {
   });
 
   // A small size on its own next to a plate or bracket is its thickness: "200 x 150, 6mm".
-  if (has('thickness') && !('thickness' in got)) take(new RegExp(`(?<![\\dx.])${NUM}mm\\b`), (m) => { if (Number(m[1]) <= 25) got.thickness = Number(m[1]); });
+  if (has('thickness') && !('thickness' in got)) take(new RegExp(`(?<![\\dx.])(\\d(?:\\.\\d+)?|1\\d|2[0-5])mm\\b`), (m) => { got.thickness = Number(m[1]); });
 
-  // One size on its own: "a 3m gate".
+  // One size on its own: "a 3m gate". A square thing is that size both ways.
   const first = model.order.find((key) => !(key in got));
   if (first && (fresh || !Object.keys(got).length)) take(new RegExp(`(?<![\\dx.])${NUM}(mm|cm|m|ft|in)\\b`), (m) => { got[first] = toMm(m[1], m[2]); });
+  const [one, two] = model.order;
+  if (/\bsquare\b(?! ?(?:tube|pipe|corner|hollow|bar|section))/.test(source) && two && one in got && !(two in got)) got[two] = got[one];
   return got;
 }
 
@@ -186,6 +188,7 @@ function findNamed(clean: string): Model | undefined {
   if (/bracket/.test(clean)) return findModel('bracket');
   if (/\b(steel|metal|iron)\b/.test(clean) && /\bshel(f|ves|ving)\b/.test(clean) && !/\b(wood|ply|book)/.test(clean)) return findModel('rack');
   const found = models.map((model) => ({ model, at: clean.search(model.words) })).filter((item) => item.at >= 0);
+  if (!found.length && /\bwindows?\b/.test(clean)) return findModel('guard');
   const best = found.sort((a, b) => a.at - b.at)[0]?.model;
   // "Plate", "sheet" and "frame" are said about other things too, so anything else named wins over those.
   return found.find(({ model }) => model.id !== 'plate' && model.id !== 'frame')?.model ?? best;
@@ -246,7 +249,13 @@ function applyExtras(spec: Spec, extras: Extra[], drop: string | null): Spec {
 }
 
 export function readRequest(text: string, current: Spec | null = null): Reading {
-  const { rest: clean, extras, drop } = takeExtras(tidy(text), current);
+  let { rest: clean } = takeExtras(tidy(text), current);
+  const { extras, drop } = takeExtras(tidy(text), current);
+  // A drawing made by hand has no sizes of its own to set, so width and height stretch it.
+  const to: { w?: number; h?: number } = {};
+  if (current?.model === 'own') for (const [key, words] of [['w', 'wide|width|long|length|across'], ['h', 'high|height|tall']] as const) {
+    clean = clean.replace(new RegExp(`${NUM}${UNIT}\\s*(?:${words})\\b|\\b(?:${words})\\s*(?:of|is|to|=)?\\s*${NUM}${UNIT}`), (_, a, au, b, bu) => { to[key] = toMm(a ?? b, au ?? bu); return ' '; });
+  }
   const named = nameModel(clean);
   // A new thing we do not draw, or not in that material, is never forced into the drawing on screen.
   if (current && !named && (says.other.test(clean) || (findNamed(clean) && findNamed(clean)!.id !== current.model && !partOfDrawing[current.model]?.includes(findNamed(clean)!.id)))) return { kind: 'unknown' };
@@ -256,7 +265,8 @@ export function readRequest(text: string, current: Spec | null = null): Reading 
   const from = same ? current.sizes : startSizes(model);
   // Common furniture has its own usual sizes.
   if (!same && model.id === 'table') {
-    if (/\bstools?\b/.test(clean)) Object.assign(from, { length: 350, width: 350, height: 450, tube: 25 });
+    if (/\b(coffee|centre|center)\b/.test(clean)) Object.assign(from, { length: 1000, width: 500, height: 450 });
+    else if (/\bstools?\b/.test(clean)) Object.assign(from, { length: 350, width: 350, height: 450, tube: 25 });
     else if (/\bbench(es)?\b/.test(clean) && !/work ?bench/.test(clean)) Object.assign(from, { length: 1500, width: 350, height: 450 });
     else if (/work ?bench|counter/.test(clean)) Object.assign(from, { length: 1500, width: 600, height: 900, tube: 50 });
   }
@@ -278,7 +288,7 @@ export function readRequest(text: string, current: Spec | null = null): Reading 
   const got = readSizes(model, clean, from, !same);
   if (model.id === 'tank' && 'litres' in got && !('side' in got)) got.side = got.litres <= 500 ? 1000 : got.litres <= 1000 ? 1300 : got.litres <= 2000 ? 1600 : 1800;
   const asked = loadIn(clean);
-  if (same && !Object.keys(got).length && units === null && asked === null && !extras.length && !drop) return { kind: 'unclear' };
+  if (same && !Object.keys(got).length && units === null && asked === null && !extras.length && !drop && !to.w && !to.h) return { kind: 'unclear' };
   let sizes = settle(model, { ...from, ...got });
   // Asked to hold a weight, it picks the steel for it.
   const load = asked ?? (same ? current.load : undefined);
@@ -286,6 +296,8 @@ export function readRequest(text: string, current: Spec | null = null): Reading 
   const limited = Object.entries(got).filter(([key, value]) => Math.abs(sizes[key] - value) > 0.6).map(([key]) => model.params.find((item) => item.key === key)!.label);
   const before = same && current.edits ? stretch(current.edits, draw(model, current.sizes, 1), draw(model, sizes, 1)) : undefined;
   const spec: Spec = { model: model.id, sizes, units: units ?? (same ? current.units : 1), ...(load ? { load } : {}), ...(same && current.holes && !Object.keys(got).length ? { holes: current.holes } : {}), ...(before ? { edits: before } : {}) };
+  if (same && current.name) spec.name = current.name;
+  if ((to.w || to.h) && spec.edits) spec.edits = resize(spec.edits, draw(model, spec.sizes, 1, undefined, spec.edits), (spec.edits.items ?? []).map((item) => item.id), 'front', to);
   return { kind: 'drawn', spec: applyExtras(spec, extras, drop), limited, notes: notesOn(clean, model) };
 }
 
@@ -295,6 +307,8 @@ function notesOn(clean: string, model: Model) {
   const notes: string[] = [];
   const metal = clean.match(/\b(stainless|alumini?um|galvani[sz]ed|brass|copper)\b/);
   if (metal) notes.push(`Drawn in plain steel, not ${metal[1]}. Ask us for that.`);
+  if (/\b(round|oval|circular)\b/.test(clean) && model.id === 'table') notes.push('Drawn with a straight-sided top. Ask us for a round one.');
+  if (/\bslid(?:ing|e)\b/.test(clean) && model.id === 'gate') notes.push('The track and rollers are not included.');
   const others = models.filter((item) => item.id !== model.id && single.includes(item.id) && item.words.test(clean));
   if (others.length && single.includes(model.id)) notes.push(`One thing at a time. This is the ${model.name.toLowerCase()}.`);
   return notes;

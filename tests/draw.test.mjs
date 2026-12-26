@@ -3,7 +3,8 @@ import test from 'node:test';
 import { cuttingFile, cutListCsv, drawingPages, pdf } from '../app/lib/draw/files.ts';
 import { draw, findModel, models, startSizes } from '../app/lib/draw/models.ts';
 import { readRequest } from '../app/lib/draw/read.ts';
-import { addThing, asItem, even, gapsOf, itemRect, mirror, partRects, remove, repeat, setItem, setMove, shift, stretch } from '../app/lib/draw/edit.ts';
+import { addSketch, doubled, resize, addThing, asItem, even, gapsOf, itemRect, mirror, partRects, remove, repeat, setItem, setMove, shift, stretch } from '../app/lib/draw/edit.ts';
+import { recognise } from '../app/lib/draw/sketch.ts';
 import { widestOpening } from '../app/lib/draw/openings.ts';
 import { shapeList } from '../app/lib/draw/shapes.ts';
 import { fromQuery, toQuery } from '../app/lib/draw/link.ts';
@@ -231,4 +232,93 @@ test('gaps and copies are measured from the real edges', () => {
   const gaps = gapsOf({ x: 100, y: 100, w: 50, h: 50, near: 0, far: 10 }, [{ x: 0, y: 0, w: 60, h: 400, near: 0, far: 10 }, { x: 200, y: 0, w: 20, h: 400, near: 50, far: 60 }]);
   assert.deepEqual([gaps.left, gaps.right], [40, null]);
   for (const model of models) for (const part of draw(model, startSizes(model), 1).parts) { const item = asItem(part); if (item && part.kind === 'tube') assert.equal(item.length, part.length); }
+});
+
+const sheet = findModel('own');
+const onSheet = (edits, deep = 0, tube = 40) => draw(sheet, { deep, tube }, 1, undefined, edits);
+const sketched = (...strokes) => strokes.reduce((edits, points) => addSketch(edits, onSheet(edits), 'front', { kind: 'line', points }, 'bar', 40, 20).edits, {});
+const wobbly = (points, seed = 7) => { let n = seed; const off = () => { n = (n * 16807) % 2147483647; return (n / 2147483647 - 0.5) * 14; }; return points.slice(1).flatMap((b, i) => { const a = points[i]; return Array.from({ length: 24 }, (_, k) => [a[0] + ((b[0] - a[0]) * k) / 24 + off(), a[1] + ((b[1] - a[1]) * k) / 24 + off()]); }).concat([points[points.length - 1]]); };
+
+test('rough strokes become what was meant', () => {
+  const ring = Array.from({ length: 41 }, (_, i) => [500 + 400 * Math.cos((i * Math.PI) / 20), 500 + 400 * Math.sin((i * Math.PI) / 20)]);
+  for (let seed = 1; seed < 40; seed += 1) {
+    const kind = (points) => recognise(wobbly(points, seed), 2.5);
+    assert.deepEqual([kind([[0, 0], [1000, 20]]).kind, kind([[0, 0], [1000, 20]]).points.length], ['line', 2]);
+    assert.equal(kind([[0, 0], [1200, 20], [1190, 800], [0, 790], [10, 20]]).kind, 'box');
+    assert.equal(kind(ring).kind, 'round');
+    assert.equal(kind([[0, 0], [800, 0], [400, 700], [10, 10]]).points.length, 3);
+    assert.equal(kind([[0, 800], [0, 0], [900, 10], [910, 820]]).points?.length, 4);
+  }
+  assert.equal(recognise([[0, 0], [3, 2]], 2.5), null);
+});
+
+test('drawn bars are cut to meet properly', () => {
+  // A table front: legs drawn to the middle of the top rail, a low rail drawn to the middle of the legs.
+  const edits = sketched([[0, 0], [0, 750], [1200, 750], [1200, 0]], [[0, 150], [1200, 150]]);
+  const drawing = onSheet(edits);
+  assert.deepEqual(drawing.pieces.map((piece) => [piece.line.length, piece.quantity]), [[730, 2], [1240, 1], [1160, 1]]);
+  assert.deepEqual(drawing.span, [1240, 770, 40]);
+  assert.deepEqual(drawing.loose, []);
+  // No steel is in two places at once.
+  const boxes = drawing.solids.map((solid) => [0, 1].map((i) => [solid.at[i], solid.at[i] + solid.u[i] + solid.v[i] + solid.w[i]]));
+  boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => assert.ok([0, 1].some((k) => a[k][1] <= b[k][0] + 0.01 || b[k][1] <= a[k][0] + 0.01))));
+});
+
+test('pulling a flat drawing deep makes it a frame', () => {
+  const edits = sketched([[0, 0], [0, 750], [1200, 750], [1200, 0]], [[0, 150], [1200, 150]]);
+  const drawing = onSheet(setItem(edits, '+2', { shelf: 'wood' }), 600);
+  assert.equal(drawing.span[2], 600);
+  const many = (label) => drawing.parts.filter((part) => part.label === label).length;
+  assert.deepEqual([many('Upright'), many('Rail'), many('Side rail'), many('Shelf')], [4, 4, 4, 1]);
+  assert.deepEqual([drawing.loose, doubled(drawing)], [[], []]);
+});
+
+test('a joined frame stays joined when one bar moves', () => {
+  const edits = sketched([[0, 0], [0, 750], [1200, 750], [1200, 0]], [[0, 150], [1200, 150]]);
+  const wider = onSheet(shift(edits, ['+3'], 'front', 200, 0));
+  assert.deepEqual([wider.span[0], wider.loose], [1440, []]);
+  const taller = onSheet(shift(edits, ['+2'], 'front', 0, 100));
+  assert.deepEqual([taller.span[1], taller.loose], [870, []]);
+  const all = edits.items.map((item) => item.id);
+  assert.deepEqual(onSheet(resize(edits, onSheet(edits), all, 'front', { w: 1800, h: 900 })).span, [1800, 900, 40]);
+});
+
+test('sloping bars are mitred, with the right lengths', () => {
+  const { edits } = addSketch({}, onSheet({}), 'front', { kind: 'corners', points: [[0, 0], [1000, 0], [500, 866.025]] }, 'bar', 40, 20);
+  const drawing = onSheet(edits);
+  // Equal sides of 1000 on the middle line. The outside of a 40mm tube at a 60 degree corner is 2 x 20 x tan 60 longer.
+  for (const piece of drawing.pieces) { assert.ok(Math.abs(piece.line.length - 1069) <= 1, piece.size); assert.match(piece.size, /cut 60 degrees/); }
+  assert.ok(!/NaN/.test(stepFile(drawing, 'x', new Date(0))));
+});
+
+test('a drawing by hand survives a link, name and all', () => {
+  const spec = { model: 'own', sizes: { deep: 600, tube: 40 }, units: 2, name: 'Market stall', edits: sketched([[0, 0], [0, 750], [1200, 750], [1200, 0]]) };
+  const back = fromQuery(new URLSearchParams(toQuery(spec)));
+  assert.equal(back.name, 'Market stall');
+  assert.deepEqual(onSheet(back.edits, 600).pieces, onSheet(spec.edits, 600).pieces);
+  assert.equal(onSheet(readRequest('make it 1.5m wide', spec).spec.edits).span[0], 1500);
+  assert.deepEqual(onSheet({}).span, [0, 0, 0]);
+});
+
+test('sizes said in odd ways are read right', () => {
+  has('square plate 150mm 10mm thick', 'plate', { length: 150, width: 150, thickness: 10 });
+  has('bracket 100mm', 'bracket', { wall: 100 });
+  has('sliding gate 5m', 'gate', { width: 5000, leaves: 1 });
+  has('window 1200 by 1200', 'guard', { width: 1200, height: 1200 });
+});
+
+test('bars that cross are cut, never put through each other', () => {
+  // A grid: three across, three up, all drawn end to end.
+  const edits = sketched(...[0, 400, 800].map((y) => [[0, y], [900, y]]), ...[0, 450, 900].map((x) => [[x, 0], [x, 800]]));
+  const drawing = onSheet(edits);
+  const boxes = drawing.solids.map((solid) => [0, 1].map((i) => { const all = [solid.at[i], solid.at[i] + solid.u[i] + solid.v[i] + solid.w[i]]; return [Math.min(...all), Math.max(...all)]; }));
+  boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => assert.ok([0, 1].some((k) => a[k][1] <= b[k][0] + 0.01 || b[k][1] <= a[k][0] + 0.01), `${a} ${b}`)));
+  assert.deepEqual(drawing.loose, []);
+  const steel = drawing.pieces.reduce((sum, piece) => sum + piece.line.length * piece.quantity, 0);
+  assert.equal(steel, 3 * 940 + 6 * 360);
+  // Across a window guard, the new rail fits between the bars that are there.
+  const rail = addSketch({}, edited({}), 'front', { kind: 'line', points: [[12, 600], [1188, 600]] }, 'bar', 25, 12.5);
+  const pieces = edited(rail.edits).pieces.filter((piece) => piece.label === 'Rail');
+  assert.equal(pieces.reduce((sum, piece) => sum + piece.quantity, 0), 9);
+  assert.deepEqual(edited(rail.edits).loose, []);
 });
