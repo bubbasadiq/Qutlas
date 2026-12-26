@@ -268,7 +268,7 @@ h3 { font-size: 1rem; font-weight: 600; line-height: 1.4; }
 .is-blank svg { flex: 1; padding: 4% 2%; }
 .is-blank path { fill: none; stroke: #b9bfe8; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 .is-blank .is-tidy { stroke: var(--amber); stroke-width: 5; stroke-linecap: butt; stroke-linejoin: miter; }
-.is-blank strong { font-size: clamp(1.6rem, 2.7vw, 2.3rem); font-weight: 700; font-stretch: 112%; line-height: 1.1; letter-spacing: -.025em; }
+.is-blank strong { order: -1; font-size: clamp(1.6rem, 2.7vw, 2.3rem); font-weight: 700; font-stretch: 112%; line-height: 1.1; letter-spacing: -.025em; }
 .draw-starts .is-logo { grid-column: span 2; }
 .draw-starts .is-logo button > span { aspect-ratio: auto; padding: 4%; }
 .is-logo svg { max-height: 9rem; }
@@ -280,7 +280,7 @@ h3 { font-size: 1rem; font-weight: 600; line-height: 1.4; }
 /* Draw it: the workspace. One frame: a bar on top, the drawing on the left, its numbers and price on the right. */
 .page:has(.draw-studio) { padding-top: 1rem; }
 .page:has(.draw-studio) :is(.shop-breadcrumbs, .page-head) { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
-.page:has(.draw-studio) .draw-stage-top { margin-top: 1rem; }
+.page:has(.draw-studio) .draw-stage-top { margin-top: 1rem; scroll-margin-top: 11rem; }
 .draw:has(.draw-studio) .draw-ask, .draw:has(.draw-studio) .draw-lost { max-width: none; }
 .draw:has(.draw-studio) .draw-ask input { height: 3.2rem; max-width: none; border-width: 1.5px; font-size: 1rem; }
 .draw:has(.draw-studio) .draw-ask :is(.primary-button, .secondary-button) { min-height: 3.2rem; }
@@ -606,6 +606,7 @@ html:has(.draw-studio.is-full) { overflow: hidden; }
   .draw-panel { overflow: visible; padding: 1.4rem 1.4rem 1.8rem; border-top: 1px solid var(--line); }
   .draw-stage { flex: none; height: clamp(22rem, 100dvh - 17rem, 44rem); }
   .draw-stage:has(.draw-list, .draw-views) { height: auto; }
+  .draw-stage:has(.draw-3d) { height: clamp(18rem, 100dvh - 21rem, 44rem); }
   .draw-options.is-quick { display: flex; }
   .draw-terms { order: 1; margin: 0; padding: 0 1.4rem 1rem; }
   .draw-build { order: 2; margin: 0 1.4rem 1.2rem; }
