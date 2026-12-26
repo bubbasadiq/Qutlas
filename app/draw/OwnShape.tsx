@@ -5,6 +5,7 @@ import { trace, traceFile } from '../lib/draw/trace';
 import { sheetGauges } from '../lib/steel';
 import RequestForm from '../request/RequestForm';
 import { Choices, Field } from '../request/parts';
+import Icon from './Icon';
 import { save } from './save';
 
 type Picture = { pixels: Uint8ClampedArray; w: number; h: number; file: File };
@@ -45,6 +46,7 @@ export default function OwnShape({ onBack }: { onBack: () => void }) {
     }
   };
 
+  const seen = Boolean(traced?.loops.length);
   const dxf = () => traceFile(traced!, width);
   const path = traced?.loops.map((loop) => `M${loop.map(([x, y]) => `${x.toFixed(1)} ${(traced.height - y).toFixed(1)}`).join('L')}Z`).join('') ?? '';
   const name = `${width} x ${tall}mm, ${thickness}mm steel`;
@@ -62,28 +64,32 @@ export default function OwnShape({ onBack }: { onBack: () => void }) {
         </div>
       ) : (
         <div className="draw-studio">
-          <div className="draw-stage">
-            <div className="draw-own">{traced.loops.length > 0 && <svg viewBox={`${-traced.width * 0.05} ${-traced.height * 0.05} ${traced.width * 1.1} ${traced.height * 1.1}`} role="img" aria-label="Your shape, cut from steel"><path d={path} fillRule="evenodd" /></svg>}</div>
-            <div className="draw-files">
-              {traced.loops.length > 0 && <button type="button" className="text-button" onClick={() => save('Qutlas shape.dxf', dxf(), 'application/dxf')}>Cutting file, DXF</button>}
-              <button type="button" className="text-button" onClick={() => setSwap(!swap)}>Swap steel and space</button>
-              <button type="button" className="text-button" onClick={() => input.current?.click()}>Another picture</button>
+          <div className="draw-top">
+            <div className="draw-tabs"><button type="button" onClick={onBack}>Back</button></div>
+            <div className="draw-steps">
+              <button type="button" className="is-words" onClick={() => setSwap(!swap)}>Swap steel and space</button>
+              <button type="button" className="is-words" onClick={() => input.current?.click()}>Another picture</button>
+              {seen && <button type="button" onClick={() => save('Qutlas shape.dxf', dxf(), 'application/dxf')} aria-label="Download the cutting file, DXF" title="Download the cutting file, DXF"><Icon name="download" /></button>}
             </div>
           </div>
+          <div className="draw-stage"><div className="draw-own">{seen && <svg viewBox={`${-traced.width * 0.05} ${-traced.height * 0.05} ${traced.width * 1.1} ${traced.height * 1.1}`} role="img" aria-label="Your shape, cut from steel"><path d={path} fillRule="evenodd" /></svg>}</div></div>
           <div className="draw-side">
-            <h2>Your shape</h2>
-            <div className="draw-sizes">
-              <Field label="Width" unit="mm"><input inputMode="numeric" value={wide} onChange={(event) => setWide(event.target.value.replace(/\D/g, ''))} onBlur={() => setWide(String(width))} /></Field>
-              <Field label="Thickness"><select value={thickness} onChange={(event) => setThickness(Number(event.target.value))}>{sheetGauges.map((gauge) => <option key={gauge.thickness} value={gauge.thickness}>{gauge.thickness} mm</option>)}</select></Field>
-              <Field label="How many"><input inputMode="numeric" value={quantity} onChange={(event) => setQuantity(event.target.value.replace(/\D/g, ''))} /></Field>
+            <div className="draw-panel">
+              <h2>Your shape</h2>
+              <div className="draw-rows">
+                <Field label="Width" unit="mm"><input inputMode="numeric" value={wide} maxLength={5} onChange={(event) => setWide(event.target.value.replace(/\D/g, ''))} onBlur={() => setWide(String(width))} /></Field>
+                {seen && <p className="draw-row"><span>Height</span><b>{tall} mm</b></p>}
+                <Field label="Thickness"><select value={thickness} onChange={(event) => setThickness(Number(event.target.value))}>{sheetGauges.map((gauge) => <option key={gauge.thickness} value={gauge.thickness}>{gauge.thickness} mm</option>)}</select></Field>
+                <Field label="How many"><input inputMode="numeric" value={quantity} maxLength={4} onChange={(event) => setQuantity(event.target.value.replace(/\D/g, ''))} onBlur={() => setQuantity(String(Math.max(1, Number(quantity) || 1)))} /></Field>
+              </div>
+              <ul className="draw-notes is-alert" role="status">
+                {!seen && <li>We cannot see a shape in that picture. Try one with more contrast.</li>}
+                {traced.parts > 1 && <li>It comes out as {traced.parts} loose pieces. Join them, or mount them on a backing plate.</li>}
+                {tooBig && <li>Bigger than a full sheet of steel, 2440 x 1220mm. Make it smaller.</li>}
+                {problem && <li>{problem}</li>}
+              </ul>
             </div>
-            <ul className="draw-notes">
-              {traced.loops.length === 0 && <li>We cannot see a shape in that picture. Try one with more contrast.</li>}
-              {traced.parts > 1 && <li>It comes out as {traced.parts} loose pieces. Join them, or mount them on a backing plate.</li>}
-              {tooBig && <li>Bigger than a full sheet of steel, 2440 x 1220mm. Make it smaller.</li>}
-            </ul>
-            {!team && traced.loops.length > 0 && !tooBig && <button type="button" className="primary-button draw-go" onClick={() => setTeam(true)}>Get my price</button>}
-            <button type="button" className="text-button" onClick={onBack}>Draw something else</button>
+            {!team && seen && !tooBig && <div className="draw-price"><div className="draw-pay"><button type="button" className="primary-button draw-go" onClick={() => setTeam(true)}>Get my price</button></div></div>}
           </div>
         </div>
       )}

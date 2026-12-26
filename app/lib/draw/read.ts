@@ -10,7 +10,19 @@ export type Reading =
   | { kind: 'unclear' } // a change with nothing we recognise in it
   | { kind: 'unknown' }; // not something we draw yet
 
-const numberWords: Record<string, string> = { one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10', eleven: '11', twelve: '12', twenty: '20', half: '0.5' };
+const ones: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const spoken = Object.keys(ones).sort((a, b) => b.length - a.length).join('|');
+// "two hundred and fifty" is 250, "two and a half" is 2.5.
+const numbers = (text: string) => text
+  .replace(new RegExp(`\\b(?:${spoken})(?:(?:[ -]| and )(?:${spoken}|hundred|thousand))*\\b`, 'g'), (words) => {
+    let sum = 0;
+    let run = 0;
+    for (const word of words.split(/[ -]/)) { if (word === 'hundred') run = (run || 1) * 100; else if (word === 'thousand') { sum += (run || 1) * 1000; run = 0; } else if (word !== 'and') { if (run % 10 && ones[word] < 100 && run < 20) return words.replace(new RegExp(`\\b(${spoken})\\b`, 'g'), (one) => String(ones[one])); run += ones[word]; } }
+    return String(sum + run);
+  })
+  .replace(/\ba hundred\b/g, '100').replace(/\ba thousand\b/g, '1000')
+  .replace(/\b(\d+) and (?:a )?half\b/g, (_, whole) => `${whole}.5`).replace(/\b(?:a )?half (?:an? )?(?=met|foot|feet|inch)/g, '0.5 ').replace(/\b3 quarters? (?:of an? )?(?=inch)/g, '0.75 ').replace(/\b(?:a )?quarter (?:of an? )?(?=inch)/g, '0.25 ').replace(/\bhalf\b/g, '0.5')
+  .replace(/(?<!\d\s*)\b(\d)\/(\d)(?=\s*(?:"|”|in\b|inch))/g, (_, a, b) => String(Number(a) / Number(b)));
 const unitScale: Record<string, number> = { mm: 1, cm: 10, m: 1000, ft: 304.8, in: 25.4 };
 const NUM = '(\\d+(?:\\.\\d+)?)';
 const UNIT = '(mm|cm|m|ft|in)?';
@@ -28,12 +40,11 @@ function near(a: string, b: string) { // one letter added, dropped or changed, o
 const spell = (word: string) => (fine.has(word) ? word : known.find((right) => near(word, right)) ?? word);
 
 function tidy(text: string) {
-  return ` ${text.toLowerCase()} `.replace(/[a-z]{5,}/g, spell)
-    .replace(/[×✕]/g, 'x').replace(/(\d),(\d{3})\b/g, '$1$2')
+  return numbers(` ${text.slice(0, 600).toLowerCase()} `.replace(/[a-z]{5,}/g, spell))
+    .replace(/[×✕]/g, 'x').replace(/(\d),(\d{3})(?!\d)/g, '$1$2')
     .replace(/\b(\d+)\s+(\d)\/(\d)/g, (_, a, b, c) => String(Number(a) + Number(b) / Number(c)))
     .replace(/(\d)\s*(millimet(?:er|re)s?|mils?)\b/g, '$1mm').replace(/(\d)\s*centimet(?:er|re)s?\b/g, '$1cm').replace(/(\d)\s*(met(?:er|re)s?|mtrs?)\b/g, '$1m')
     .replace(/(\d)\s*(feet|foot|ft|')(?=\W|\d|x)/g, '$1ft').replace(/(\d)\s*(inches|inch|ins|"|”)(?=\W|x)/g, '$1in').replace(/(\d)\s+(mm|cm|m|in)\b(?! (?:the|a|my|steel|wood|black|white)\b)/g, '$1$2')
-    .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|half)\b/g, (word) => numberWords[word])
     .replace(/(\d+(?:\.\d+)?)ft\s*(\d+(?:\.\d+)?)in/g, (_, a, b) => `${Math.round(Number(a) * 304.8 + Number(b) * 25.4)}mm`)
     .replace(/(\d(?:mm|cm|m|ft|in)?)\s*(?:by|x|\*)\s*(?=\d)/g, '$1x');
 }
@@ -76,7 +87,7 @@ function readSizes(model: Model, source: string, from: Sizes, fresh: boolean) {
   if (has('doors')) take(/(?:no|without)(?: any)? doors?|open front/, () => { got.doors = 0; }) || take(/(\d)\s*doors?/, (m) => { got.doors = Number(m[1]); }) || take(/with (?:a )?(doors?)/, (m) => { got.doors = m[1] === 'doors' ? 2 : 1; });
   if (has('leaves')) take(/([12])\s*(?:leaf|leaves|panels?|sided?|swing)/, (m) => { got.leaves = Number(m[1]); }) || take(/double|twin/, () => { got.leaves = 2; }) || take(/single|sliding|slide/, () => { got.leaves = 1; });
   if (has('gap')) take(new RegExp(`(?:gaps?|spac(?:ing|ed)|centres?)\\s*(?:of|at|between bars|to|is)?\\s*${NUM}${UNIT}`), (m) => { got.gap = Number(m[1]) * (m[2] ? unitScale[m[2]] : 1); }) || take(new RegExp(`${NUM}${UNIT}\\s*(?:apart|gaps?|spacing|between)`), (m) => { got.gap = Number(m[1]) * (m[2] ? unitScale[m[2]] : 1); });
-  if (has('thickness')) take(new RegExp(`${NUM}mm\\s*(?:thick(?:ness)?|gauge|plate|sheet|ply(?:wood)?|board|mdf|hdf|(?:mild )?steel|metal)`), (m) => { got.thickness = Number(m[1]); }) || take(new RegExp(`thick(?:ness)?\\s*(?:of|is|to)?\\s*${NUM}(?:mm)?`), (m) => { got.thickness = Number(m[1]); });
+  if (has('thickness')) take(/(0\.\d+|1)in\s*(?:thick|gauge|plate|sheet|ply|steel)/, (m) => { got.thickness = Number(m[1]) * 25.4; }) || take(new RegExp(`${NUM}mm\\s*(?:thick(?:ness)?|gauge|plate|sheet|ply(?:wood)?|board|mdf|hdf|(?:mild )?steel|metal)`), (m) => { got.thickness = Number(m[1]); }) || take(new RegExp(`thick(?:ness)?\\s*(?:of|is|to)?\\s*${NUM}(?:mm)?`), (m) => { got.thickness = Number(m[1]); });
   if (has('litres')) take(/(\d+(?:\.\d+)?)\s*(?:l|lt?rs?|litres?|liters?)\b/, (m) => { got.litres = Number(m[1]); });
   if (has('panels')) take(/(\d+)\s*(?:solar |pv )?(?:panels?|modules?)/, (m) => { got.panels = Number(m[1]); }) || take(/(\d+)\s+(?=solar)/, (m) => { got.panels = Number(m[1]); });
   if (has('tilt')) take(/(\d+)\s*(?:degrees?|deg|°)/, (m) => { got.tilt = Number(m[1]); });
@@ -86,7 +97,7 @@ function readSizes(model: Model, source: string, from: Sizes, fresh: boolean) {
   }
   if (has('head')) take(/(?:no|without)(?: a)? head ?board/, () => { got.head = 0; }) || take(/with (?:a )?head ?board/, () => { got.head = from.head || 1000; });
   if (has('shape')) {
-    if (/\b(round|circular|discs?|disks?|flanges?|diameter)\b/.test(text)) got.shape = 1;
+    if (/\b(round|circular|circle|discs?|disks?|flanges?|diameter)\b/.test(text)) got.shape = 1;
     else if (/\b(square|rectang\w+)\b/.test(text) && from.shape) got.shape = 0;
     take(/(?:rounded corners?|corners? rounded|radius)\s*(?:of|at)?\s*(\d+)(?:mm)?/, (m) => { got.corner = Number(m[1]); }) || take(/(\d+)mm\s*(?:corner )?radius/, (m) => { got.corner = Number(m[1]); }) || take(/rounded corners?|round corners?/, () => { got.corner = 10; if (got.shape === 1) delete got.shape; });
     take(new RegExp(`${NUM}${UNIT}\\s*(?:in )?(?:diameter|dia|across|round)`), (m) => { got.length = Number(m[1]) * (m[2] ? unitScale[m[2]] : 1); });
@@ -132,7 +143,7 @@ function readSizes(model: Model, source: string, from: Sizes, fresh: boolean) {
     const shared = [...group].reverse().find(([, unit]) => unit)?.[1];
     const small = !shared && group.every(([value]) => Number(value) <= 12);
     group.forEach(([value, unit], index) => {
-      const feet = model.id === 'bed' && small; // "a 6 by 6 bed" is in feet
+      const feet = ['bed', 'guard'].includes(model.id) && small; // "a 6 by 6 bed" and "a 4 by 4 window" are in feet
       const size = Number(value) * unitScale[unit ?? (feet ? 'ft' : shared && !(shared === 'mm' && Number(value) < 5) && !(shared === 'm' && Number(value) > 12) ? shared : small ? 'm' : 'mm')];
       const key = open[index];
       // A small last number on a plate or bracket is its thickness.
@@ -146,7 +157,8 @@ function readSizes(model: Model, source: string, from: Sizes, fresh: boolean) {
 
   // One size on its own: "a 3m gate". A square thing is that size both ways.
   const first = model.order.find((key) => !(key in got));
-  if (first && (fresh || !Object.keys(got).length)) take(new RegExp(`(?<![\\dx.])${NUM}(mm|cm|m|ft|in)\\b`), (m) => { got[first] = toMm(m[1], m[2]); });
+  if (first && (fresh || !Object.keys(got).length)) take(new RegExp(`(?<![\\dx.])${NUM}(mm|cm|m|ft|in)\\b`), (m) => { got[first] = toMm(m[1], m[2]); })
+    || take(/(?<![\dx.-])(\d{3,5})(?=\s*(?:[;,.!?]|please|pls|$))/, (m) => { got[first] = Number(m[1]); }); // "gate 3000"
   const [one, two] = model.order;
   if (/\bsquare\b(?! ?(?:tube|pipe|corner|hollow|bar|section))/.test(source) && two && one in got && !(two in got)) got[two] = got[one];
   return got;
@@ -158,7 +170,7 @@ function readUnits(model: Model, text: string): number | null {
     ?? text.match(new RegExp(`(?<![\\dx.])(\\d+)\\s+(?:(?!\\d|holes?|shel|doors?)[a-z-]+\\s+){0,3}?${noun}`));
   // "5 shelves" is how many shelves it has, not how many of it.
   const value = match && !/shel(f|ves)$/.test(match[0].replace(/book ?shel(f|ves)$/, '')) ? Number(match[1]) : NaN;
-  return Number.isInteger(value) && value >= 1 && value <= 500 ? value : null;
+  return Number.isInteger(value) && value >= 1 ? value : null;
 }
 
 const says = {
@@ -284,21 +296,30 @@ export function readRequest(text: string, current: Spec | null = null): Reading 
     const people = Number(clean.match(/(\d+)[- ]?(?:people|persons?|seaters?|seats?|chairs|guests)/)?.[1] ?? 0);
     if (people) Object.assign(from, { length: Math.min(3000, Math.max(800, Math.ceil(people / 2) * 600)), width: people > 2 ? 900 : 700 });
   }
-  const units = readUnits(model, clean.replace(/\d+(?=\s*(?:x|solar|panel))/g, ' '));
+  if (!same && model.id === 'table' && /dining|dinner/.test(clean)) {
+    const people = Number(clean.match(/for (\d{1,2})(?!\d|\s*(?:mm|cm|m|ft|in|kg|x)\b)/)?.[1] ?? 0);
+    if (people) Object.assign(from, { length: Math.min(3000, Math.max(800, Math.ceil(people / 2) * 600)), width: people > 2 ? 900 : 700 });
+  }
+  if (!same && model.id === 'gate' && /pedestrian|walk|foot|side gate|small/.test(clean)) Object.assign(from, { width: 1000, leaves: 1 });
+  const wanted = readUnits(model, clean.replace(/\d+(?=\s*(?:x|solar|panel))/g, ' '));
   const got = readSizes(model, clean, from, !same);
   if (model.id === 'tank' && 'litres' in got && !('side' in got)) got.side = got.litres <= 500 ? 1000 : got.litres <= 1000 ? 1300 : got.litres <= 2000 ? 1600 : 1800;
+  const units = wanted === null ? null : Math.min(500, wanted);
+  if (!same && model.id === 'gate' && !('leaves' in got) && (got.width ?? from.width) <= 1500) got.leaves = 1;
   const asked = loadIn(clean);
-  if (same && !Object.keys(got).length && units === null && asked === null && !extras.length && !drop && !to.w && !to.h) return { kind: 'unclear' };
+  const notes = notesOn(clean, model);
+  if (same && !Object.keys(got).length && units === null && asked === null && !extras.length && !drop && !to.w && !to.h && !notes.length) return { kind: 'unclear' };
   let sizes = settle(model, { ...from, ...got });
   // Asked to hold a weight, it picks the steel for it.
   const load = asked ?? (same ? current.load : undefined);
   if (load && holds(model, sizes)) sizes = strongEnough(model.id, sizes, load);
   const limited = Object.entries(got).filter(([key, value]) => Math.abs(sizes[key] - value) > 0.6).map(([key]) => model.params.find((item) => item.key === key)!.label);
+  if (wanted !== null && wanted > 500) limited.push('How many');
   const before = same && current.edits ? stretch(current.edits, draw(model, current.sizes, 1), draw(model, sizes, 1)) : undefined;
   const spec: Spec = { model: model.id, sizes, units: units ?? (same ? current.units : 1), ...(load ? { load } : {}), ...(same && current.holes && !Object.keys(got).length ? { holes: current.holes } : {}), ...(before ? { edits: before } : {}) };
   if (same && current.name) spec.name = current.name;
   if ((to.w || to.h) && spec.edits) spec.edits = resize(spec.edits, draw(model, spec.sizes, 1, undefined, spec.edits), (spec.edits.items ?? []).map((item) => item.id), 'front', to);
-  return { kind: 'drawn', spec: applyExtras(spec, extras, drop), limited, notes: notesOn(clean, model) };
+  return { kind: 'drawn', spec: applyExtras(spec, extras, drop), limited, notes };
 }
 
 // What was asked for but is not in the drawing. Said out loud, so nobody orders thinking it was included.
@@ -307,9 +328,11 @@ function notesOn(clean: string, model: Model) {
   const notes: string[] = [];
   const metal = clean.match(/\b(stainless|alumini?um|galvani[sz]ed|brass|copper)\b/);
   if (metal) notes.push(`Drawn in plain steel, not ${metal[1]}. Ask us for that.`);
+  const colour = clean.match(/\b(red|blue|green|yellow|orange|brown|gold|silver|gr[ae]y|white|pink|purple|cream|black(?! (?:steel|pipe|tube|metal|iron)))\b/);
+  if (colour) notes.push(`Drawn without colour. Ask us for ${colour[1]}.`);
   if (/\b(round|oval|circular)\b/.test(clean) && model.id === 'table') notes.push('Drawn with a straight-sided top. Ask us for a round one.');
   if (/\bslid(?:ing|e)\b/.test(clean) && model.id === 'gate') notes.push('The track and rollers are not included.');
-  const others = models.filter((item) => item.id !== model.id && single.includes(item.id) && item.words.test(clean));
+  const others = models.filter((item) => item.id !== model.id && single.includes(item.id) && !(model.id === 'solar' && ['rack', 'table'].includes(item.id)) && item.words.test(clean));
   if (others.length && single.includes(model.id)) notes.push(`One thing at a time. This is the ${model.name.toLowerCase()}.`);
   return notes;
 }

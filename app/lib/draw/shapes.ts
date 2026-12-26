@@ -1,5 +1,6 @@
 // Shapes that can be added to a drawing or cut out of it. Every one is drawn to the width and height asked for, in mm, from its bottom left corner.
-import polygonClipping, { type MultiPolygon } from 'polygon-clipping';
+import type { MultiPolygon } from 'polygon-clipping';
+import { combine } from './combine.ts';
 
 export type Loop = [number, number][];
 export const shapeList = ['circle', 'square', 'diamond', 'triangle', 'hexagon', 'star', 'heart', 'cross', 'arch', 'moon', 'leaf', 'flower', 'scroll', 'curl', 'wave', 'spear'] as const;
@@ -67,9 +68,9 @@ export function stripOf(line: Loop, wide: number): Loop[] {
     const [nx, ny] = [(-(b[1] - a[1]) / long) * (wide / 2), ((b[0] - a[0]) / long) * (wide / 2)];
     const cap: Loop = Array.from({ length: 12 }, (_, k) => [b[0] + (wide / 2) * Math.cos((k * Math.PI) / 6), b[1] + (wide / 2) * Math.sin((k * Math.PI) / 6)]);
     const side: MultiPolygon = [[[[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny], [b[0] - nx, b[1] - ny], [a[0] - nx, a[1] - ny]]]];
-    return i < line.length - 2 ? polygonClipping.union(side, [[cap]]) : side;
+    return i < line.length - 2 ? combine('union', side, [[cap]]) : side;
   });
-  return parts.length ? polygonClipping.union(parts[0], ...parts.slice(1)).flat().map((loop) => loop.slice(0, -1) as Loop) : [];
+  return parts.length ? combine('union', parts[0], ...parts.slice(1)).flat().map((loop) => loop.slice(0, -1) as Loop) : [];
 }
 
 export type Outline = { shape: ShapeName; w: number; h: number; band?: number; corner?: number; flip?: boolean; loops?: Loop[] };
@@ -88,21 +89,21 @@ export function stencil(shape: MultiPolygon): MultiPolygon {
     const x = box.x + box.w / 2;
     return [[[[x - half, all.y - 1], [x + half, all.y - 1], [x + half, all.y + all.h + 1], [x - half, all.y + all.h + 1]]]];
   }));
-  return bridges.length ? polygonClipping.difference(shape, ...bridges) : shape;
+  return bridges.length ? combine('difference', shape, ...bridges) : shape;
 }
 
 function plainOutline({ shape, w, h, band = 0, corner = 0, loops }: Outline): MultiPolygon {
-  if (shape === 'own') return loops ? polygonClipping.xor([], ...loops.map((loop): MultiPolygon => [[loop.map(([x, y]): [number, number] => [x * w, y * h])]])) : [];
+  if (shape === 'own') return loops ? combine('xor', [], ...loops.map((loop): MultiPolygon => [[loop.map(([x, y]): [number, number] => [x * w, y * h])]])) : [];
   if (lines.includes(shape)) {
     const wide = Math.min(band || 12, w / 4, h / 4);
     const line = fitTo(middle(shape), w, h, wide / 2);
     const side = (way: number): Loop => line.map(([x, y], i) => { const [ax, ay] = line[Math.max(0, i - 1)]; const [bx, by] = line[Math.min(line.length - 1, i + 1)]; const n = Math.hypot(bx - ax, by - ay) || 1; return [x - (way * (by - ay) * wide) / 2 / n, y + (way * (bx - ax) * wide) / 2 / n]; });
-    return polygonClipping.union([[...side(-1), ...side(1).reverse()]]);
+    return combine('union', [[...side(-1), ...side(1).reverse()]]);
   }
   if (shape === 'moon') {
     const disc = fitTo(closed.circle(), w, h);
     const bite = disc.map(([x, y]): [number, number] => [x * 0.86 + w * 0.36, y * 0.86 + h * 0.07]);
-    const whole = polygonClipping.difference([disc], [bite]);
+    const whole = combine('difference', [disc], [bite]);
     const box = boxOf(whole.flat());
     return whole.map((polygon) => polygon.map((loop) => loop.map(([x, y]): [number, number] => [((x - box.x) / box.w) * w, ((y - box.y) / box.h) * h])));
   }
@@ -116,7 +117,7 @@ function plainOutline({ shape, w, h, band = 0, corner = 0, loops }: Outline): Mu
   const cx = outer.reduce((sum, [x, y], i) => { const [a, b] = outer[(i + 1) % outer.length]; return sum + (x + a) * (x * b - a * y); }, 0) / (6 * areaOf(outer));
   const cy = outer.reduce((sum, [x, y], i) => { const [a, b] = outer[(i + 1) % outer.length]; return sum + (y + b) * (x * b - a * y); }, 0) / (6 * areaOf(outer));
   const shrink = Math.max(0.1, 1 - (band * lengthOf(outer)) / (2 * solid));
-  return polygonClipping.difference([outer], [outer.map(([x, y]): [number, number] => [cx + (x - cx) * shrink, cy + (y - cy) * shrink])]);
+  return combine('difference', [outer], [outer.map(([x, y]): [number, number] => [cx + (x - cx) * shrink, cy + (y - cy) * shrink])]);
 }
 
 function rounded(w: number, h: number, r: number): Loop {

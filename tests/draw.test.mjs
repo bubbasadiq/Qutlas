@@ -6,8 +6,9 @@ import { readRequest } from '../app/lib/draw/read.ts';
 import { addSketch, doubled, resize, addThing, asItem, even, gapsOf, itemRect, mirror, partRects, remove, repeat, setItem, setMove, shift, stretch } from '../app/lib/draw/edit.ts';
 import { recognise } from '../app/lib/draw/sketch.ts';
 import { widestOpening } from '../app/lib/draw/openings.ts';
-import { shapeList } from '../app/lib/draw/shapes.ts';
-import { fromQuery, toQuery } from '../app/lib/draw/link.ts';
+import { shapeList, shapeOutline } from '../app/lib/draw/shapes.ts';
+import { combine } from '../app/lib/draw/combine.ts';
+import { fits, fromQuery, toQuery } from '../app/lib/draw/link.ts';
 import { barPlans, sheetPlans } from '../app/lib/draw/nest.ts';
 import { stepFile } from '../app/lib/draw/step.ts';
 import { holds, strongEnough } from '../app/lib/draw/strength.ts';
@@ -321,4 +322,58 @@ test('bars that cross are cut, never put through each other', () => {
   const pieces = edited(rail.edits).pieces.filter((piece) => piece.label === 'Rail');
   assert.equal(pieces.reduce((sum, piece) => sum + piece.quantity, 0), 9);
   assert.deepEqual(edited(rail.edits).loose, []);
+});
+
+test('reads the ways people really say sizes', () => {
+  const sizes = (words, now) => { const got = readRequest(words, now); assert.equal(got.kind, 'drawn', words); return got.spec; };
+  assert.equal(sizes('table 1,200mm').sizes.length, 1200);
+  assert.equal(sizes('table two metres long').sizes.length, 2000);
+  assert.equal(sizes('gate two and a half metres wide').sizes.width, 2500);
+  assert.equal(sizes('table half a metre high').sizes.height, 500);
+  assert.equal(sizes('table to hold two hundred kilos').load, 200);
+  assert.equal(sizes('gate 3500').sizes.width, 3500);
+  assert.equal(sizes('window 4 by 4').sizes.width, 1219);
+  assert.equal(sizes('1/2 inch plate 300x200').sizes.thickness, 12);
+  assert.equal(sizes('guard 1200 by 1200').model, 'guard');
+  assert.equal(sizes('guard rail 3m').model, 'railing');
+  assert.equal(sizes('bed side table').model, 'table');
+  assert.equal(sizes('pedestrian gate 1m').sizes.leaves, 1);
+  assert.equal(sizes('dining table for 6').sizes.length, 1800);
+  assert.ok(readRequest('500000 tables').limited.includes('How many'));
+  assert.ok(readRequest('red gate').notes.some((note) => note.includes('red')));
+});
+
+test('holes placed by hand survive the link, on everything that can have them', () => {
+  for (const [id, holes] of [['plate', [{ x: 60, y: 60, d: 14 }]], ['bracket', [{ x: 25, y: 60, d: 10 }, { x: 25, y: 250, d: 10 }]], ['box', [{ x: 250, y: 200, d: 10 }]], ['channel', [{ x: 300, y: 100, d: 10 }]]]) {
+    const model = findModel(id);
+    const spec = { model: id, sizes: startSizes(model), units: 1, holes };
+    assert.deepEqual(fromQuery(new URLSearchParams(toQuery(spec))).holes, holes, id);
+    assert.deepEqual(fromQuery(new URLSearchParams(toQuery({ ...spec, holes: [] }))).holes, [], `${id} with none`);
+    assert.equal(fromQuery(new URLSearchParams(toQuery({ ...spec, holes: [{ x: 90000, y: 5, d: 10 }] }))).holes, undefined, `${id} off the plate`);
+  }
+});
+
+test('a bar drawn too long stays in the link instead of vanishing', () => {
+  const edits = { items: [{ id: '+1', type: 'bar', view: 'front', x: 4000, y: 100, z: 20, length: 9000, size: 40, join: true }] };
+  assert.equal(fromQuery(new URLSearchParams(toQuery({ model: 'own', sizes: startSizes(findModel('own')), units: 1, edits }))).edits.items.length, 1);
+});
+
+test('every drawing the page allows comes back whole', () => {
+  const bar = (n) => ({ id: `+${n}`, type: 'bar', view: 'front', x: n * 7.125, y: 1234.567, z: 20.5, length: 1234.5, size: 40, join: true, turn: 45 });
+  const edits = (n) => ({ items: Array.from({ length: n }, (_, i) => bar(i + 1)) });
+  assert.ok(fits(edits(400)));
+  assert.ok(!fits(edits(401)));
+  assert.equal(fromQuery(new URLSearchParams(toQuery({ model: 'own', sizes: startSizes(findModel('own')), units: 1, edits: edits(400) }))).edits.items.length, 400);
+});
+
+test('awkward overlaps of shapes never stop the drawing', () => {
+  let seed = 7;
+  const pick = (list) => { seed = (seed * 16807) % 2147483647; return list[Math.floor((seed / 2147483647) * list.length)]; };
+  for (let i = 0; i < 2500; i += 1) {
+    const one = () => {
+      const [a, x, y] = [(pick([0, 30, 45, 60, 90, 15]) * Math.PI) / 180, pick([0, 50, 100, 54.8038475772933]), pick([0, 50, -5.19615242270663])];
+      return shapeOutline({ shape: pick(shapeList), w: pick([60, 100, 120]), h: pick([60, 100]), band: pick([0, 3, 6]) }).map((poly) => poly.map((loop) => loop.map(([p, q]) => [p * Math.cos(a) - q * Math.sin(a) + x, p * Math.sin(a) + q * Math.cos(a) + y])));
+    };
+    assert.ok(combine('union', one(), one(), one(), one()).length);
+  }
 });

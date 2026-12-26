@@ -1,5 +1,6 @@
 // The pieces every drawing is made of, the changes people make to them by hand, and the cut list that comes out.
-import polygonClipping, { type MultiPolygon, type Polygon } from 'polygon-clipping';
+import type { MultiPolygon, Polygon } from 'polygon-clipping';
+import { combine } from './combine.ts';
 import { sections, type CutLine } from '../steel.ts';
 import { fromEnds, partLines, solveJoints, type Joint } from './joints.ts';
 import { areaOf, lengthOf, shapeOutline, stencil, turned, type Loop, type ShapeName } from './shapes.ts';
@@ -156,7 +157,7 @@ export class Job {
       if (item.shape === 'circle' && !item.band && Math.abs(item.w - item.h) < 0.1 && clear && !board.loops && !holes.some((hole) => Math.hypot(hole.x - middle[0], hole.y - middle[1]) < (hole.d + item.w) / 2 + 1)) holes.push({ x: middle[0], y: middle[1], d: item.w });
       else shapes.push(...loops);
     }
-    const left: MultiPolygon = shapes.length ? polygonClipping.difference(asPolygons(plain), ...shapes.map((shape): MultiPolygon => [shape])) : asPolygons(plain);
+    const left: MultiPolygon = shapes.length ? combine('difference', asPolygons(plain), ...shapes.map((shape): MultiPolygon => [shape])) : asPolygons(plain);
     const clean = left.map((polygon) => polygon.map((ring, i) => tidyLoop(ring, i === 0))).filter((polygon) => Math.abs(areaOf(polygon[0])) > 25);
     const special = shapes.length > 0 || Boolean(board.loops);
     const loops = special ? clean.flat() : undefined;

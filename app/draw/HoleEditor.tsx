@@ -39,7 +39,7 @@ export default function HoleEditor({ flat, thickness, size, onChange }: { flat: 
         <Picture box={box} label="The plate, flat. Tap it to add a hole." art={[...flatArt(flat, box, 4), ...(hole ? [{ k: 'circle' as const, x: place.x0 + hole.x * place.scale, y: place.y0 + (flat.height - hole.y) * place.scale, r: (hole.d / 2) * place.scale + 1.4, stroke: '#ffa400', w: 0.9 }] : [])]} />
       </div>
       {hole && chosen !== null ? (
-        <div className="draw-holes-row">
+        <div className="draw-holes-row draw-options">
           <Field label="From left" unit="mm"><Spot value={hole.x} onChange={(x) => move(chosen, x, hole.y)} /></Field>
           <Field label="From bottom" unit="mm"><Spot value={hole.y} onChange={(y) => move(chosen, hole.x, y)} /></Field>
           <button type="button" className="text-button" onClick={() => { onChange(flat.holes.filter((_, i) => i !== chosen)); setChosen(null); }}>Remove</button>

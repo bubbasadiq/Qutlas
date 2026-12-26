@@ -354,9 +354,9 @@ function ownDrawing(s: Sizes, job: Job): Drawing {
 export const models: Model[] = [
   { id: 'bracket', name: 'Bracket', many: 'brackets', words: /\b(brackets?|l[- ]?shape[ds]?|angle bracket)\b/, order: ['wall', 'arm', 'width'], pull: ['width', 'wall', 'arm'], build: bracket,
     params: [mm('wall', 'Up the wall', 150, 40, 600, 'height'), mm('arm', 'Arm', 200, 40, 600, 'length'), mm('width', 'Width', 50, 30, 600, 'width'), flatThickness(5, [2, 3, 4, 5, 6]), count('holes', 'Holes', 4, 0, 12), pick('hole', 'Hole size', 10, [6, 8, 10, 12, 14, 16, 18])] },
-  { id: 'guard', name: 'Window guard', many: 'window guards', words: /\b(burglar[a-z]*([- ]?proof[a-z]*)?|window (guards?|bars?|grills?|protectors?|grilles?)|security bars?)\b/, order: ['width', 'height'], pull: ['width', 'height', null], build: guard,
+  { id: 'guard', name: 'Window guard', many: 'window guards', words: /\b(burglar[a-z]*([- ]?proof[a-z]*)?|window (guards?|bars?|grills?|protectors?|grilles?)|security bars?|(?:iron |rod |steel )*protectors?|guards?(?! ?rails?))\b/, order: ['width', 'height'], pull: ['width', 'height', null], build: guard,
     params: [mm('width', 'Width', 1200, 300, 3000, 'width', 10), mm('height', 'Height', 1200, 300, 2400, 'height', 10), mm('gap', 'Largest gap', 110, 60, 150), tubeChoice(25), pick('joint', 'Corners', 0, [0, 1], ['Square', 'Mitred'])] },
-  { id: 'railing', name: 'Railing', many: 'railings', words: /\b(railings?|handrails?|hand rails?|balustrades?|balcony|banisters?|guard ?rails?)\b/, order: ['length', 'height'], pull: ['length', 'height', null], build: railing,
+  { id: 'railing', name: 'Railing', many: 'railings', words: /\b(railings?|handrails?|hand rails?|balustrades?|balcony|banisters?|guard ?rails?|fenc(?:e|es|ing))\b/, order: ['length', 'height'], pull: ['length', 'height', null], build: railing,
     params: [mm('length', 'Length', 3000, 500, 6000, 'length', 10), mm('height', 'Height', 1100, 900, 1300, 'height', 10), mm('gap', 'Largest gap', 100, 60, 100)] },
   { id: 'gate', name: 'Gate', many: 'gates', words: /\b(gates?)\b/, order: ['width', 'height'], pull: ['width', 'height', null], build: gate,
     params: [mm('width', 'Opening width', 3000, 700, 6000, 'width', 10), mm('height', 'Height', 2000, 900, 2700, 'height', 10), pick('leaves', 'Leaves', 2, [1, 2], ['One', 'Two']), mm('gap', 'Largest gap', 120, 60, 200), tubeChoice(50, [40, 50, 60]), pick('joint', 'Corners', 0, [0, 1], ['Square', 'Mitred'])] },
@@ -370,7 +370,7 @@ export const models: Model[] = [
     params: [mm('length', 'Length', 400, 60, 2000, 'length'), mm('width', 'Width', 300, 60, 1000, 'width'), mm('height', 'Height', 100, 20, 400, 'height'), flatThickness(1.5, [1, 1.2, 1.5, 2, 3])] },
   { id: 'channel', name: 'Channel', many: 'channels', words: /\b(u[- ]?channels?|channels?|u[- ]?shape[ds]?|gutters?|c[- ]?channels?)\b/, order: ['length', 'width', 'sides'], pull: ['length', 'sides', 'width'], build: channel,
     params: [mm('length', 'Length', 1000, 60, 2440, 'length', 10), mm('width', 'Width', 100, 30, 800, 'width'), mm('sides', 'Sides', 50, 20, 200, 'height'), flatThickness(2, [1, 1.2, 1.5, 2, 3, 4])] },
-  { id: 'bed', name: 'Bed', many: 'beds', words: /\b(beds?|bed ?frames?)\b/, order: ['width', 'length', 'height'], pull: ['width', null, 'length'], build: bed,
+  { id: 'bed', name: 'Bed', many: 'beds', words: /\b(beds?(?! ?side)|bed ?frames?)\b/, order: ['width', 'length', 'height'], pull: ['width', null, 'length'], build: bed,
     params: [mm('width', 'Width', 1370, 750, 2150, 'width', 10), mm('length', 'Length', 1900, 1200, 2150, 'length', 10), mm('height', 'Height', 350, 200, 600, 'height', 10), pick('head', 'Headboard', 1000, [0, 800, 1000, 1200], ['None', '800 mm', '1000 mm', '1200 mm']), tubeChoice(50, [40, 50, 60])] },
   { id: 'tank', name: 'Tank stand', many: 'tank stands', words: /\b((water |gee ?pee )?tank (stands?|towers?|supports?|frames?)|stands? for (a |my |the )?.{0,16}tanks?|overhead tanks?)\b/, order: ['height'], pull: ['side', 'height', null], build: tankStand,
     params: [pick('litres', 'Tank', 1000, [500, 1000, 2000, 3000], ['500 litres', '1000 litres', '2000 litres', '3000 litres']), mm('height', 'Height', 3000, 800, 6000, 'height', 50), mm('side', 'Top, each side', 1300, 700, 2400, 'width', 10), tubeChoice(75, [60, 75, 100])] },
@@ -380,7 +380,7 @@ export const models: Model[] = [
     params: [mm('deep', 'Front to back', 0, 0, 3000, 'depth', 10), pick('tube', 'Tube', 40, [20, 25, 40, 50, 60, 75])] },
   { id: 'frame', name: 'Frame', many: 'frames', words: /\b(frames?|grids?)\b/, order: ['width', 'height'], pull: ['width', 'height', null], build: frame,
     params: [mm('width', 'Width', 1200, 200, 6000, 'width', 10), mm('height', 'Height', 900, 200, 3000, 'height', 10), count('across', 'Bars across', 0, 0, 12), count('down', 'Bars down', 0, 0, 20), tubeChoice(25, [20, 25, 40, 50, 60]), pick('joint', 'Corners', 0, [0, 1], ['Square', 'Mitred'])] },
-  { id: 'plate', name: 'Plate', many: 'plates', words: /\b(base ?plates?|discs?|disks?|round plates?|foot ?plates?|end ?plates?|flanges?|gussets?|plates?|sheets?)\b/, order: ['length', 'width'], pull: ['length', null, 'width'], build: basePlate,
+  { id: 'plate', name: 'Plate', many: 'plates', words: /\b(base ?plates?|discs?|disks?|circle plates?|round plates?|foot ?plates?|end ?plates?|flanges?|gussets?|plates?|sheets?)\b/, order: ['length', 'width'], pull: ['length', null, 'width'], build: basePlate,
     params: [mm('length', 'Length', 200, 40, 2440, 'length'), mm('width', 'Width', 200, 40, 1220, 'width'), flatThickness(10), pick('shape', 'Shape', 0, [0, 1], ['Rectangle', 'Round']), mm('corner', 'Rounded corners', 0, 0, 600), pick('holes', 'Holes', 4, [0, 1, 2, 4, 6, 8], ['None', '1', '2', '4', '6', '8']), pick('hole', 'Hole size', 14, [6, 8, 10, 12, 14, 16, 18, 20, 22, 26])] },
 ];
 
