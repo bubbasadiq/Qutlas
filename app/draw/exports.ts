@@ -1,5 +1,5 @@
 import type { Art } from '../lib/draw/art';
-import { joined, loadKernel } from '../lib/draw/kernel';
+import { askKernel } from './ask-kernel';
 import type { Drawing } from '../lib/draw/models';
 
 // The drawing as a picture, for a chat or a report.
@@ -41,8 +41,7 @@ export async function pngOf(art: Art[], title: string, size: string): Promise<Bl
 // The whole thing as one closed solid, for a 3D printer or a scale model. In millimetres, standing up.
 // Without the kernel, on a device too old for it, each piece goes in on its own.
 export async function stlOf(drawing: Drawing): Promise<Uint8Array> {
-  await loadKernel();
-  const one = joined(drawing);
+  const one = await askKernel('joined', drawing);
   const spots = one ? Float32Array.from(one.triangles.flat().flatMap((i) => one.points[i])) : await apartOf(drawing);
   const count = spots.length / 9;
   const file = new DataView(new ArrayBuffer(84 + count * 50));

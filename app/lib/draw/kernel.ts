@@ -4,7 +4,7 @@ import type { Manifold, ManifoldToplevel } from 'manifold-3d';
 import { cornersOf, ways, type Drawing, type Solid, type Vec } from './job.ts';
 import { areaOf, type Loop } from './shapes.ts';
 
-export type Mesh = { points: Vec[]; triangles: [number, number, number][]; faces: number[] }; // faces: which flat face each triangle belongs to. Depth comes towards you, as three.js and STEP have it
+export type Mesh = { points: Vec[]; triangles: [number, number, number][]; faces: number[] }; // faces: which flat face each triangle belongs to, for a single piece. Depth comes towards you, as three.js and STEP have it
 export type Clash = { ids: [string, string]; labels: [string, string]; cm3: number };
 export type Fit = { clashes: Clash[]; apart: { id: string; label: string }[] }; // apart: a cut went right across, so the piece falls in two
 
@@ -12,18 +12,19 @@ let engine: ManifoldToplevel | null = null;
 let coming: Promise<boolean> | null = null;
 export const kernelReady = () => engine !== null;
 // Says whether it is there. Without it everything else still works, so a failure is only tried again next time.
-export function loadKernel(): Promise<boolean> {
-  coming ??= import('manifold-3d').then(async ({ default: open }) => { const found = await open(); found.setup(); engine = found; return true; }).catch(() => { coming = null; return false; });
+export function loadKernel(from?: string): Promise<boolean> { // from: where the kernel's file is, for work done away from the page
+  coming ??= import('manifold-3d').then(async ({ default: open }) => { const found = await open(from ? { locateFile: () => from } : undefined); found.setup(); engine = found; return true; }).catch(() => { coming = null; return false; });
   return coming;
 }
 
 const turn = ([x, y, z]: Vec): Vec => [x, y, -z];
 const size = (a: Vec) => Math.hypot(...a);
 const scaled = (a: Vec, by: number): Vec => [a[0] * by, a[1] * by, a[2] * by];
+const minus = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const steps = 48;
-const ring = (x: number, y: number, r: number): Loop => Array.from({ length: steps }, (_, i) => [x + r * Math.cos((i * 2 * Math.PI) / steps), y + r * Math.sin((i * 2 * Math.PI) / steps)]);
+// Enough steps that a round hole is never more than a hundredth of a millimetre out.
+const ring = (x: number, y: number, r: number): Loop => { const steps = Math.min(160, Math.max(24, 4 * Math.ceil(Math.PI / Math.acos(1 - Math.min(0.5, 0.01 / r)) / 4))); return Array.from({ length: steps }, (_, i) => [x + r * Math.cos((i * 2 * Math.PI) / steps), y + r * Math.sin((i * 2 * Math.PI) / steps)]); };
 
 // Runs some work and hands back the memory the kernel used for it.
 function using<T>(work: (keep: <K extends { delete: () => void }>(one: K) => K) => T): T {
@@ -66,13 +67,55 @@ function solidOf(keep: Keep, solid: Solid): Manifold {
   return keep(whole.subtract(tools.length > 1 ? keep(engine!.Manifold.union(tools)) : tools[0]));
 }
 
+// Pieces and pairs worked out before, so changing one bar does not mean checking the whole gate again.
+const known = new Map<string, Manifold>();
+const pairs = new Map<string, number>();
+const nameFor = ({ at, u, v, w, hollow, face, inner, holes, bites }: Solid) => JSON.stringify([at, u, v, w, hollow, face, inner, holes, bites]);
+function kept(solid: Solid, name = nameFor(solid)): Manifold {
+  const found = known.get(name);
+  if (found) { known.delete(name); known.set(name, found); return found; } // last used goes to the end
+  const made = using((keep) => { const own = solidOf(keep, solid).translate([0, 0, 0]); own.numTri(); return own; }); // settled now, so it does not hang on to what it was made from
+  known.set(name, made);
+  return made;
+}
+function tidy() { // kept to what a busy drawing needs
+  for (const [name, one] of known) { if (known.size <= 600) break; one.delete(); known.delete(name); }
+  if (pairs.size > 40000) pairs.clear();
+}
+
 function meshOf(whole: Manifold): Mesh {
-  const mesh = whole.getMesh();
+  const mesh = whole.getMesh64();
   const points: Vec[] = Array.from({ length: mesh.numVert }, (_, i) => [mesh.vertProperties[i * mesh.numProp], mesh.vertProperties[i * mesh.numProp + 1], mesh.vertProperties[i * mesh.numProp + 2]]);
   const same = Array.from({ length: mesh.numVert }, (_, i) => i); // corners the kernel keeps twice, once for each side they belong to
-  mesh.mergeFromVert.forEach((from, i) => { same[from] = mesh.mergeToVert[i]; });
-  const triangles = Array.from({ length: mesh.numTri }, (_, i): [number, number, number] => [same[mesh.triVerts[i * 3]], same[mesh.triVerts[i * 3 + 1]], same[mesh.triVerts[i * 3 + 2]]]);
-  return { points, triangles, faces: triangles.map((_, i) => mesh.faceID[i] ?? i) };
+  mesh.mergeFromVert.forEach((from, i) => { same[Number(from)] = Number(mesh.mergeToVert[i]); });
+  const triangles = Array.from({ length: mesh.numTri }, (_, i): [number, number, number] => [same[Number(mesh.triVerts[i * 3])], same[Number(mesh.triVerts[i * 3 + 1])], same[Number(mesh.triVerts[i * 3 + 2])]]);
+  return { points, triangles, faces: [] };
+}
+
+// Gives triangles that lie in one plane, side by side, the same number.
+export function facesOf({ points, triangles }: Mesh): number[] {
+  const normals = triangles.map(([a, b, c]) => cross(minus(points[b], points[a]), minus(points[c], points[a])));
+  const owner = new Map<string, number>();
+  triangles.forEach(([a, b, c], i) => { owner.set(`${a},${b}`, i); owner.set(`${b},${c}`, i); owner.set(`${c},${a}`, i); });
+  const faces = triangles.map(() => -1);
+  // The biggest first, since a sliver cannot say which way it looks.
+  for (const seed of triangles.map((_, i) => i).sort((a, b) => size(normals[b]) - size(normals[a]))) {
+    if (faces[seed] >= 0) continue;
+    const N = scaled(normals[seed], 1 / (size(normals[seed]) || 1));
+    const off = dot(N, points[triangles[seed][0]]);
+    faces[seed] = seed;
+    const work = [seed];
+    while (work.length) {
+      const [a, b, c] = triangles[work.pop()!];
+      for (const key of [`${b},${a}`, `${c},${b}`, `${a},${c}`]) {
+        const next = owner.get(key);
+        if (next === undefined || faces[next] >= 0 || dot(normals[next], N) < 0.99999 * size(normals[next]) - 1e-7 || triangles[next].some((i) => Math.abs(dot(points[i], N) - off) > 1e-5)) continue;
+        faces[next] = seed;
+        work.push(next);
+      }
+    }
+  }
+  return faces;
 }
 
 const real = (drawing: Drawing) => drawing.solids.filter((solid) => solid.material !== 'panel');
@@ -80,34 +123,38 @@ const real = (drawing: Drawing) => drawing.solids.filter((solid) => solid.materi
 // One piece with its shapes cut through it. Null until the kernel is here.
 export function carved(solid: Solid): Mesh | null {
   if (!engine) return null;
-  try { return using((keep) => { const one = solidOf(keep, solid); return one.isEmpty() ? null : meshOf(one); }); } catch { return null; }
+  try { return using((keep) => { const one = solidOf(keep, solid); if (one.isEmpty()) return null; const mesh = meshOf(one); return { ...mesh, faces: facesOf(mesh) }; }); } catch { return null; }
 }
 
 // The whole drawing as one closed skin, with nothing hidden inside it.
 export function joined(drawing: Drawing): Mesh | null {
   if (!engine) return null;
-  try { return using((keep) => { const one = keep(engine!.Manifold.union(real(drawing).map((solid) => solidOf(keep, solid)))); return one.isEmpty() || one.status() !== 'NoError' ? null : meshOf(one); }); } catch { return null; }
+  try { return using((keep) => { const one = keep(engine!.Manifold.union(real(drawing).map((solid) => kept(solid)))); return one.isEmpty() || one.status() !== 'NoError' ? null : meshOf(one); }); } catch { return null; }
 }
 
 // Pieces that take up the same space, and pieces a cut has gone right across.
 export function fitOf(drawing: Drawing): Fit | null {
   if (!engine) return null;
-  const named = new Map(drawing.parts.map((part) => [part.id, part.label]));
+  const labels = new Map(drawing.parts.map((part) => [part.id, part.label]));
   try {
-    return using((keep) => {
-      const list = real(drawing).filter((solid) => solid.part && !solid.seam).map((solid) => { const c = cornersOf(solid); return { solid, lo: [0, 1, 2].map((i) => Math.min(...c.map((p) => p[i]))), hi: [0, 1, 2].map((i) => Math.max(...c.map((p) => p[i]))), made: null as Manifold | null }; });
-      const get = (one: (typeof list)[number]) => (one.made ??= solidOf(keep, one.solid));
-      const clashes: Clash[] = [];
-      for (let i = 0; i < list.length; i += 1) for (let j = i + 1; j < list.length; j += 1) {
-        const [a, b] = [list[i], list[j]];
-        if (a.solid.part === b.solid.part || [0, 1, 2].some((k) => Math.min(a.hi[k], b.hi[k]) - Math.max(a.lo[k], b.lo[k]) < 0.5)) continue;
-        const both = keep(get(a).intersect(get(b)));
-        const cm3 = both.isEmpty() ? 0 : both.volume() / 1000;
+    tidy();
+    const list = real(drawing).filter((solid) => solid.part && !solid.seam).map((solid) => { const c = cornersOf(solid); return { solid, name: nameFor(solid), lo: [0, 1, 2].map((i) => Math.min(...c.map((p) => p[i]))), hi: [0, 1, 2].map((i) => Math.max(...c.map((p) => p[i]))) }; }).sort((a, b) => a.lo[0] - b.lo[0]);
+    const clashes: Clash[] = [];
+    for (let i = 0; i < list.length; i += 1) for (let j = i + 1; j < list.length && list[j].lo[0] < list[i].hi[0]; j += 1) {
+      const [a, b] = [list[i], list[j]];
+      if (a.solid.part === b.solid.part || [0, 1, 2].some((k) => Math.min(a.hi[k], b.hi[k]) - Math.max(a.lo[k], b.lo[k]) < 0.5)) continue;
+      const both = a.name < b.name ? `${a.name}${b.name}` : `${b.name}${a.name}`;
+      let cm3 = pairs.get(both);
+      if (cm3 === undefined) {
+        const [one, two] = [kept(a.solid, a.name), kept(b.solid, b.name)];
+        const shared = using((keep) => { const common = keep(one.intersect(two)); return common.isEmpty() ? 0 : common.volume() / 1000; });
         // The tip of a brace in a corner is trimmed at the bench. More than that is a mistake in the drawing.
-        if (cm3 > 0.2 && cm3 > Math.min(10, (Math.min(get(a).volume(), get(b).volume()) / 1000) * 0.015)) clashes.push({ ids: [a.solid.part!, b.solid.part!], labels: [a.solid, b.solid].map((one) => named.get(one.part!) ?? one.label) as [string, string], cm3 });
+        cm3 = shared > 0.2 && shared > Math.min(10, (Math.min(one.volume(), two.volume()) / 1000) * 0.015) ? shared : 0;
+        pairs.set(both, cm3);
       }
-      const apart = list.filter((one) => one.solid.bites?.length).flatMap((one) => { const bits = get(one).decompose(); bits.forEach(keep); const big = bits.filter((bit) => bit.volume() > 50); return big.length === 1 ? [] : [{ id: one.solid.part!, label: named.get(one.solid.part!) ?? one.solid.label }]; });
-      return { clashes: clashes.sort((a, b) => b.cm3 - a.cm3), apart };
-    });
+      if (cm3) clashes.push({ ids: [a.solid.part!, b.solid.part!], labels: [a.solid, b.solid].map((one) => labels.get(one.part!) ?? one.label) as [string, string], cm3 });
+    }
+    const apart = list.filter((one) => one.solid.bites?.length && using((keep) => kept(one.solid, one.name).decompose().map(keep).filter((bit) => bit.volume() > 50).length) !== 1).map(({ solid }) => ({ id: solid.part!, label: labels.get(solid.part!) ?? solid.label }));
+    return { clashes: clashes.sort((a, b) => b.cm3 - a.cm3), apart };
   } catch { return null; }
 }

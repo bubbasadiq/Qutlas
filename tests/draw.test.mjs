@@ -13,6 +13,7 @@ import { combine } from '../app/lib/draw/combine.ts';
 import { approved, designOf, fits, fromQuery, toQuery } from '../app/lib/draw/link.ts';
 import { barPlans, sheetPlans } from '../app/lib/draw/nest.ts';
 import { stepFile } from '../app/lib/draw/step.ts';
+import { plainLoop, stretches } from '../app/lib/draw/arcs.ts';
 import { carved, fitOf, joined, loadKernel } from '../app/lib/draw/kernel.ts';
 import { holds, strongEnough } from '../app/lib/draw/strength.ts';
 import { choices } from '../app/lib/draw/stuff.ts';
@@ -554,3 +555,22 @@ test('a shape cuts right through a bar, in the list, the weight, the link and th
 });
 
 test('a cabinet is as wide as asked', () => { for (const width of [600, 900, 1400]) assert.equal(draw(findModel('cabinet'), { ...startSizes(findModel('cabinet')), width }, 1).span[0], width); });
+
+test('curves are found and go out as true arcs, corners stay corners', () => {
+  const circle = shapeOutline({ shape: 'circle', w: 100, h: 100 }).flat()[0];
+  const round = stretches(plainLoop(circle));
+  assert.equal(round.length, 2);
+  for (const { arc } of round) assert.ok(Math.abs(arc.r - 50) < 1e-6 && Math.abs(Math.abs(arc.sweep) - Math.PI) < 1e-6);
+  assert.equal(stretches(plainLoop(shapeOutline({ shape: 'square', w: 200, h: 100, corner: 20 }).flat()[0])).length, 8);
+  for (const shape of ['square', 'diamond', 'triangle', 'hexagon', 'star', 'cross']) assert.ok(stretches(plainLoop(shapeOutline({ shape, w: 80, h: 80 }).flat()[0])).every(({ arc }) => !arc), shape);
+  const gate = findModel('gate');
+  const sizes = startSizes(gate);
+  const step = stepFile(draw(gate, sizes, 1, undefined, addThing({}, draw(gate, sizes, 1), 'front', { type: 'shape', shape: 'circle', cut: true }).edits), 'x', new Date(0));
+  assert.equal((step.match(/CYLINDRICAL_SURFACE/g) ?? []).length, 4); // two walls, two halves each
+});
+
+test('holes stay in a plate that is made smaller by hand', () => {
+  const plate = findModel('plate');
+  const start = startSizes(plate);
+  for (const w of [120, 260, 700]) for (const { flat } of draw(plate, start, 1, undefined, setMove({}, 'Plate~1', { w, h: 150 })).pieces) for (const hole of flat.holes) assert.ok(hole.x > hole.d / 2 && hole.y > hole.d / 2 && hole.x < flat.width - hole.d / 2 && hole.y < flat.height - hole.d / 2, `${w}`);
+});

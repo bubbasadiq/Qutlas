@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { FormEvent, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { keepWaiting, roomForLinks, waiting, without } from '../lib/draw/basket';
 import { pictureArt, viewArt, viewSize, type View } from '../lib/draw/art';
 import { mixing, choices, stuff, thickOf, type Group } from '../lib/draw/stuff';
@@ -10,7 +10,6 @@ import { swapped, changedFrame, doubled, hasEdits, itemOf, itemRect, nameOf, res
 import { cuttingFile, cutListCsv, drawingPages, flatPieces, pdf } from '../lib/draw/files';
 import { approved, designOf, fits, fromQuery, makeable, rounded, toQuery } from '../lib/draw/link';
 import { crowded, draw, findModel, models, settle, startSizes, type Drawing, type Edits, type Item, type Model, type Param } from '../lib/draw/models';
-import { widestOpening } from '../lib/draw/openings';
 import { readRequest, type Spec } from '../lib/draw/read';
 import { mergeNotes, newKey, nowAt, printOf, whenWas, type Note } from '../lib/draw/review';
 import { find, fromFile, keep, keepVersion, me, restore, toFile, type Saved } from '../lib/draw/shelf';
@@ -25,7 +24,8 @@ import Comments, { type Pin } from './Comments';
 import Dialog from './Dialog';
 import Editor, { type ToolName, type Underlay } from './Editor';
 import { pngOf, stlOf } from './exports';
-import { fitOf, kernelReady, loadKernel, type Fit } from '../lib/draw/kernel';
+import { loadKernel, type Fit } from '../lib/draw/kernel';
+import { askKernel } from './ask-kernel';
 import HoleEditor from './HoleEditor';
 import Icon from './Icon';
 import Inspect from './Inspect';
@@ -278,19 +278,25 @@ function Studio({ spec, setSpec: put, mark, undo, redo, notes, hint, asked, can,
   const cutCount = lines.reduce((sum, line) => sum + line.quantity, 0);
   const other = swapped(spec.edits);
   const strength = byHand || other ? null : holds(model, spec.sizes);
-  const slow = useDeferredValue(drawing);
   const barred = ['guard', 'railing', 'gate'].includes(model.id);
-  const widest = useMemo(() => (barred && hasEdits(spec.edits) ? widestOpening(slow) : null), [barred, slow, spec.edits]);
+  const measured = barred && hasEdits(spec.edits);
+  const [opening, setOpening] = useState<{ d: number; x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (!measured) return;
+    let gone = false;
+    const wait = window.setTimeout(() => { void askKernel('widest', drawing).then((found) => { if (!gone) setOpening(found); }); }, 60);
+    return () => { gone = true; window.clearTimeout(wait); };
+  }, [measured, drawing]);
+  const widest = measured ? opening : null;
   // Pieces run into each other only when someone has changed the drawing, so the kernel is fetched then and not before.
-  const [kernel, setKernel] = useState(kernelReady);
   const handmade = Boolean(spec.edits?.items?.length || Object.keys(spec.edits?.moved ?? {}).length || own);
-  useEffect(() => { if (handmade && !kernel) void loadKernel().then(setKernel); }, [handmade, kernel]);
   const [checked, setChecked] = useState<{ drawing: Drawing; fit: Fit | null } | null>(null);
   useEffect(() => { // once the hand has stopped, so it never slows a drag
-    if (!kernel || !handmade) return;
-    const wait = window.setTimeout(() => setChecked({ drawing, fit: fitOf(drawing) }), 300);
-    return () => window.clearTimeout(wait);
-  }, [kernel, handmade, drawing]);
+    if (!handmade) return;
+    let gone = false;
+    const wait = window.setTimeout(() => { void askKernel('fit', drawing).then((fit) => { if (!gone) setChecked({ drawing, fit }); }); }, 200);
+    return () => { gone = true; window.clearTimeout(wait); };
+  }, [handmade, drawing]);
   const fit = handmade && checked?.drawing === drawing ? checked.fit : null;
   const weak = Boolean(strength && spec.load && strength.kg < spec.load);
   const hasBoard = drawing.pieces.some((piece) => piece.material === 'wood');

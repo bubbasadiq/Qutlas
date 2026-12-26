@@ -155,7 +155,12 @@ export class Job {
       const [a, b] = part_.lean.map((lean) => [(-lean * size) / 2, (lean * size) / 2]);
       const start = Math.min(...a);
       const long = length + Math.max(...b) - start;
-      const face: Loop = [[a[0] - start, 0], [length + b[0] - start, 0], [length + b[1] - start, size], [a[1] - start, size]];
+      const square: Loop = [[a[0] - start, 0], [length + b[0] - start, 0], [length + b[1] - start, size], [a[1] - start, size]];
+      // On a very short bar the two end cuts can meet before they reach the far side, which leaves a point.
+      const [low, high] = [length + b[0] - a[0], length + b[1] - a[1]];
+      const meet = low / (low - high);
+      const tip: [number, number] = [a[0] - start + (a[1] - a[0]) * meet, size * meet];
+      const face: Loop = low > 0 && high > 0 ? square : low > 0 ? [square[0], square[1], tip] : [tip, square[2], square[3]];
       const angles = part_.lean.map((lean) => Math.round((Math.atan(Math.abs(lean)) * 180) / Math.PI));
       const solid = { label, material, at: plus(from, plus(scaled(U, start), plus(scaled(N, -size / 2), scaled(D, -size / 2)))), u: scaled(U, long), v: scaled(N, size), w: scaled(D, size), face, part };
       const { bites, cut } = this.bitesIn(solid, plus(from, scaled(U, start)), U, size);
@@ -346,7 +351,11 @@ function shifted(part: Part, move: Move): Part {
   if (part.kind === 'slant') return { ...part, m: move.m ?? part.m, size: move.size ?? part.size, from: plus(part.from, d), to: plus(part.to, d) };
   const w = Math.hypot(...part.u);
   const h = Math.hypot(...part.v);
-  return { ...part, m: move.m ?? part.m, fill: move.fill ?? part.fill, at: plus(part.at, d), t: move.t ?? part.t, u: scaled(part.u, (move.w ?? w) / w), v: scaled(part.v, (move.h ?? h) / h), cut: move.corner === undefined ? part.cut : { corner: Math.min(move.corner, (move.w ?? w) / 2, (move.h ?? h) / 2) } };
+  // Holes keep their distance from the edge they are nearest. Any left with no metal round them go.
+  const [wide, tall] = [move.w ?? w, move.h ?? h];
+  const along = (n: number, old: number, now: number) => (old === now ? n : Math.abs(n - old / 2) < old * 0.05 ? (n * now) / old : n < old / 2 ? n : now - (old - n));
+  const holes = (move.w === undefined && move.h === undefined ? part.holes : part.holes.map((hole) => ({ ...hole, x: along(hole.x, w, wide), y: along(hole.y, h, tall) })).filter(({ x, y, d: big }, i, all) => x > big / 2 && y > big / 2 && x < wide - big / 2 && y < tall - big / 2 && !all.slice(0, i).some((other) => Math.hypot(other.x - x, other.y - y) < (other.d + big) / 2)));
+  return { ...part, m: move.m ?? part.m, holes, fill: move.fill ?? part.fill, at: plus(part.at, d), t: move.t ?? part.t, u: scaled(part.u, (move.w ?? w) / w), v: scaled(part.v, (move.h ?? h) / h), cut: move.corner === undefined ? part.cut : { corner: Math.min(move.corner, (move.w ?? w) / 2, (move.h ?? h) / 2) } };
 }
 
 export function worldAt(item: Item, x: number, y: number): Vec {

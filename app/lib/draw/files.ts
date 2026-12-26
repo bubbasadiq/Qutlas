@@ -1,5 +1,6 @@
 // The files people can take away: a drawing (PDF), a cutting file (DXF) and a cut list (CSV). Made in the browser, nothing is uploaded.
 import { flatArt, ink, pictureArt, viewArt, viewSize, type Art, type Point } from './art.ts';
+import { plainLoop, stretches } from './arcs.ts';
 import { partRects, wholeRect } from './edit.ts';
 import { BAR, SHEET, barPlans, sheetPlans } from './nest.ts';
 import type { Drawing, Flat, Piece, View } from './models.ts';
@@ -22,7 +23,8 @@ export function cuttingFile(pieces: Piece[]) {
     const { flat } = piece;
     if (flat.loops) for (const loop of flat.loops) {
       out.push(0, 'POLYLINE', 8, 'CUT', 66, 1, 10, 0, 20, 0, 30, 0, 70, 1);
-      for (const [px, py] of loop) out.push(0, 'VERTEX', 8, 'CUT', 10, n(x + px), 20, n(py), 30, 0);
+      const plain = plainLoop(loop);
+      for (const { from, arc } of stretches(plain)) out.push(0, 'VERTEX', 8, 'CUT', 10, n(x + plain[from][0]), 20, n(plain[from][1]), 30, 0, ...(arc ? [42, Number(Math.tan(arc.sweep / 4).toFixed(6))] : [])); // curves go out as true arcs
       out.push(0, 'SEQEND', 8, 'CUT');
     }
     else if (flat.disc) out.push(0, 'CIRCLE', 8, 'CUT', 10, n(x + flat.width / 2), 20, n(flat.width / 2), 30, 0, 40, n(flat.width / 2));
