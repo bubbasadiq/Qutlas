@@ -140,9 +140,10 @@ export function even(edits: Edits, drawing: Drawing, ids: string[], view: View):
   return sorted.reduce((next, { id, rect }) => { const by = to - rect[at]; to += rect[size] + gap; return Math.abs(by) < 0.05 ? next : shift(next, [id], view, at === 'x' ? by : 0, at === 'y' ? by : 0); }, edits);
 }
 
+const reach = 20; // mm: a shape on the face of the bars still counts as beside them
 // How far it is to the next thing on each side. Only things level with it count.
 export function gapsOf(rect: Rect, others: Rect[]) {
-  const level = others.filter((other) => other.near < rect.far && other.far > rect.near);
+  const level = others.filter((other) => other.near < rect.far + reach && other.far > rect.near - reach);
   const beside = level.filter((other) => other.y < rect.y + rect.h - 0.5 && other.y + other.h > rect.y + 0.5);
   const above = level.filter((other) => other.x < rect.x + rect.w - 0.5 && other.x + other.w > rect.x + 0.5);
   const least = (list: number[]) => { const all = list.filter((n) => n > -0.5); return all.length ? Math.max(0, Math.min(...all)) : null; };

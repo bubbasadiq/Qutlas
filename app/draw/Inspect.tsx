@@ -30,7 +30,6 @@ export default function Inspect({ drawing, edits, ids, view, onChange, setChosen
   // Cutting needs a plate or board facing this way.
   const { into } = ways[shape?.view ?? view];
   const boards = drawing.parts.filter((one) => one.id !== id && one.kind === 'board' && Math.abs(one.u[into]) < 0.01 && Math.abs(one.v[into]) < 0.01);
-  const canCut = boards.length > 0;
   const face = shape && !shape.cut ? boards.map((one) => partRects(drawing, shape.view).get(one.id)).find((one) => one && shape.x > one.x && shape.x < one.x + one.w && shape.y > one.y && shape.y < one.y + one.h) : undefined;
   const board = face ? (face.near + face.far) / 2 : 0;
   const take = (made: { edits: Edits; ids: string[] }) => { onChange(made.edits); if (made.ids.length) setChosen(made.ids); };
@@ -43,7 +42,7 @@ export default function Inspect({ drawing, edits, ids, view, onChange, setChosen
         {ids.length > 2 && <button type="button" onClick={() => onChange(even(edits, drawing, ids, view))}>Space evenly</button>}
         <button type="button" onClick={() => take(repeat(edits, drawing, ids, view, 1, 40, view === 'top' ? 40 : 0))}>Copy</button>
         <button type="button" onClick={() => take(mirror(edits, drawing, ids, view))}>Mirror</button>
-        {shape && (shape.cut || canCut) && <button type="button" onClick={() => set({ cut: !shape.cut, ...(board ? { z: board } : {}) })}>{shape.cut ? 'Make it solid' : 'Cut it out'}</button>}
+        {shape && (shape.cut || face) && <button type="button" onClick={() => set({ cut: !shape.cut, ...(board ? { z: board } : {}) })}>{shape.cut ? 'Make it solid' : 'Cut it out'}</button>}
         <button type="button" className="is-bad" onClick={() => { onChange(remove(edits, ids)); setChosen([]); }}>Remove</button>
       </div>
 
