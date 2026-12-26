@@ -1,11 +1,26 @@
 // A drawing as an address, so it can be sent to someone, reopened or refreshed without losing it.
+import { deflateSync, Inflate } from 'fflate';
 import { hasEdits, tubeSizes } from './edit.ts';
 import { crowded, draw, findModel, settle, startSizes, ways, type Edits } from './models.ts';
 import { shapeList, type Loop } from './shapes.ts';
 import type { Spec } from './read.ts';
+import { approvalIn, notesIn, printOf } from './review.ts';
 
-const pack = (text: string) => btoa(String.fromCharCode(...new TextEncoder().encode(text))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unpack = (text: string) => new TextDecoder().decode(Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (letter) => letter.charCodeAt(0)));
+
+// Squeezed, so a drawing with many pieces still makes a link people can send.
+const letters = (bytes: Uint8Array) => { let text = ''; for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192)); return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const squeeze = (text: string) => letters(deflateSync(new TextEncoder().encode(text), { level: 9 }));
+function open(text: string): string {
+  const bytes = Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (letter) => letter.charCodeAt(0));
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  const tap = new Inflate((part) => { size += part.length; if (size > 3e6) throw new Error('too big'); parts.push(part); });
+  for (let i = 0; i < bytes.length; i += 1024) tap.push(bytes.subarray(i, i + 1024), i + 1024 >= bytes.length);
+  const whole = new Uint8Array(size);
+  parts.reduce((at, part) => { whole.set(part, at); return at + part.length; }, 0);
+  return new TextDecoder().decode(whole);
+}
 
 // Outlines are long, so each point goes as four letters instead of two numbers.
 const digits = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
@@ -28,7 +43,7 @@ export function rounded(edits: Edits | undefined): Edits | undefined {
   return edits && { ...edits, ...(edits.items ? { items: edits.items.map(plain) } : {}), ...(edits.moved ? { moved: Object.fromEntries(Object.entries(edits.moved).map(([id, move]) => [id, plain(move)])) } : {}) };
 }
 
-export function toQuery({ model, sizes, units, load, holes, edits, name }: Spec) {
+export function toQuery({ model, sizes, units, load, holes, edits, name, id, notes, locked, ok }: Spec) {
   const start = startSizes(findModel(model)!);
   const query = new URLSearchParams({ part: model });
   for (const [key, value] of Object.entries(sizes)) if (value !== start[key]) query.set(key, String(value));
@@ -36,7 +51,10 @@ export function toQuery({ model, sizes, units, load, holes, edits, name }: Spec)
   if (load) query.set('hold', String(load));
   if (name) query.set('called', name.slice(0, 60));
   if (holes) query.set('at', holes.map((hole) => [hole.x, hole.y, hole.d].join('.')).join('_'));
-  if (hasEdits(edits)) query.set('by', pack(JSON.stringify(edits, (key, value) => (key === 'loops' ? tight(value) : typeof value === 'number' ? Math.round(value * 1000) / 1000 : value))));
+  if (id) query.set('id', id);
+  const by = hasEdits(edits) ? { ...(edits!.gone?.length ? { gone: edits!.gone } : {}), ...(Object.keys(edits!.moved ?? {}).length ? { moved: edits!.moved } : {}), ...(edits!.items?.length ? { items: edits!.items } : {}) } : undefined;
+  const rest = { ...(by ? { by } : {}), ...(notes?.length ? { notes } : {}), ...(locked?.length ? { locked } : {}), ...(ok ? { ok } : {}) };
+  if (Object.keys(rest).length) query.set('z', squeeze(JSON.stringify(rest, (key, value) => (key === 'loops' && Array.isArray(value) ? tight(value) : typeof value === 'number' ? r3(value) : value))));
   return query.toString();
 }
 
@@ -51,15 +69,34 @@ export function fromQuery(query: URLSearchParams): Spec | null {
   // Holes that no longer fit, from an old or altered link, go back to the usual ones.
   if (holes) { const { flat, thickness } = draw(model, sizes, 1, holes).pieces[0] ?? {}; if (!flat || crowded(flat, thickness!)) holes = undefined; }
   const load = whole('hold', 100000);
-  const edits = editsIn(query.get('by'));
-  return { model: model.id, sizes: settle(model, sizes), units: whole('n', 500) || 1, ...(load ? { load } : {}), ...(holes ? { holes } : {}), ...(edits ? { edits } : {}), ...(query.get('called') ? { name: query.get('called')!.slice(0, 60) } : {}) };
+  const rest = restIn(query);
+  const edits = editsIn(rest.by);
+  const id = /^[a-z0-9]{4,16}$/.test(query.get('id') ?? '') ? query.get('id')! : undefined;
+  const notes = notesIn(rest.notes);
+  const locked = Array.isArray(rest.locked) ? rest.locked.filter((one): one is string => typeof one === 'string' && one.length < 60).slice(0, mostPieces) : [];
+  const ok = approvalIn(rest.ok);
+  return { model: model.id, sizes: settle(model, sizes), units: whole('n', 500) || 1, ...(load ? { load } : {}), ...(holes ? { holes } : {}), ...(edits ? { edits } : {}), ...(query.get('called') ? { name: query.get('called')!.slice(0, 60) } : {}), ...(id ? { id } : {}), ...(notes ? { notes } : {}), ...(locked.length ? { locked } : {}), ...(ok ? { ok } : {}) };
+}
+
+// What makes this design this design, whatever it is called and whoever has written on it.
+export const designOf = (spec: Spec) => toQuery({ ...spec, name: undefined, id: undefined, notes: undefined, locked: undefined, ok: undefined });
+export const approved = (spec: Spec) => Boolean(spec.ok && spec.ok.key === printOf(designOf(spec)));
+
+type Rest = { by?: unknown; notes?: unknown; locked?: unknown; ok?: unknown };
+function restIn(query: URLSearchParams): Rest {
+  const [now, old] = [query.get('z'), query.get('by')];
+  try {
+    if (now && now.length <= mostLetters) return (JSON.parse(open(now)) as Rest) ?? {};
+    if (old && old.length <= mostLetters) return { by: JSON.parse(unpack(old)) }; // links from before they were squeezed
+  } catch { /* a damaged link still gives the drawing's sizes */ }
+  return {};
 }
 
 // A link can come from anyone, so only changes that make sense are let in.
-function editsIn(text: string | null): Edits | undefined {
-  if (!text || text.length > mostLetters) return undefined;
+function editsIn(found: unknown): Edits | undefined {
+  if (!found || typeof found !== 'object') return undefined;
   try {
-    const raw = JSON.parse(unpack(text), (key, value) => (key === 'loops' && typeof value === 'string' ? loose(value) : value)) as Edits;
+    const raw = JSON.parse(JSON.stringify(found), (key, value) => (key === 'loops' && typeof value === 'string' ? loose(value) : value)) as Edits;
     const num = (value: unknown, least = -20000, most = 20000) => typeof value === 'number' && Number.isFinite(value) && value >= least && value <= most;
     const maybe = (value: unknown, least?: number, most?: number) => value === undefined || num(value, least, most);
     const name = (value: unknown) => typeof value === 'string' && value.length < 60;

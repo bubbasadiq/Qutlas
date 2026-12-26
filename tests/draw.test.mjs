@@ -3,12 +3,14 @@ import test from 'node:test';
 import { cuttingFile, cutListCsv, drawingPages, pdf } from '../app/lib/draw/files.ts';
 import { draw, findModel, models, startSizes } from '../app/lib/draw/models.ts';
 import { readRequest } from '../app/lib/draw/read.ts';
-import { addSketch, doubled, resize, addThing, asItem, even, gapsOf, itemRect, mirror, partRects, remove, repeat, setItem, setMove, shift, stretch } from '../app/lib/draw/edit.ts';
+import { align, lift, putDown, addSketch, doubled, resize, addThing, asItem, even, gapsOf, itemRect, mirror, partRects, remove, repeat, setItem, setMove, shift, stretch } from '../app/lib/draw/edit.ts';
+import { mergeNotes, printOf } from '../app/lib/draw/review.ts';
+import { fromFile, toFile } from '../app/lib/draw/shelf.ts';
 import { recognise } from '../app/lib/draw/sketch.ts';
 import { widestOpening } from '../app/lib/draw/openings.ts';
 import { shapeList, shapeOutline } from '../app/lib/draw/shapes.ts';
 import { combine } from '../app/lib/draw/combine.ts';
-import { fits, fromQuery, toQuery } from '../app/lib/draw/link.ts';
+import { approved, designOf, fits, fromQuery, toQuery } from '../app/lib/draw/link.ts';
 import { barPlans, sheetPlans } from '../app/lib/draw/nest.ts';
 import { stepFile } from '../app/lib/draw/step.ts';
 import { holds, strongEnough } from '../app/lib/draw/strength.ts';
@@ -376,4 +378,54 @@ test('awkward overlaps of shapes never stop the drawing', () => {
     };
     assert.ok(combine('union', one(), one(), one(), one()).length);
   }
+});
+
+const note = (id, text, more = {}) => ({ id, who: 'Ada', at: 1766700000, text, ...more });
+test('comments, locks and sign-off travel in the link', () => {
+  const base = { model: 'gate', sizes: startSizes(findModel('gate')), units: 1, id: 'abcd1234', notes: [note('n001', 'Make this 50mm lower. Ẹ kú iṣẹ́', { view: 'front', x: 300, y: 900, re: [{ who: 'Bola', at: 1766700100, text: 'Done' }] })], locked: ['Bar~1'], edits: { items: [], gone: ['Bar~2'] } };
+  const spec = { ...base, ok: { who: 'Ada', at: 1766700200, key: printOf(designOf(base)) } };
+  const back = fromQuery(new URLSearchParams(toQuery(spec)));
+  assert.deepEqual(back.notes, spec.notes);
+  assert.deepEqual(back.locked, spec.locked);
+  assert.ok(approved(back));
+  assert.ok(!approved({ ...back, sizes: { ...back.sizes, width: 2500 } }), 'a change ends the approval');
+  assert.ok(approved({ ...back, notes: [], name: 'Front gate' }), 'a comment or a name does not');
+  assert.equal(toQuery(back), toQuery(spec));
+});
+test('damaged or hostile links give a plain drawing, never an error', () => {
+  for (const z of ['x', '!!!!', 'eJw', 'A'.repeat(5000)]) assert.equal(fromQuery(new URLSearchParams({ part: 'gate', z })).model, 'gate');
+  const bad = { model: 'gate', sizes: startSizes(findModel('gate')), units: 1, notes: [{ id: '<b>', who: 'x', at: 1766700000, text: 'x' }, { id: 'good1', who: 'x', at: 'x', text: 'x' }, null, note('good2', 'y'.repeat(9000), { x: 1e9, y: 0, view: 'front' })] };
+  const got = fromQuery(new URLSearchParams(toQuery(bad))).notes;
+  assert.equal(got.length, 1);
+  assert.equal(got[0].text.length, 500);
+  assert.equal(got[0].view, undefined);
+});
+test('links from before still open', () => {
+  const by = Buffer.from(JSON.stringify({ gone: ['Bar~1'], moved: {}, items: [] })).toString('base64url');
+  assert.deepEqual(fromQuery(new URLSearchParams({ part: 'gate', by })).edits.gone, ['Bar~1']);
+});
+test('two copies of the comments come together without losing any', () => {
+  const both = mergeNotes([note('a001', 'one', { re: [{ who: 'B', at: 1766700005, text: 'r1' }] }), note('b001', 'two')], [note('a001', 'one', { done: true, re: [{ who: 'C', at: 1766700004, text: 'r2' }] }), note('c001', 'three')]);
+  assert.equal(both.length, 3);
+  assert.equal(both.find((one) => one.id === 'a001').re.length, 2);
+  assert.ok(both.find((one) => one.id === 'a001').done);
+});
+test('pieces line up, and lift out into another drawing', () => {
+  const at = (id, x, y, w) => ({ id, type: 'shape', shape: 'square', view: 'front', x, y, z: 0, w, h: 40, t: 5 });
+  const own = findModel('own');
+  const edits = { items: [at('+1', 100, 100, 60), at('+2', 400, 300, 100)] };
+  const show = (some) => draw(own, startSizes(own), 1, undefined, some);
+  const left = align(edits, show(edits), ['+1', '+2'], 'front', 'left');
+  assert.deepEqual(left.items.map((item) => item.x - item.w / 2), [70, 70]);
+  const top = align(edits, show(edits), ['+1', '+2'], 'front', 'top');
+  assert.deepEqual(top.items.map((item) => item.y), [300, 300]);
+  const things = lift({}, draw(findModel('gate'), startSizes(findModel('gate')), 1), ['Bar~1']);
+  const put = putDown(edits, things);
+  assert.equal(put.edits.items.length, 3);
+  assert.equal(new Set(put.edits.items.map((item) => item.id)).size, 3);
+});
+test('a drawing file opens again, and other files are turned away', () => {
+  const link = toQuery({ model: 'gate', sizes: startSizes(findModel('gate')), units: 2 });
+  assert.equal(fromFile(toFile(link, [{ at: 1, name: 'First', link }])).link, link);
+  for (const text of ['', '{}', 'null', '[]', '<svg/>', '{"app":"Qutlas drawing"}']) assert.equal(fromFile(text), null);
 });

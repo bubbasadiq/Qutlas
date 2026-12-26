@@ -7,10 +7,12 @@ import { keepWaiting, roomForLinks, waiting, without } from '../lib/draw/basket'
 import { pictureArt, viewArt, viewSize, type View } from '../lib/draw/art';
 import { changedFrame, doubled, hasEdits, itemOf, itemRect, nameOf, resize, stretch } from '../lib/draw/edit';
 import { cuttingFile, cutListCsv, drawingPages, flatPieces, pdf } from '../lib/draw/files';
-import { fits, fromQuery, makeable, rounded, toQuery } from '../lib/draw/link';
+import { approved, designOf, fits, fromQuery, makeable, rounded, toQuery } from '../lib/draw/link';
 import { crowded, draw, findModel, models, settle, startSizes, type Drawing, type Edits, type Item, type Model, type Param } from '../lib/draw/models';
 import { widestOpening } from '../lib/draw/openings';
 import { readRequest, type Spec } from '../lib/draw/read';
+import { mergeNotes, newKey, nowAt, printOf, whenWas, type Note } from '../lib/draw/review';
+import { find, fromFile, keep, keepVersion, me, restore, toFile, type Saved } from '../lib/draw/shelf';
 import { hasStep, stepFile } from '../lib/draw/step';
 import { holds, strongEnough, type Holds } from '../lib/draw/strength';
 import { routeBrief } from '../lib/route-brief';
@@ -18,7 +20,10 @@ import { formatDay, formatNaira, lineErrors, quoteOrder, type CutLine, type Orde
 import { canOrder } from '../lib/steel-order';
 import RequestForm from '../request/RequestForm';
 import { Field } from '../request/parts';
-import Editor, { type Underlay } from './Editor';
+import Comments, { type Pin } from './Comments';
+import Dialog from './Dialog';
+import Editor, { type ToolName, type Underlay } from './Editor';
+import { pngOf, stlOf } from './exports';
 import HoleEditor from './HoleEditor';
 import Icon from './Icon';
 import Inspect from './Inspect';
@@ -27,8 +32,13 @@ import Model3D from './Model3D';
 import OwnShape from './OwnShape';
 import Net from './Net';
 import Picture from './Picture';
+import Pieces from './Pieces';
 import Plan from './Plan';
 import { save } from './save';
+import Share, { type Can } from './Share';
+import Shortcuts from './Shortcuts';
+import Versions from './Versions';
+import Yours from './Yours';
 
 const CUT_LIST = 'qutlas-steel-cut-list';
 const tabs = ['3D', 'Edit', 'Drawing', 'Cut list'] as const;
@@ -39,37 +49,104 @@ type State = { spec: Spec | null; notes: string[]; hint: string; asked: string }
 const empty: State = { spec: null, notes: [], hint: '', asked: '' };
 const drawn = (reading: Extract<ReturnType<typeof readRequest>, { kind: 'drawn' }>, before: State, said: string): State => {
   const same = before.spec?.model === reading.spec.model;
-  return { spec: reading.spec, hint: limitedTo(reading.limited), notes: [...new Set([...(same ? before.notes : []), ...reading.notes])], asked: same && before.asked ? `${before.asked}. ${said}` : said };
+  // Changing a drawing by words keeps what belongs to it. Something new starts clean.
+  const own = same ? { id: before.spec!.id, name: before.spec!.name, notes: before.spec!.notes, locked: before.spec!.locked, ok: before.spec!.ok } : { id: newKey() };
+  return { spec: { ...reading.spec, ...own }, hint: limitedTo(reading.limited), notes: [...new Set([...(same ? before.notes : []), ...reading.notes])], asked: same && before.asked ? `${before.asked}. ${said}` : said };
 };
+
+// What the address holds, met with what this device already has of the same drawing.
+type Arrival = { state: State; can: Can; old?: { name: string; link: string } };
+function arrive(text: string): Arrival {
+  const query = new URLSearchParams(text);
+  const spec = fromQuery(query);
+  if (!spec) return { state: empty, can: 'change' };
+  const from = (query.get('from') ?? '').replace(/[^\p{L}\p{N} .'-]/gu, '').slice(0, 40);
+  const asked: Can = query.get('can') === 'look' ? 'look' : query.get('can') === 'note' ? 'note' : 'change';
+  const entry = find(spec.id);
+  const mine = entry && fromQuery(new URLSearchParams(entry.link));
+  const whose = { ...spec, id: spec.id ?? newKey() };
+  if (!entry || !mine) return { state: { ...empty, spec: whose }, can: asked };
+  const can = entry.can ? asked : 'change';
+  if (toQuery(mine) === toQuery(whose)) return { state: { ...empty, spec: mine }, can };
+  const notes = mergeNotes(mine.notes, whose.notes);
+  // Something this device has already seen is not a change, so an old link never undoes newer work.
+  const seen = !entry.can && [entry.link, ...(entry.versions ?? []).map((one) => one.link)].some((link) => { const one = fromQuery(new URLSearchParams(link)); return one && designOf(one) === designOf(whose); });
+  const next: Spec = { ...(seen ? mine : whose), notes: notes.length ? notes : undefined };
+  next.ok = [whose.ok, mine.ok].find((ok) => ok && approved({ ...next, ok })) ?? next.ok;
+  const news = (next.notes?.length ?? 0) > (mine.notes?.length ?? 0) || JSON.stringify(next.notes) !== JSON.stringify(mine.notes) || (approved(next) && !approved(mine));
+  return {
+    state: { ...empty, spec: next, hint: !seen && !entry.can ? `${from ? `Changes from ${from}` : 'The changes'} are in. What you had is under Versions.` : news && !entry.can ? `${from ? `Comments from ${from}` : 'The comments'} are in.` : '' },
+    can, ...(!seen && !entry.can ? { old: { name: `Before ${from || 'it came back'}`, link: entry.link } } : {}),
+  };
+}
+const addressNow = () => (typeof window === 'undefined' ? '' : (window.location.hash.includes('part=') ? window.location.hash : window.location.search).slice(1));
 
 export default function DrawStudio() {
   const params = useSearchParams();
   const [brief] = useState(() => params.get('brief') ?? '');
   const [first] = useState(() => (brief ? readRequest(brief) : null));
-  const [state, setState] = useState<State>(() => (first?.kind === 'drawn' ? drawn(first, empty, brief) : { ...empty, spec: fromQuery(new URLSearchParams(params.toString())) }));
+  const [came] = useState<Arrival>(() => (first?.kind === 'drawn' ? { state: drawn(first, empty, brief), can: 'change' } : arrive(addressNow())));
+  const [state, setState] = useState<State>(came.state);
+  const [can, setCan] = useState<Can>(came.can);
+  const [kept, setKept] = useState(Boolean(came.state.spec && first?.kind !== 'drawn')); // worth saving: opened from somewhere, or changed
+  const [full, setFull] = useState(false); // this device has no room, or does not allow saving
   const [past, setPast] = useState<State[]>([]);
   const [ahead, setAhead] = useState<State[]>([]);
   const [text, setText] = useState(first && first.kind !== 'drawn' ? brief : '');
   const [lost, setLost] = useState(first?.kind === 'unknown' ? brief : '');
   const [own, setOwn] = useState(false);
+  const [wrong, setWrong] = useState('');
   const stage = useRef<HTMLDivElement>(null);
   const { spec, notes, hint, asked } = state;
 
-  // The address always describes what is on screen, so it can be copied, refreshed or sent.
+  useEffect(() => { if (came.old && came.state.spec?.id) keepVersion(came.state.spec.id, came.old.name, came.old.link); }, [came]);
+  // The address always describes what is on screen, so it can be copied, refreshed or sent. It sits after the #, which browsers keep to themselves however long it gets.
+  const latest = useRef('');
   useEffect(() => {
-    const timer = setTimeout(() => { try { window.history.replaceState(window.history.state, '', spec ? `?${toQuery(spec)}` : window.location.pathname); } catch { /* the page works without it */ } }, 250);
-    return () => clearTimeout(timer);
-  }, [spec]);
+    const save = () => {
+      const link = spec ? toQuery(spec) : '';
+      latest.current = link ? `${link}${can === 'change' ? '' : `&can=${can}`}` : '';
+      if (addressNow() !== latest.current) try { window.history.replaceState(window.history.state, '', latest.current ? `${window.location.pathname}#${latest.current}` : window.location.pathname); } catch { /* the page works without it */ }
+      if (spec?.id && kept && (spec.model !== 'own' || spec.edits?.items?.length)) setFull(!keep(spec.id, link, can === 'change' ? undefined : can));
+    };
+    const timer = setTimeout(save, 250);
+    window.addEventListener('pagehide', save);
+    return () => { clearTimeout(timer); window.removeEventListener('pagehide', save); };
+  }, [spec, can, kept]);
+
+  const land = (next: Arrival) => { if (next.old && next.state.spec?.id) keepVersion(next.state.spec.id, next.old.name, next.old.link); setPast([]); setAhead([]); setState(next.state); setCan(next.can); setKept(Boolean(next.state.spec)); setText(''); setLost(''); setWrong(''); setOwn(false); };
+  // Another drawing's link pasted into this same tab.
+  const landing = useRef(land);
+  useEffect(() => { landing.current = land; });
+  useEffect(() => { const turn = () => { if (addressNow() && addressNow() !== latest.current) landing.current(arrive(addressNow())); }; window.addEventListener('hashchange', turn); return () => window.removeEventListener('hashchange', turn); }, []);
+  // Works again later without the internet.
+  useEffect(() => { if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost') && document.querySelector('link[rel="manifest"]')) { navigator.serviceWorker.register('/draw-offline.js', { scope: '/draw/' }).catch(() => { /* online only */ }); void import('three').catch(() => {}); } }, []);
+
+  const fresh = (next: Spec): Spec => ({ ...next, id: newKey(), notes: undefined, ok: undefined });
+  const openSaved = (one: Saved) => { const got = fromQuery(new URLSearchParams(one.link)); if (got) { land({ state: { ...empty, spec: { ...got, id: one.id } }, can: one.can === 'look' || one.can === 'note' ? one.can : 'change' }); show(); } };
+  const copySpec = (one: Spec) => { land({ state: { ...empty, spec: fresh(one) }, can: 'change' }); show(); };
+  const openFile = async (file: File) => {
+    const got = file.size < 5e6 ? fromFile(await file.text().catch(() => '')) : null;
+    const next = got && arrive(got.link);
+    if (!got || !next?.state.spec) { setWrong('That is not a Qutlas drawing file.'); return; }
+    const id = next.state.spec.id!;
+    if (!find(id) && got.versions.length) restore({ id, link: got.link, at: nowAt(), versions: got.versions });
+    land(next);
+    show();
+  };
 
   const mark = () => { setPast((list) => [...list.slice(-80), state]); setAhead([]); };
   const change = (next: State, remember = true) => {
     const count = (one: State) => one.spec?.edits?.items?.length ?? 0;
     if (count(next) > count(state) && !fits(next.spec?.edits)) { setState({ ...state, hint: 'That is as many pieces as one drawing can hold.' }); return; }
     if (!makeable(next.spec?.edits)) { setState({ ...state, hint: 'That is bigger than we can make.' }); return; }
+    setKept(true);
     if (remember) mark(); setState(next.spec?.edits ? { ...next, spec: { ...next.spec, edits: rounded(next.spec.edits) } } : next);
   };
-  const undo = () => { if (!past.length) return; setAhead([state, ...ahead]); setState(past[past.length - 1]); setPast(past.slice(0, -1)); };
-  const redo = () => { if (!ahead.length) return; setPast([...past, state]); setState(ahead[0]); setAhead(ahead.slice(1)); };
+  // Going back changes the design. It never takes away what people have written.
+  const carry = (to: State): State => (to.spec && spec && to.spec.id === spec.id ? { ...to, spec: { ...to.spec, notes: spec.notes, locked: spec.locked, ok: spec.ok } } : to);
+  const undo = () => { if (!past.length || can !== 'change') return; setAhead([state, ...ahead]); setState(carry(past[past.length - 1])); setPast(past.slice(0, -1)); };
+  const redo = () => { if (!ahead.length || can !== 'change') return; setPast([...past, state]); setState(carry(ahead[0])); setAhead(ahead.slice(1)); };
   const steps = useRef({ undo, redo });
   useEffect(() => { steps.current = { undo, redo }; });
   useEffect(() => {
@@ -81,7 +158,7 @@ export default function DrawStudio() {
     document.addEventListener('keydown', press);
     return () => document.removeEventListener('keydown', press);
   }, []);
-  const blank = (called?: string) => { change({ ...empty, spec: { model: 'own', sizes: startSizes(findModel('own')!), units: 1, ...(called ? { name: called.slice(0, 60) } : {}) }, asked: called ?? '' }); setText(''); setLost(''); setOwn(false); show(); };
+  const blank = (called?: string) => { setCan('change'); change({ ...empty, spec: { id: newKey(), model: 'own', sizes: startSizes(findModel('own')!), units: 1, ...(called ? { name: called.slice(0, 60) } : {}) }, asked: called ?? '' }); setText(''); setLost(''); setOwn(false); show(); };
   const show = () => requestAnimationFrame(() => stage.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
   const say = (said: string) => {
     if (!said) return;
@@ -97,27 +174,30 @@ export default function DrawStudio() {
   };
 
   return (
-    <div className="draw">
-      <form className="draw-ask" onSubmit={(event: FormEvent) => { event.preventDefault(); say(text.trim()); }}>
+    <div className="draw" onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }} onDrop={(event) => { const file = [...event.dataTransfer.files].find((one) => /\.qutlas$/i.test(one.name)); if (file) { event.preventDefault(); void openFile(file); } }}>
+      {can !== 'change' && spec ? <div className="draw-ask draw-visitor"><p>{can === 'look' ? 'You are looking at someone\'s drawing.' : 'You can comment on this drawing.'}</p><button type="button" className="secondary-button" onClick={() => copySpec(spec)}>Make my own copy</button></div> : <form className="draw-ask" onSubmit={(event: FormEvent) => { event.preventDefault(); say(text.trim()); }}>
         <label htmlFor="draw-words" className="sr-only">{spec ? 'Say what to change' : 'Describe what you need'}</label>
         <span className="draw-words"><input id="draw-words" value={text} onChange={(event) => setText(event.target.value)} placeholder={spec ? '200mm taller' : 'Table for 200kg'} autoComplete="off" enterKeyHint="go" /><Speak onHeard={(said, done) => { setText(said); if (done) say(said.trim()); }} /></span>
         <button type="submit" className={spec ? 'secondary-button' : 'primary-button'}>{spec ? 'Change it' : 'Draw it'}</button>
-        {spec && <button type="button" className="text-button draw-again" onClick={() => { change(empty); setText(''); setLost(''); }}>Draw something else</button>}
-      </form>
+        {spec && <button type="button" className="text-button draw-again" onClick={() => { change(empty); setText(''); setLost(''); setCan('change'); }}>Draw something else</button>}
+      </form>}
 
       {lost && <p className="draw-lost" role="status">We cannot draw that from words yet. <button type="button" className="text-button" onClick={() => blank(lost)}>Draw it yourself</button> or <Link href={`${routeBrief(lost)}?brief=${encodeURIComponent(lost)}`}>send it to our team</Link></p>}
 
+      {wrong && <p className="draw-lost" role="alert">{wrong}</p>}
+
       <div ref={stage} className="draw-stage-top">
         {own ? <OwnShape onBack={() => setOwn(false)} /> : spec
-          ? <Net onBack={() => { if (past.length) undo(); else setState(empty); }}><Studio key={spec.model} spec={spec} notes={notes} hint={hint} asked={asked}
+          ? <Net onBack={() => { if (past.length) undo(); else setState(empty); }}><Studio key={spec.id} spec={spec} notes={notes} hint={hint} asked={asked} can={can} full={full} copy={() => copySpec(spec)}
               setSpec={(next, remember) => change({ ...state, spec: next, hint: '' }, remember)} mark={mark}
               undo={past.length ? undo : undefined} redo={ahead.length ? redo : undefined} /></Net>
-          : <Starts onBlank={() => { blank(); }} onPick={(model) => { change({ ...empty, spec: { model: model.id, sizes: startSizes(model), units: 1 } }); setText(''); setLost(''); show(); }} onOwn={() => { setOwn(true); setLost(''); show(); }} />}
+          : <><Yours onOpen={openSaved} onCopy={(one) => { const got = fromQuery(new URLSearchParams(one.link)); if (got) copySpec(got); }} onFile={openFile} onSave={(one) => { const got = fromQuery(new URLSearchParams(one.link)); save(fileName(got), toFile(one.link, one.versions), 'application/json'); }} /><Starts onBlank={() => { blank(); }} onPick={(model) => { setCan('change'); change({ ...empty, spec: { id: newKey(), model: model.id, sizes: startSizes(model), units: 1 } }); setKept(false); setText(''); setLost(''); show(); }} onOwn={() => { setOwn(true); setLost(''); show(); }} /></>}
       </div>
     </div>
   );
 }
 
+const fileName = (spec: Spec | null) => `Qutlas ${((spec?.name || (spec && findModel(spec.model)?.name)) ?? 'drawing').replace(/[^\p{L}\d ]/gu, '').trim() || 'drawing'}.qutlas`;
 const limitedTo = (limited: string[]) => (limited.length ? `${limited.join(', ')} set to the nearest we can make.` : '');
 
 // Speaking instead of typing, on phones and browsers that offer it.
@@ -159,26 +239,38 @@ function Starts({ onBlank, onPick, onOwn }: { onBlank: () => void; onPick: (mode
   );
 }
 
-function Studio({ spec, setSpec, mark, undo, redo, notes, hint, asked }: { spec: Spec; setSpec: (spec: Spec, remember?: boolean) => void; mark: () => void; undo?: () => void; redo?: () => void; notes: string[]; hint: string; asked: string }) {
+type Side = 'sizes' | 'pieces' | 'comments';
+type Alert = { words: string; ids?: string[] };
+function Studio({ spec, setSpec: put, mark, undo, redo, notes, hint, asked, can, full: noRoom, copy }: { spec: Spec; setSpec: (spec: Spec, remember?: boolean) => void; mark: () => void; undo?: () => void; redo?: () => void; notes: string[]; hint: string; asked: string; can: Can; full: boolean; copy: () => void }) {
+  // Someone who may only comment, or only look, changes nothing else.
+  const setSpec = (next: Spec, remember?: boolean) => { if (can === 'change') put(next, remember); else if (can === 'note' && next.sizes === spec.sizes && next.edits === spec.edits && next.units === spec.units) put(next, false); };
   const router = useRouter();
   const model = findModel(spec.model) ?? models[0];
   const drawing = useMemo(() => draw(model, spec.sizes, spec.units, spec.holes, spec.edits), [model, spec]);
   const own = model.id === 'own';
   const nothing = !drawing.solids.length;
-  const [tab, setTab] = useState<(typeof tabs)[number]>(own ? 'Edit' : '3D');
-  const [tool, setTool] = useState<'select' | 'draw'>(own ? 'draw' : 'select');
+  const [tab, setTab] = useState<(typeof tabs)[number]>(own || can === 'note' ? 'Edit' : '3D');
+  const [tool, setTool] = useState<ToolName>(can === 'note' ? 'comment' : can === 'look' ? 'select' : own && nothing ? 'draw' : 'select');
   const [underlay, setUnderlay] = useState<Underlay | null>(null);
   const [team, setTeam] = useState(false);
   const [apart, setApart] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [view, setView] = useState<View>(['table', 'plate'].includes(model.id) ? 'top' : 'front');
   const [full, setFull] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [side, setSide] = useState<Side>(can === 'note' ? 'comments' : 'sizes');
+  const [pin, setPin] = useState<Pin | null>(null);
+  const [openNote, setOpenNote] = useState<string | null>(null);
+  const [window_, setWindow] = useState<'' | 'share' | 'versions' | 'keys' | 'order'>('');
+  const written = spec.notes ?? [];
+  const waitingFor = written.filter((note) => !note.done).length;
+  const locked = (spec.locked ?? []).filter((id) => drawing.parts.some((part) => part.id === id) || itemOf(spec.edits ?? {}, id));
+  const signed = approved(spec);
   const pulled = useRef<{ edits: Edits; drawing: Drawing } | null>(null);
   const inBrowser = useSyncExternalStore(never, () => true, () => false);
   const lines = useMemo(() => drawing.pieces.flatMap((piece) => (piece.line ? [piece.line] : [])), [drawing]);
   const order = useMemo(() => quoteOrder(lines, { primer: false, delivery: 'collect', shared: true }), [lines]);
   const byHand = changedFrame(spec.edits);
+  const cutCount = lines.reduce((sum, line) => sum + line.quantity, 0);
   const strength = byHand ? null : holds(model, spec.sizes);
   const slow = useDeferredValue(drawing);
   const barred = ['guard', 'railing', 'gate'].includes(model.id);
@@ -190,13 +282,20 @@ function Studio({ spec, setSpec, mark, undo, redo, notes, hint, asked }: { spec:
   // The steel page only knows square and 45 degree ends, and lists of up to 60 lines. Anything else is priced by the team from the drawing.
   const odd = drawing.parts.some((part) => part.kind === 'slant' && part.lean?.some((lean) => Math.abs(lean) > 0.01 && Math.abs(Math.abs(lean) - 1) > 0.03));
   const twice = doubled(drawing);
-  const tooLong = drawing.parts.some((part) => part.kind !== 'board' && (part.run ?? (part.kind === 'tube' ? part.length : Math.hypot(...part.to.map((n, i) => n - part.from[i])))) > 6000);
-  const payable = !tooLong && lines.length > 0 && lines.length <= 60 && !odd && !twice.length && !shut.length && !drawing.engineer && !weak && canOrder(order, lines.length) && toQuery(spec).length < 1700; // a longer drawing goes to the team with its files
+  const long = drawing.parts.filter((part) => part.kind !== 'board' && (part.run ?? (part.kind === 'tube' ? part.length : Math.hypot(...part.to.map((n, i) => n - part.from[i])))) > 6000).map((part) => part.id);
+  const tooLong = long.length > 0;
+  const payable = !tooLong && lines.length > 0 && lines.length <= 60 && !odd && !twice.length && !shut.length && !drawing.engineer && !weak && canOrder(order, lines.length) && toQuery({ ...spec, notes: undefined, locked: undefined }).length < 1700; // a longer drawing goes to the team with its files
   const whole = drawing.pieces.length === 1; // one cut part, nothing to weld
   const loose = [...new Set(drawing.loose.map((id) => drawing.parts.find((part) => part.id === id)?.label ?? ''))].filter(Boolean);
   const gapping = Boolean(widest && widest.d > 100 && model.id !== 'gate');
   // Things to act on come first and look different from plain facts.
-  const alerts = [...new Set([...notes, ...shut, ...(twice.length ? ['Two pieces are in exactly the same place. Move or remove one.'] : []), ...(tooLong ? ['A bar here is over 6m, the longest we cut in one piece. Make it shorter, or ask us.'] : []), ...loose.map((label) => `${label}: something here is not joined to the rest.`), ...(gapping ? [`Widest opening: ${widest!.d}mm. A small child can get through more than 100mm.`] : []), ...(weak ? [`Too weak for ${spec.load}kg. Make it shorter, or ask us.`] : [])])];
+  const alerts: Alert[] = [...new Set([...notes, ...shut])].map((words): Alert => ({ words })).concat(
+    twice.length ? [{ words: 'Two pieces are in exactly the same place. Move or remove one.', ids: twice }] : [],
+    long.length ? [{ words: 'A bar here is over 6m, the longest we cut in one piece. Make it shorter, or ask us.', ids: long }] : [],
+    loose.map((label) => ({ words: `${label}: something here is not joined to the rest.`, ids: drawing.loose.filter((id) => drawing.parts.find((part) => part.id === id)?.label === label) })),
+    gapping ? [{ words: `Widest opening: ${widest!.d}mm. A small child can get through more than 100mm.` }] : [],
+    weak ? [{ words: `Too weak for ${spec.load}kg. Make it shorter, or ask us.` }] : [],
+    noRoom ? [{ words: 'This device has no room to save it. Save it as a file.' }] : []);
   const facts = [hint, ...(own && !nothing ? ['Strength not checked. Ask us if people or heavy things depend on it.'] : []), ...(widest && !gapping ? [`Widest opening: ${widest.d}mm.`] : []), ...(byHand && holds(model, spec.sizes) ? ['Changed by hand, so its strength is not estimated.'] : []), ...drawing.checks.filter((check) => !(widest && check.startsWith('Clear gap')))].filter(Boolean);
   const here = picked.filter((id) => drawing.parts.some((part) => part.id === id) || itemOf(spec.edits ?? {}, id));
   const pieceId = drawing.solids.find((solid) => solid.part === here[0])?.piece;
@@ -239,9 +338,18 @@ function Studio({ spec, setSpec, mark, undo, redo, notes, hint, asked }: { spec:
     setSpec({ ...spec, sizes: { ...spec.sizes, holes: 0 }, holes: undefined, edits: { ...spec.edits, items: [...(spec.edits?.items ?? []), ...holes] } });
   };
   const mustHold = (value: number) => setSpec({ ...spec, load: value || undefined, sizes: value ? strongEnough(model.id, spec.sizes, value) : spec.sizes });
-  const makePdf = () => pdf(drawingPages({ ...drawing, checks: [...[...alerts, ...facts.slice(hint ? 1 : 0)], ...(strength ? [strengthWords(strength)] : [])] }, { title: name, about: model.params.filter((param) => !model.order.includes(param.key) && !(spec.holes && param.key === 'holes')).map((param) => `${param.label} ${shown(param, spec.sizes[param.key])}`).join(', '), date: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date()), places: hasEdits(spec.edits) }));
+  const makePdf = () => pdf(drawingPages({ ...drawing, checks: [...[...alerts.map((one) => one.words), ...facts.slice(hint ? 1 : 0), ...(signed ? [`Approved by ${spec.ok!.who}, ${whenWas(spec.ok!.at)}.`] : [])], ...(strength ? [strengthWords(strength)] : [])] }, { title: name, about: model.params.filter((param) => !model.order.includes(param.key) && !(spec.holes && param.key === 'holes')).map((param) => `${param.label} ${shown(param, spec.sizes[param.key])}`).join(', '), date: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date()), places: hasEdits(spec.edits) }));
 
+  // The page that opens the drawing, on this site or wherever it is running.
+  const linkOf = (one: Spec, more: Record<string, string> = {}) => `${window.location.origin}${window.location.pathname}#${toQuery(one)}${Object.entries(more).filter(([, value]) => value).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}`;
+  const setNotes = (list: Note[]) => setSpec({ ...spec, notes: list.length ? list : undefined }, false);
+  const approve = (who: string | null) => setSpec({ ...spec, ok: who ? { who, at: nowAt(), key: printOf(designOf(spec)) } : undefined }, false);
+  const saveFile = () => save(fileName(spec), toFile(toQuery(spec), find(spec.id)?.versions), 'application/json');
+  const showIds = (ids: string[]) => { setSide('sizes'); setPicked(ids); setTool('select'); setTab('Edit'); };
+  const pick = (ids: string[]) => { setPicked(ids); if (ids.length) setSide('sizes'); };
   const orderThis = () => {
+    setWindow('');
+    keepVersion(spec.id!, 'Ordered', toQuery(spec), 'In your steel order');
     try {
       const saved = JSON.parse(window.localStorage.getItem(CUT_LIST) || 'null') as { lines?: CutLine[]; options?: Partial<OrderOptions> } | null;
       let kept = (saved?.lines ?? []).filter((line) => lineErrors(line).length === 0);
@@ -249,7 +357,7 @@ function Studio({ spec, setSpec, mark, undo, redo, notes, hint, asked }: { spec:
       const list = waiting().filter((item) => without(kept, item.lines));
       const old = list.find((item) => item.model === model.id);
       if (old) kept = without(kept, old.lines) ?? kept;
-      const next = [...list.filter((item) => item !== old), { model: model.id, url: `${window.location.origin}${window.location.pathname}?${toQuery(spec)}`, lines }];
+      const next = [...list.filter((item) => item !== old), { model: model.id, url: linkOf({ ...spec, notes: undefined, locked: undefined }), lines }];
       if (next.reduce((sum, item) => sum + item.url.length + 1, 0) > roomForLinks) { setTeam(true); return; }
       keepWaiting(next);
       window.localStorage.setItem(CUT_LIST, JSON.stringify({ lines: [...kept, ...lines], options: { primer: false, delivery: 'collect', ...saved?.options, shared: true } }));
@@ -259,14 +367,6 @@ function Studio({ spec, setSpec, mark, undo, redo, notes, hint, asked }: { spec:
     }
     router.push('/materials/steel/');
   };
-  const share = async () => {
-    const url = `${window.location.origin}${window.location.pathname}?${toQuery(spec)}`;
-    try {
-      if (navigator.share && window.matchMedia('(pointer: coarse)').matches) await navigator.share({ title: name, url });
-      else { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 2000); }
-    } catch { /* closed without sending */ }
-  };
-
   return (
     <>
       <div className={full ? 'draw-studio is-full' : 'draw-studio'}>
@@ -275,23 +375,28 @@ function Studio({ spec, setSpec, mark, undo, redo, notes, hint, asked }: { spec:
             {tabs.map((item) => <button key={item} type="button" aria-pressed={tab === item} onClick={() => { if (item === 'Edit') startEdit(); setTab(item); if (item !== 'Edit') setFull(false); }}>{item}</button>)}
           </div>
           <div className="draw-steps">
-            <button type="button" onClick={undo} disabled={!undo} aria-label="Undo" title="Undo, Ctrl Z"><Icon name="undo" /></button>
-            <button type="button" onClick={redo} disabled={!redo} aria-label="Redo" title="Redo, Ctrl Shift Z"><Icon name="redo" /></button>
-            {!nothing && <Menu label="Download" icon="download">
+            {can === 'change' && <><button type="button" onClick={undo} disabled={!undo} aria-label="Undo" title="Undo, Ctrl Z"><Icon name="undo" /></button>
+            <button type="button" onClick={redo} disabled={!redo} aria-label="Redo" title="Redo, Ctrl Shift Z"><Icon name="redo" /></button></>}
+            {!nothing && <Menu label="File" icon="file">
+              <button type="button" onClick={saveFile}>Save as a file<i>Qutlas</i></button>
+              <button type="button" onClick={() => setWindow('versions')}>Versions</button>
+              <hr />
               <button type="button" onClick={() => save(`${file}.pdf`, makePdf(), 'application/pdf')}>Drawing<i>PDF</i></button>
+              <button type="button" onClick={async () => { const png = await pngOf(pictureArt(drawing, { x: 0, y: 0, w: 100, h: 72 }, 0.13), title, name.replace(`${title}, `, '')); if (png) save(`${file}.png`, new Uint8Array(await png.arrayBuffer()), 'image/png'); }}>Picture<i>PNG</i></button>
               {flatPieces(drawing.pieces).length > 0 && <button type="button" onClick={() => save(`${file}.dxf`, cuttingFile(drawing.pieces), 'application/dxf')}>Cutting file<i>DXF</i></button>}
               {hasStep(drawing) && <button type="button" onClick={() => save(`${file}.step`, stepFile(drawing, name, new Date()), 'model/step')}>3D file<i>STEP</i></button>}
+              <button type="button" onClick={async () => save(`${file}.stl`, await stlOf(drawing), 'model/stl')}>3D print<i>STL</i></button>
               <button type="button" onClick={() => save(`${file} cut list.csv`, cutListCsv(drawing.pieces), 'text/csv')}>Cut list<i>CSV</i></button>
             </Menu>}
-            {!nothing && <button type="button" className="draw-share" onClick={share} aria-label="Send a link" title="Send a link"><Icon name="share" /><span role="status">{copied ? 'Link copied' : 'Share'}</span></button>}
+{!nothing && can !== 'look' && <button type="button" className="draw-share" onClick={() => setWindow('share')} aria-label={can === 'note' ? 'Send it back' : 'Share'} title={can === 'note' ? 'Send it back' : 'Share'}><Icon name="share" /><span>{can === 'note' ? 'Send back' : 'Share'}</span></button>}
           </div>
         </div>
         <div className="draw-stage">
           {nothing && tab !== 'Edit' && <div className="draw-nothing"><p>Nothing drawn yet.</p><button type="button" className="secondary-button" onClick={() => setTab('Edit')}>Start drawing</button></div>}
           {tab === '3D' && !nothing && (
             <div className="draw-3d-wrap">
-              <Model3D drawing={drawing} name={name} shape={model.id} picked={here} apart={apart} onPick={(id) => setPicked(id && !folded ? [id] : [])}
-                handles={own ? [{ key: '@w', label: 'Width', value: whole3[0] }, { key: '@h', label: 'Height', value: whole3[1] }, { key: 'deep', label: 'Front to back', value: spec.sizes.deep, words: spec.sizes.deep ? undefined : 'Pull deep' }] : model.pull.map((key) => (key ? { key, label: model.params.find((param) => param.key === key)!.label, value: spec.sizes[key] } : null))}
+              <Model3D drawing={drawing} name={name} shape={model.id} picked={here} apart={apart} onPick={(id) => pick(id && !folded && !locked.includes(id) ? [id] : [])}
+                handles={can !== 'change' ? [] : own ? [{ key: '@w', label: 'Width', value: whole3[0] }, { key: '@h', label: 'Height', value: whole3[1] }, { key: 'deep', label: 'Front to back', value: spec.sizes.deep, words: spec.sizes.deep ? undefined : 'Pull deep' }] : model.pull.map((key) => (key ? { key, label: model.params.find((param) => param.key === key)!.label, value: spec.sizes[key] } : null))}
                 onPull={(key, value) => { if (!pulled.current) { mark(); pulled.current = { edits: spec.edits ?? {}, drawing }; } change(key, value, false); }} onPulled={() => { pulled.current = null; }}>
                 <Picture art={pictureArt(drawing, { x: 8, y: 8, w: 84, h: 64 })} box={{ x: 0, y: 0, w: 100, h: 80 }} />
               </Model3D>
@@ -301,7 +406,7 @@ function Studio({ spec, setSpec, mark, undo, redo, notes, hint, asked }: { spec:
           )}
           {tab === 'Edit' && (flat
             ? <HoleEditor flat={flat} thickness={spec.sizes.thickness} size={spec.sizes.hole ?? 10} onChange={(holes) => setSpec({ ...spec, holes: holes.map((hole) => ({ ...hole, x: Math.round(hole.x), y: Math.round(hole.y) })) })} />
-            : <Editor drawing={drawing} edits={spec.edits ?? {}} view={view} setView={setView} chosen={here} setChosen={setPicked} onChange={setEdits} mark={mark} full={full} onFull={() => setFull(!full)} widest={widest}
+            : <Editor drawing={drawing} edits={spec.edits ?? {}} view={view} setView={setView} chosen={here} setChosen={pick} locked={locked} setLocked={(ids) => setSpec({ ...spec, locked: ids.length ? ids : undefined }, false)} can={can} notes={written} openNote={openNote} onNote={(id) => { setOpenNote(id); setSide('comments'); }} pin={pin} onPin={(spot) => { setPin(spot); setOpenNote(null); setSide('comments'); }} onKeys={() => setWindow('keys')} onChange={setEdits} mark={mark} full={full} onFull={() => setFull(!full)} widest={widest}
                 tube={own ? spec.sizes.tube : Math.min(40, ...drawing.parts.flatMap((part) => (part.kind === 'tube' ? [part.size] : [])))} tool={tool} setTool={setTool} underlay={underlay} setUnderlay={setUnderlay} />)}
           {tab === 'Drawing' && !nothing && <div className="draw-views">{(['front', 'side', 'top'] as View[]).map((view) => <Sheet key={view} drawing={drawing} view={view} />)}</div>}
           {tab === 'Cut list' && !nothing && (
@@ -314,7 +419,10 @@ function Studio({ spec, setSpec, mark, undo, redo, notes, hint, asked }: { spec:
 
         <div className="draw-side">
           <div className="draw-panel">
-            {here.length > 0 && !folded && (tab === 'Edit' || tab === '3D') ? <Inspect key={here.join()} drawing={drawing} edits={spec.edits ?? {}} ids={here} view={view} deep={own && spec.sizes.deep > 0} onChange={setEdits} setChosen={setPicked} /> : <>
+            {!nothing && <div className="draw-switch" role="group" aria-label="Show">{([['sizes', 'Sizes'], ...(folded ? [] : [['pieces', 'Pieces']]), ['comments', waitingFor ? `Comments ${waitingFor}` : 'Comments']] as [Side, string][]).map(([key, words]) => <button key={key} type="button" aria-pressed={side === key} onClick={() => setSide(key)}>{words}</button>)}</div>}
+            {side === 'comments' && !nothing ? <Comments notes={written} setNotes={setNotes} pin={pin} setPin={setPin} open={openNote} setOpen={setOpenNote} show={(note) => { if (note.view) { setView(note.view); setTab('Edit'); } }} ok={spec.ok} valid={signed} approve={approve} can={can !== 'look'} />
+              : side === 'pieces' && !nothing && !folded ? <Pieces drawing={drawing} edits={spec.edits ?? {}} chosen={here} setChosen={(ids) => { setPicked(ids); if (tab !== '3D') setTab('Edit'); }} locked={locked} setLocked={(ids) => setSpec({ ...spec, locked: ids.length ? ids : undefined }, false)} can={can === 'change'} />
+                : <fieldset className="draw-fields" disabled={can !== 'change'}>{here.length > 0 && !folded && (tab === 'Edit' || tab === '3D') ? <Inspect key={here.join()} drawing={drawing} edits={spec.edits ?? {}} ids={here} view={view} deep={own && spec.sizes.deep > 0} onChange={setEdits} setChosen={setPicked} onLock={() => { setSpec({ ...spec, locked: [...new Set([...locked, ...here])] }, false); setPicked([]); }} /> : <>
               {own ? <input className="draw-name" aria-label="What is it" placeholder="What is it?" maxLength={60} value={spec.name ?? ''} onChange={(event) => setSpec({ ...spec, name: event.target.value || undefined }, false)} /> : <h2>{model.name}</h2>}
               <div className="draw-rows">
             {own && !nothing && <><Size param={{ key: '@w', label: 'Width', min: 60, max: 12000, step: 10, start: 0, unit: 'mm' }} value={whole3[0]} onChange={(value) => change('@w', value)} /><Size param={{ key: '@h', label: 'Height', min: 60, max: 12000, step: 10, start: 0, unit: 'mm' }} value={whole3[1]} onChange={(value) => change('@h', value)} /></>}
@@ -322,17 +430,17 @@ function Studio({ spec, setSpec, mark, undo, redo, notes, hint, asked }: { spec:
             {!nothing && <Size param={{ key: 'units', label: 'How many', min: 1, max: 500, step: 1, start: 1 }} value={spec.units} onChange={(value) => setSpec({ ...spec, units: Math.min(500, Math.max(1, Math.round(value))) })} />}
             {strength && <Size param={{ key: 'load', label: 'Must hold', min: 0, max: 100000, step: 10, start: 0 }} unit="kg" value={spec.load ?? 0} blank onChange={(value) => mustHold(Math.min(100000, Math.max(0, Math.round(value))))} />}
               </div>
-            </>}
-            {alerts.length > 0 && <ul className="draw-notes is-alert" role="status">{alerts.map((note) => <li key={note}>{note}</li>)}</ul>}
+            </>}</fieldset>}
+            {alerts.length > 0 && <ul className="draw-notes is-alert" role="status">{alerts.map(({ words, ids }) => <li key={words}>{words}{ids?.length && !folded ? <> <button type="button" className="text-button" onClick={() => showIds(ids)}>Show me</button></> : null}</li>)}</ul>}
             {drawing.engineer && <p className="draw-engineer">{drawing.engineer}</p>}
             {strength && !weak && <p className="draw-strong"><strong>{strengthWords(strength).split('. ')[0]}.</strong> Our estimate, not an engineer&apos;s check.</p>}
             {facts.length > 0 && <ul className="draw-notes">{[...new Set(facts)].map((note) => <li key={note}>{note}</li>)}</ul>}
           </div>
 
-          {!nothing && <div className="draw-price">
+          {!nothing && can === 'change' && <div className="draw-price">
             <div className="draw-pay">
               {payable && <p className={order.total >= 1e7 ? 'draw-total is-long' : 'draw-total'} aria-live="polite">{formatNaira(order.total)}</p>}
-              {payable ? <button type="button" className={notes.length ? 'secondary-button' : 'primary-button draw-go'} onClick={orderThis}>{whole ? 'Order this' : 'Order the steel'}</button>
+              {payable ? <button type="button" className={notes.length ? 'secondary-button' : 'primary-button draw-go'} onClick={() => setWindow('order')}>{whole ? 'Order this' : 'Order the steel'}</button>
                 : !team && <button type="button" className="primary-button draw-go" onClick={() => setTeam(true)}>{teamWords}</button>}
             </div>
             {payable && <p className="draw-terms">{whole ? 'Made to this drawing.' : 'Steel cut to size, ready to weld.'}{hasBoard && ' Board not included.'} {inBrowser && (order.weightKg > 1000 ? 'Over a tonne, so we confirm the date.' : `Ready to send by ${formatDay(order.arrivalDate)}.`)} VAT included, plus delivery.</p>}
@@ -341,7 +449,17 @@ function Studio({ spec, setSpec, mark, undo, redo, notes, hint, asked }: { spec:
         </div>
       </div>
 
-      {team && <TeamForm model={model} name={name} drawing={drawing} load={spec.load} makeFiles={() => [new File([makePdf() as BlobPart], `${file}.pdf`, { type: 'application/pdf' })]} asked={asked} />}
+      {window_ === 'share' && <Share title={title} back={can === 'note'} linkFor={(allow, from) => linkOf(spec, { can: allow === 'change' ? '' : allow, from })} onSent={() => keepVersion(spec.id!, 'Shared', toQuery(spec))} onFile={saveFile} onClose={() => setWindow('')} />}
+      {window_ === 'versions' && <Versions id={spec.id!} now={toQuery(spec)} can={can === 'change'} onUse={(link) => { const got = fromQuery(new URLSearchParams(link)); if (!got) return; keepVersion(spec.id!, 'Before going back', toQuery(spec)); setPicked([]); setSpec({ ...got, id: spec.id, notes: spec.notes, locked: spec.locked, ok: got.ok ?? spec.ok }); setWindow(''); }} onClose={() => setWindow('')} />}
+      {window_ === 'keys' && <Shortcuts onClose={() => setWindow('')} />}
+      {window_ === 'order' && <Dialog title="Before we cut" onClose={() => setWindow('')}>
+        <div className="draw-last"><Picture art={pictureArt(drawing, { x: 4, y: 4, w: 92, h: 72 }, 0.3)} box={{ x: 0, y: 0, w: 100, h: 80 }} /></div>
+        <p><strong>{name}</strong><br />{cutCount} {cutCount === 1 ? 'piece' : 'pieces'} of steel, {formatNaira(order.total)}.{signed && <><br />Approved by {spec.ok!.who}.</>}</p>
+        {(alerts.length > 0 || waitingFor > 0) && <ul className="draw-notes is-alert">{waitingFor > 0 && <li>{waitingFor === 1 ? 'One comment is' : `${waitingFor} comments are`} not settled yet. <button type="button" className="text-button" onClick={() => { setWindow(''); setSide('comments'); }}>Read</button></li>}{alerts.map(({ words }) => <li key={words}>{words}</li>)}</ul>}
+        <p>Steel is cut to this drawing and cannot be put back. Check the sizes.</p>
+        <div className="draw-dialog-acts"><button type="button" className="primary-button draw-go" onClick={orderThis}>Yes, order it</button><button type="button" className="secondary-button" onClick={() => setWindow('')}>Change something</button></div>
+      </Dialog>}
+      {team && <TeamForm link={linkOf({ ...spec, locked: undefined })} said={written.map((note) => `${note.done ? 'Settled. ' : ''}${note.who}: ${note.text}${(note.re ?? []).map((re) => ` / ${re.who}: ${re.text}`).join('')}`).join('\n')} signed={signed ? `${spec.ok!.who}, ${whenWas(spec.ok!.at)}` : ''} onSent={(reference) => keepVersion(spec.id!, `Sent ${reference}`, toQuery(spec), `Sent, ${reference}`)} model={model} name={name} drawing={drawing} load={spec.load} makeFiles={() => [new File([makePdf() as BlobPart], `${file}.pdf`, { type: 'application/pdf' })]} asked={asked} />}
     </>
   );
 }
@@ -349,7 +467,7 @@ function Studio({ spec, setSpec, mark, undo, redo, notes, hint, asked }: { spec:
 const strengthWords = ({ kg, where }: Holds) => `Holds about ${kg.toLocaleString('en-GB')}kg${where}${where.includes('arm') ? '' : ', spread evenly'}. Our estimate, not an engineer's check.`;
 
 // The drawing goes to the team with the request, so nobody has to describe it twice.
-function TeamForm({ model, name, drawing, load, makeFiles, asked }: { model: Model; name: string; drawing: Drawing; load?: number; makeFiles: () => File[]; asked: string }) {
+function TeamForm({ link, said, signed, onSent, model, name, drawing, load, makeFiles, asked }: { link: string; said: string; signed: string; onSent: (reference: string) => void; model: Model; name: string; drawing: Drawing; load?: number; makeFiles: () => File[]; asked: string }) {
   const [extra, setExtra] = useState('');
   const top = useRef<HTMLDivElement>(null);
   useEffect(() => { top.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, []);
@@ -359,7 +477,7 @@ function TeamForm({ model, name, drawing, load, makeFiles, asked }: { model: Mod
   return (
     <section className="draw-team" ref={top}>
       <h2>We build it from this drawing.</h2>
-      <RequestForm route={route} problem="" files={files} fields={{ Drawing: name, 'What they asked for': asked, 'Must hold': load ? `${load}kg` : '', 'Cut list': drawing.pieces.map((piece) => `${piece.quantity} x ${piece.label}: ${piece.size}`).join('\n'), Notes: extra }}>
+      <RequestForm route={route} problem="" files={files} fields={{ Drawing: name, 'What they asked for': asked, 'Must hold': load ? `${load}kg` : '', 'Cut list': drawing.pieces.map((piece) => `${piece.quantity} x ${piece.label}: ${piece.size}`).join('\n'), Notes: extra, Comments: said, 'Approved by': signed, 'Open the drawing': link }} onSent={onSent}>
         <Field label="Anything else? Colour, load, fixing" optional><textarea rows={3} value={extra} onChange={(event) => setExtra(event.target.value)} /></Field>
       </RequestForm>
     </section>

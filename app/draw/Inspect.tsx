@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { even, gapsOf, itemOf, itemRect, joinRects, mirror, partRects, remove, repeat, resize, setItem, setMove, shift, tubeSizes, wholeRect } from '../lib/draw/edit';
+import { align, even, gapsOf, itemOf, itemRect, joinRects, mirror, partRects, remove, repeat, resize, setItem, setMove, shift, tubeSizes, wholeRect, type Side } from '../lib/draw/edit';
 import { nameOf, ways, type Drawing, type Edits, type Item, type ShapeItem, type View } from '../lib/draw/models';
 import { lines } from '../lib/draw/shapes';
 import { sheetGauges } from '../lib/steel';
@@ -9,8 +9,10 @@ import { Field } from '../request/parts';
 import { lengthTo } from './Editor';
 import Icon, { type IconName } from './Icon';
 
+const sides: [Side, IconName, string][] = [['left', 'alignLeft', 'Line up the left sides'], ['centre', 'alignCentre', 'Line up the middles, across'], ['right', 'alignRight', 'Line up the right sides'], ['top', 'alignTop', 'Line up the tops'], ['middle', 'alignMiddle', 'Line up the middles, up and down'], ['bottom', 'alignBottom', 'Line up the bottoms']];
+
 // Everything about the chosen piece, as numbers. What you type is what gets cut.
-export default function Inspect({ drawing, edits, ids, view, deep, onChange, setChosen }: { drawing: Drawing; edits: Edits; ids: string[]; view: View; deep: boolean; onChange: (edits: Edits) => void; setChosen: (ids: string[]) => void }) {
+export default function Inspect({ drawing, edits, ids, view, deep, onChange, setChosen, onLock }: { drawing: Drawing; edits: Edits; ids: string[]; view: View; deep: boolean; onChange: (edits: Edits) => void; setChosen: (ids: string[]) => void; onLock: () => void }) {
   const [many, setMany] = useState(3);
   const [repeating, setRepeating] = useState(false);
   const rects = partRects(drawing, view);
@@ -50,8 +52,11 @@ export default function Inspect({ drawing, edits, ids, view, deep, onChange, set
         <Act icon="repeat" words="Repeat" on={repeating} onClick={() => setRepeating(!repeating)} />
         {ids.length > 2 && <Act icon="even" words="Space evenly" onClick={() => onChange(even(edits, drawing, ids, view))} />}
         {shape && (shape.cut || face) && <Act icon={shape.cut ? 'shape' : 'cut'} words={shape.cut ? 'Make solid' : 'Cut out'} onClick={() => set({ cut: !shape.cut, ...(board ? { z: board } : {}) })} />}
+        <Act icon="lock" words="Lock" onClick={onLock} />
         <Act icon="remove" words="Remove" bad onClick={() => { onChange(remove(edits, ids)); setChosen([]); }} />
       </div>
+
+      {ids.length > 1 && <div className="draw-align" role="group" aria-label="Line up">{sides.map(([side, icon, words]) => <button key={side} type="button" aria-label={words} title={words} onClick={() => onChange(align(edits, drawing, ids, view, side))}><Icon name={icon} /></button>)}</div>}
 
       {repeating && (
         <div className="draw-rows draw-repeat">

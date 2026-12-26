@@ -1,10 +1,11 @@
 // Reads a request in plain words and turns it into a part and its sizes. No AI and no network, so it is instant and free.
+import type { Approval, Note } from './review.ts';
 import { type ShapeName } from './shapes.ts';
 import { holds, strongEnough } from './strength.ts';
 import { addThing, hasEdits, partRects, remove, resize, setItem, stretch, wholeRect } from './edit.ts';
 import { draw, findModel, models, settle, startSizes, type Model, type Edits, type Hole, type Param, type Sizes } from './models.ts';
 
-export type Spec = { model: string; sizes: Sizes; units: number; load?: number; holes?: Hole[]; edits?: Edits; name?: string }; // load in kg; holes only when placed by hand
+export type Spec = { model: string; sizes: Sizes; units: number; load?: number; holes?: Hole[]; edits?: Edits; name?: string; id?: string; notes?: Note[]; locked?: string[]; ok?: Approval }; // load in kg; holes only when placed by hand
 export type Reading =
   | { kind: 'drawn'; spec: Spec; limited: string[]; notes: string[] } // limited: sizes brought back to what can be made
   | { kind: 'unclear' } // a change with nothing we recognise in it

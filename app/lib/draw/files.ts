@@ -244,7 +244,7 @@ export function pdf(pages: Art[][]): Uint8Array {
   const paint = (fill?: string, stroke?: string, open?: boolean) => (fill && stroke ? (open ? 'B' : 'b') : fill ? 'f' : open ? 'S' : 's');
   const draw = (item: Art) => {
     if (item.k === 'text') {
-      const plain = item.s.replace(/[^\x20-\x7e]/g, '').replace(/[\\()]/g, '\\$&');
+      const plain = item.s.normalize('NFD').replace(/[^\x20-\x7e]/g, '').replace(/[\\()]/g, '\\$&');
       const shift = (item.anchor === 'middle' ? 0.5 : item.anchor === 'end' ? 1 : 0) * lengthOf(item.s, item.size) * (item.bold ? 1.06 : 1);
       const at = item.turn ? `0 1 -1 0 ${flip([item.x, item.y + shift])}` : `1 0 0 1 ${flip([item.x - shift, item.y])}`;
       return `BT ${colour(item.fill ?? ink.line)} rg /${item.bold ? 'B' : 'R'} ${f(item.size * mm)} Tf ${at} Tm (${plain}) Tj ET`;

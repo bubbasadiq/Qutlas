@@ -257,7 +257,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
 }
 
 // Our drawings measure depth going away from you, three.js measures it coming towards you, so depth is turned round here.
-function shapeOf(THREE: typeof Three, { at, u, v, w, hollow, holes, face: edgeOf, inner }: Solid) {
+export function shapeOf(THREE: typeof Three, { at, u, v, w, hollow, holes, face: edgeOf, inner }: Solid) {
   const turn = ([x, y, z]: [number, number, number]) => new THREE.Vector3(x, y, -z);
   let edges = [turn(u), turn(v), turn(w)];
   const lengths = () => edges.map((item) => item.length());

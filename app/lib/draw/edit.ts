@@ -5,7 +5,7 @@ import { boxOf, lines, stripOf, turned, type Loop, type ShapeName } from './shap
 import type { Sketch } from './sketch.ts';
 
 export type Rect = { x: number; y: number; w: number; h: number; near: number; far: number }; // across, up, and how deep it goes, all in mm
-type NewItem = Omit<BarItem, 'id'> | Omit<ShapeItem, 'id'>;
+export type NewItem = Omit<BarItem, 'id'> | Omit<ShapeItem, 'id'>;
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
 export function rectOf(points: Vec[], view: View): Rect {
@@ -132,6 +132,29 @@ export function mirror(edits: Edits, drawing: Drawing, ids: string[], view: View
     made.push(...result.ids);
   }
   return { edits: next, ids: made };
+}
+
+// Lines the chosen pieces up on one side or through their middles.
+export type Side = 'left' | 'centre' | 'right' | 'top' | 'middle' | 'bottom';
+export function align(edits: Edits, drawing: Drawing, ids: string[], view: View, side: Side): Edits {
+  const rects = partRects(drawing, view);
+  const chosen = ids.flatMap((id) => { const item = itemOf(edits, id); const rect = rects.get(id) ?? (item ? itemRect(item, view) : null); return rect ? [{ id, rect }] : []; });
+  if (chosen.length < 2) return edits;
+  const all = joinRects(chosen.map(({ rect }) => rect));
+  return chosen.reduce((next, { id, rect }) => {
+    const dx = side === 'left' ? all.x - rect.x : side === 'right' ? all.x + all.w - rect.x - rect.w : side === 'centre' ? all.x + all.w / 2 - rect.x - rect.w / 2 : 0;
+    const dy = side === 'bottom' ? all.y - rect.y : side === 'top' ? all.y + all.h - rect.y - rect.h : side === 'middle' ? all.y + all.h / 2 - rect.y - rect.h / 2 : 0;
+    return Math.abs(dx) + Math.abs(dy) < 0.05 ? next : shift(next, [id], view, dx, dy);
+  }, edits);
+}
+
+// Pieces lifted out of a drawing, to put down again in this one or another.
+export const lift = (edits: Edits, drawing: Drawing, ids: string[]): NewItem[] => ids.flatMap((id) => { const part = drawing.parts.find((one) => one.id === id); return itemOf(edits, id) ?? (part && asItem(part)) ?? []; });
+export function putDown(edits: Edits, things: NewItem[]) {
+  const ids: string[] = [];
+  let next = edits;
+  for (const { ...thing } of things) { delete (thing as Partial<Item>).id; const made = add(next, thing); next = made.edits; ids.push(...made.ids); }
+  return { edits: next, ids };
 }
 
 // Equal gaps between the chosen pieces, keeping the first and last where they are.
