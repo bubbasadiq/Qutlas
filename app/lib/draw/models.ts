@@ -248,8 +248,7 @@ function bed(s: Sizes, job: Job): Drawing {
     job.tube('Leg', a, [W / 2 - a / 2, 0, L / 2 - a / 2], 1, y);
   }
   if (L > 1500) for (const x of [0, W - a]) job.tube('Leg', a, [x, 0, L / 2 - a / 2], 1, y);
-  const slats = spread(-70, L + 70, 90, 70);
-  for (const z of slats.at) job.board('Slat', 'wood', slat, [0, y + a, z], [0, 0, 90], [W, 0, 0]);
+  for (const z of [0, ...spread(90, L - 90, 90, 70).at, L - 90]) job.board('Slat', 'wood', slat, [0, y + a, z], [0, 0, 90], [W, 0, 0]);
   if (head) {
     const top = head;
     for (const x of [0, W - a]) job.tube('Headboard post', a, [x, y + a, L], 1, top - y - a);
@@ -328,8 +327,8 @@ function cabinet(s: Sizes, job: Job): Drawing {
   const t = job.thick('wood', thickness);
   const back = t === thickness ? 6 : Math.min(t, 6);
   const inner = W - 2 * t;
-  job.board('Side', 'wood', t, [0, 0, 0], [0, 0, D - back], [0, H, 0]);
-  job.board('Side', 'wood', t, [W - t, 0, 0], [0, 0, D - back], [0, H, 0]);
+  job.board('Side', 'wood', t, [t, 0, 0], [0, 0, D - back], [0, H, 0]);
+  job.board('Side', 'wood', t, [W, 0, 0], [0, 0, D - back], [0, H, 0]);
   const flatBoard = (label: string, y: number, z: number, deep: number) => job.board(label, 'wood', t, [t, y, z], [0, 0, deep], [inner, 0, 0]);
   flatBoard('Top and bottom', 0, 0, D - back);
   flatBoard('Top and bottom', H - t, 0, D - back);

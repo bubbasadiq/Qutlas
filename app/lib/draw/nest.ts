@@ -13,7 +13,7 @@ export type SheetPlan = { name: string; sheets: { x: number; y: number; w: numbe
 
 export function barPlans(pieces: Piece[]): BarPlan[] {
   const groups = new Map<string, number[]>();
-  for (const { line, quantity } of pieces) if (line?.type === 'length') groups.set(line.sectionId, [...(groups.get(line.sectionId) ?? []), ...Array<number>(quantity).fill(line.length)]);
+  for (const { line, bar, quantity } of pieces) { const from = line?.type === 'length' ? line : bar; if (from) groups.set(from.sectionId, [...(groups.get(from.sectionId) ?? []), ...Array<number>(quantity).fill(from.length)]); }
   return [...groups].map(([id, lengths]) => {
     const bars: { cuts: number[]; left: number }[] = [];
     for (const length of lengths.sort((a, b) => b - a)) {

@@ -25,6 +25,7 @@ import Comments, { type Pin } from './Comments';
 import Dialog from './Dialog';
 import Editor, { type ToolName, type Underlay } from './Editor';
 import { pngOf, stlOf } from './exports';
+import { fitOf, kernelReady, loadKernel, type Fit } from '../lib/draw/kernel';
 import HoleEditor from './HoleEditor';
 import Icon from './Icon';
 import Inspect from './Inspect';
@@ -280,6 +281,17 @@ function Studio({ spec, setSpec: put, mark, undo, redo, notes, hint, asked, can,
   const slow = useDeferredValue(drawing);
   const barred = ['guard', 'railing', 'gate'].includes(model.id);
   const widest = useMemo(() => (barred && hasEdits(spec.edits) ? widestOpening(slow) : null), [barred, slow, spec.edits]);
+  // Pieces run into each other only when someone has changed the drawing, so the kernel is fetched then and not before.
+  const [kernel, setKernel] = useState(kernelReady);
+  const handmade = Boolean(spec.edits?.items?.length || Object.keys(spec.edits?.moved ?? {}).length || own);
+  useEffect(() => { if (handmade && !kernel) void loadKernel().then(setKernel); }, [handmade, kernel]);
+  const [checked, setChecked] = useState<{ drawing: Drawing; fit: Fit | null } | null>(null);
+  useEffect(() => { // once the hand has stopped, so it never slows a drag
+    if (!kernel || !handmade) return;
+    const wait = window.setTimeout(() => setChecked({ drawing, fit: fitOf(drawing) }), 300);
+    return () => window.clearTimeout(wait);
+  }, [kernel, handmade, drawing]);
+  const fit = handmade && checked?.drawing === drawing ? checked.fit : null;
   const weak = Boolean(strength && spec.load && strength.kg < spec.load);
   const hasBoard = drawing.pieces.some((piece) => piece.material === 'wood');
   const used = useMemo(() => [...new Set(drawing.pieces.map((piece) => piece.material))], [drawing]);
@@ -298,13 +310,16 @@ function Studio({ spec, setSpec: put, mark, undo, redo, notes, hint, asked, can,
   const twice = doubled(drawing);
   const long = drawing.parts.filter((part) => part.kind !== 'board' && (part.run ?? (part.kind === 'tube' ? part.length : Math.hypot(...part.to.map((n, i) => n - part.from[i])))) > 6000).map((part) => part.id);
   const tooLong = long.length > 0;
-  const payable = !tooLong && !crammed && used.every((id) => id === 'steel' || id === 'wood') && lines.length > 0 && lines.length <= 60 && !odd && !twice.length && !shut.length && !drawing.engineer && !weak && canOrder(order, lines.length) && toQuery({ ...spec, notes: undefined, locked: undefined }).length < 1700; // a longer drawing goes to the team with its files
+  const payable = !tooLong && !crammed && used.every((id) => id === 'steel' || id === 'wood') && lines.length > 0 && !drawing.pieces.some((piece) => piece.bar) && lines.length <= 60 && !odd && !twice.length && !shut.length && !drawing.engineer && !weak && canOrder(order, lines.length) && toQuery({ ...spec, notes: undefined, locked: undefined }).length < 1700; // a longer drawing goes to the team with its files
   const whole = drawing.pieces.length === 1; // one cut part, nothing to weld
   const loose = [...new Set(drawing.loose.map((id) => drawing.parts.find((part) => part.id === id)?.label ?? ''))].filter(Boolean);
   const gapping = Boolean(widest && widest.d > 100 && model.id !== 'gate');
   // Things to act on come first and look different from plain facts.
   const alerts: Alert[] = [...new Set([...notes, ...shut])].map((words): Alert => ({ words })).concat(
     twice.length ? [{ words: 'Two pieces are in exactly the same place. Move or remove one.', ids: twice }] : [],
+    fit && !twice.length ? [...new Map(fit.clashes.map((one) => { const names = [...one.labels].sort(); return [names.join(), names[0] === names[1] ? `Two pieces called ${names[0]} run into each other.` : `${names[0]} and ${names[1]} run into each other.`] as const; }))].slice(0, 3).map(([key, words]) => ({ words, ids: [...new Set(fit.clashes.filter((one) => [...one.labels].sort().join() === key).flatMap((one) => one.ids))] })) : [],
+    fit?.apart.length ? [{ words: 'A cut goes right across a piece, so it falls in two.', ids: fit.apart.map((one) => one.id) }] : [],
+    drawing.missed.length ? [{ words: 'A cut-out has nothing under it.', ids: drawing.missed }] : [],
     long.length ? [{ words: 'A bar here is over 6m, the longest we cut in one piece. Make it shorter, or ask us.', ids: long }] : [],
     loose.map((label) => ({ words: `${label}: something here is not joined to the rest.`, ids: drawing.loose.filter((id) => drawing.parts.find((part) => part.id === id)?.label === label) })),
     gapping ? [{ words: `Widest opening: ${widest!.d}mm. A small child can get through more than 100mm.` }] : [],
@@ -399,7 +414,7 @@ function Studio({ spec, setSpec: put, mark, undo, redo, notes, hint, asked, can,
               <button type="button" onClick={() => save(`${file}.pdf`, makePdf(), 'application/pdf')}>Drawing<i>PDF</i></button>
               <button type="button" onClick={async () => { const png = await pngOf(pictureArt(drawing, { x: 0, y: 0, w: 100, h: 72 }, 0.13), title, name.replace(`${title}, `, '')); if (png) save(`${file}.png`, new Uint8Array(await png.arrayBuffer()), 'image/png'); }}>Picture<i>PNG</i></button>
               {flatPieces(drawing.pieces).length > 0 && <button type="button" onClick={() => save(`${file}.dxf`, cuttingFile(drawing.pieces), 'application/dxf')}>Cutting file<i>DXF</i></button>}
-              {hasStep(drawing) && <button type="button" onClick={() => save(`${file}.step`, stepFile(drawing, name, new Date()), 'model/step')}>3D file<i>STEP</i></button>}
+              {hasStep(drawing) && <button type="button" onClick={async () => { if (drawing.solids.some((solid) => solid.bites?.length)) await loadKernel(); save(`${file}.step`, stepFile(drawing, name, new Date()), 'model/step'); }}>3D file<i>STEP</i></button>}
               <button type="button" onClick={async () => save(`${file}.stl`, await stlOf(drawing), 'model/stl')}>3D print<i>STL</i></button>
               <button type="button" onClick={() => save(`${file} cut list.csv`, cutListCsv(drawing.pieces), 'text/csv')}>Cut list<i>CSV</i></button>
             </Menu>}

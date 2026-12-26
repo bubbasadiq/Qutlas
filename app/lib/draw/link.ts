@@ -40,7 +40,7 @@ export const makeable = (edits: Edits | undefined) => (edits?.items ?? []).every
 // The screen and the link hold the same rounded numbers, so a drawing never shifts when it is reopened.
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 export function rounded(edits: Edits | undefined): Edits | undefined {
-  const plain = <T extends object>(one: T): T => Object.fromEntries(Object.entries(one).map(([key, value]) => [key, typeof value === 'number' ? r3(value) : key === 'd' && Array.isArray(value) ? value.map(r3) : key === 'fill' && value ? Object.fromEntries(Object.entries(value).map(([name, one]) => [name, typeof one === 'number' ? r3(one) : one])) : value])) as T;
+  const plain = <T extends object>(one: T): T => Object.fromEntries(Object.entries(one).map(([key, value]) => [key, typeof value === 'number' ? r3(value) : key === 'd' && Array.isArray(value) ? value.map(r3) : key === 'loops' && Array.isArray(value) ? (value as Loop[]).map((loop) => loop.map((p) => p.map((n) => Math.round(Math.min(1, Math.max(0, n)) * 4000) / 4000))) : key === 'fill' && value ? Object.fromEntries(Object.entries(value).map(([name, one]) => [name, typeof one === 'number' ? r3(one) : one])) : value])) as T;
   return edits && { ...edits, ...(edits.items ? { items: edits.items.map(plain) } : {}), ...(edits.moved ? { moved: Object.fromEntries(Object.entries(edits.moved).map(([id, move]) => [id, plain(move)])) } : {}) };
 }
 

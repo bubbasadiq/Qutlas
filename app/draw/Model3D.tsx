@@ -1,13 +1,14 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { carved, kernelReady, loadKernel } from '../lib/draw/kernel';
 import type { Drawing, Solid } from '../lib/draw/models';
 import { stuff as materials, type Stuff } from '../lib/draw/stuff';
 import type * as Three from 'three';
 
 export type Handle = { key: string; label: string; value: number; words?: string } | null; // words: shown instead of the number. Left to right, up, and front to back
 export type Slice = { axis: 0 | 1 | 2; at: number }; // cut through across, up or front to back, at a share of the way along
-type Look = { drawing: Drawing; shape: string; picked: string[]; apart: boolean; slice: Slice | null };
+type Look = { drawing: Drawing; shape: string; picked: string[]; apart: boolean; slice: Slice | null; kernel?: boolean }; // kernel: here to cut shapes through bars
 type Stage = { show: (look: Look) => void; hold: (axis: number, event: PointerEvent, value: number, change: (value: number) => void, done: () => void) => void; stop: () => void };
 
 // The thing in 3D. Drag it to turn it, pull a size to change it, tap a piece to see what it is.
@@ -21,6 +22,9 @@ export default function Model3D({ drawing, name, shape, picked, apart, slice, ha
   const pick = useRef(onPick);
   const [ready, setReady] = useState(false);
   const [pulling, setPulling] = useState(-1);
+  const [kernel, setKernel] = useState(kernelReady);
+  const cuts = drawing.solids.some((solid) => solid.bites?.length);
+  useEffect(() => { if (cuts && !kernel) void loadKernel().then(setKernel); }, [cuts, kernel]);
   useEffect(() => { pick.current = onPick; }, [onPick]);
 
   useEffect(() => {
@@ -32,7 +36,7 @@ export default function Model3D({ drawing, name, shape, picked, apart, slice, ha
     return () => { gone = true; stage.current?.stop(); stage.current = null; };
   }, []);
 
-  useEffect(() => { if (ready) stage.current?.show({ drawing, shape, picked, apart, slice }); }, [ready, drawing, shape, picked, apart, slice]);
+  useEffect(() => { if (ready) stage.current?.show({ drawing, shape, picked, apart, slice, kernel }); }, [ready, drawing, shape, picked, apart, slice, kernel]);
 
   return (
     <div className={pulling >= 0 ? 'draw-3d is-pulling' : 'draw-3d'}>
@@ -190,7 +194,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
 
   return {
     show(look) {
-      const same = last?.drawing === look.drawing;
+      const same = last?.drawing === look.drawing && (last.kernel === look.kernel || !look.drawing.solids.some((solid) => solid.bites));
       const first = !last || last.shape !== look.shape;
       const anchor = box.min.clone().add(model.position); // while a size is pulled, the far corner stays still
       last = look;
@@ -274,7 +278,15 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
 }
 
 // Our drawings measure depth going away from you, three.js measures it coming towards you, so depth is turned round here.
-export function shapeOf(THREE: typeof Three, { at, u, v, w, hollow, holes, face: edgeOf, inner }: Solid) {
+export function shapeOf(THREE: typeof Three, solid: Solid) {
+  const { at, u, v, w, hollow, holes, face: edgeOf, inner } = solid;
+  const mesh = solid.bites?.length ? carved(solid) : null;
+  if (mesh) {
+    const shape = new THREE.BufferGeometry();
+    shape.setAttribute('position', new THREE.Float32BufferAttribute(mesh.triangles.flat().flatMap((i) => mesh.points[i]), 3));
+    shape.computeVertexNormals();
+    return shape;
+  }
   const turn = ([x, y, z]: [number, number, number]) => new THREE.Vector3(x, y, -z);
   let edges = [turn(u), turn(v), turn(w)];
   const lengths = () => edges.map((item) => item.length());

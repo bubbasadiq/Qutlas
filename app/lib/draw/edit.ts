@@ -265,16 +265,22 @@ export type NewThing = { type: 'bar'; upright: boolean } | { type: 'shape'; shap
 export function addThing(edits: Edits, drawing: Drawing, view: View, thing: NewThing, spot?: { x: number; y: number }) {
   const whole = wholeRect(drawing, view);
   const { into } = ways[view];
-  const x = Math.round(spot?.x ?? whole.x + whole.w / 2);
-  const y = Math.round(spot?.y ?? whole.y + whole.h / 2);
+  let x = Math.round(spot?.x ?? whole.x + whole.w / 2);
+  let y = Math.round(spot?.y ?? whole.y + whole.h / 2);
   const boards = drawing.parts.filter((part) => part.kind === 'board' && Math.abs(part.u[into]) < 0.01 && Math.abs(part.v[into]) < 0.01);
   const rects = partRects(drawing, view);
   const under = [...rects].filter(([, rect]) => x >= rect.x && x <= rect.x + rect.w && y >= rect.y && y <= rect.y + rect.h);
   // Looking from the front the nearest is the lowest number, from the side and above it is the highest.
   const nearest = (list: [string, Rect][]) => list.sort((a, b) => (view === 'front' ? a[1].near - b[1].near : b[1].far - a[1].far))[0]?.[1];
   const face = nearest(under.filter(([id]) => boards.some((part) => part.id === id))) ?? nearest([...rects].filter(([id]) => boards.some((part) => part.id === id)));
+  // With no board to cut, or a bar right there, it goes through the bar.
+  const bars = [...rects].filter(([id]) => drawing.parts.some((part) => part.id === id && part.kind !== 'board'));
+  const off = ([, rect]: [string, Rect]) => Math.hypot(Math.max(rect.x - x, 0, x - rect.x - rect.w), Math.max(rect.y - y, 0, y - rect.y - rect.h));
+  const near = bars.length ? Math.min(...bars.map(off)) : 0;
+  const bar = thing.type === 'shape' && thing.cut && bars.length && !under.some(([id]) => boards.some((part) => part.id === id)) && (!face || near === 0) ? nearest(bars.filter((one) => off(one) <= near + 1)) : undefined;
+  if (bar) { if (bar.w > bar.h) y = r1(bar.y + bar.h / 2); else x = r1(bar.x + bar.w / 2); x = Math.min(bar.x + bar.w - 20, Math.max(bar.x + 20, x)); y = Math.min(bar.y + bar.h - 20, Math.max(bar.y + 20, y)); }
   const front = nearest([...rects].filter(([, rect]) => rect.w > whole.w * 0.02 || rect.h > whole.h * 0.02)) ?? whole;
-  const z = r1(thing.type === 'shape' && thing.cut && face ? (face.near + face.far) / 2 : (front.near + front.far) / 2);
+  const z = r1(bar ? (bar.near + bar.far) / 2 : thing.type === 'shape' && thing.cut && face ? (face.near + face.far) / 2 : (front.near + front.far) / 2);
   if (thing.type === 'bar') {
     const tube = Math.min(40, ...drawing.parts.flatMap((part) => (part.kind === 'tube' ? [part.size] : [])));
     // As long as the space it is dropped into.
@@ -287,9 +293,9 @@ export function addThing(edits: Edits, drawing: Drawing, view: View, thing: NewT
   }
   const ratio = thing.ratio ?? { spear: 2.2, leaf: 2.4, wave: 0.3, scroll: 1.4, curl: 1.4, arch: 1.4 }[thing.shape as string] ?? 1;
   const small = Math.min(whole.w, whole.h * 1.2);
-  const w = Math.max(20, Math.round((small * (thing.text ? 0.5 : thing.cut ? 0.18 : 0.24)) / 5) * 5);
+  const w = bar ? Math.max(6, Math.round((Math.min(bar.w, bar.h) * 0.5) / Math.max(1, ratio))) : Math.max(20, Math.round((small * (thing.text ? 0.5 : thing.cut ? 0.18 : 0.24)) / 5) * 5);
   const outline = !thing.cut && !thing.wood && thing.shape !== 'own';
-  const h = Math.max(20, Math.round(w * ratio));
+  const h = Math.max(bar ? 6 : 20, Math.round(w * ratio));
   const t = thing.wood ? 18 : 5;
   // Laid on the face of whatever it crosses, where it can be welded, rather than running through it.
   const crossed = thing.cut ? [] : [...rects.values()].filter((rect) => rect.x < x + w / 2 && rect.x + rect.w > x - w / 2 && rect.y < y + h / 2 && rect.y + rect.h > y - h / 2);

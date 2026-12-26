@@ -13,6 +13,7 @@ import { combine } from '../app/lib/draw/combine.ts';
 import { approved, designOf, fits, fromQuery, toQuery } from '../app/lib/draw/link.ts';
 import { barPlans, sheetPlans } from '../app/lib/draw/nest.ts';
 import { stepFile } from '../app/lib/draw/step.ts';
+import { carved, fitOf, joined, loadKernel } from '../app/lib/draw/kernel.ts';
 import { holds, strongEnough } from '../app/lib/draw/strength.ts';
 import { choices } from '../app/lib/draw/stuff.ts';
 import { trace } from '../app/lib/draw/trace.ts';
@@ -503,3 +504,53 @@ test('materials can be asked for in words', () => {
   assert.equal(made('table with a wooden top'), undefined);
   assert.deepEqual(made('make it aluminium', readRequest('gate 3m').spec), { steel: 'aluminium' });
 });
+
+const volume = ({ points, triangles }) => triangles.reduce((sum, triangle) => { const [p, q, r] = triangle.map((i) => points[i]); return sum + (p[0] * (q[1] * r[2] - q[2] * r[1]) - p[1] * (q[0] * r[2] - q[2] * r[0]) + p[2] * (q[0] * r[1] - q[1] * r[0])) / 6; }, 0);
+const closed = ({ triangles }) => { const edges = new Map(); for (const [a, b, c] of triangles) for (const [x, y] of [[a, b], [b, c], [c, a]]) edges.set(`${x},${y}`, (edges.get(`${x},${y}`) ?? 0) + 1); return [...edges].every(([key, n]) => edges.get(key.split(',').reverse().join()) === n); };
+
+test('every ready design joins into one closed solid, and no two of its pieces take up the same space', async () => {
+  assert.equal(await loadKernel(), true);
+  for (const model of models.filter((one) => one.id !== 'own')) {
+    const drawing = draw(model, startSizes(model), 1);
+    const one = joined(drawing);
+    assert.ok(one && closed(one) && volume(one) > 0, model.id);
+    assert.deepEqual(fitOf(drawing), { clashes: [], apart: [] }, model.id);
+  }
+});
+
+test('the kernel finds pieces that run into each other, and leaves ones that only touch', async () => {
+  await loadKernel();
+  const own = findModel('own');
+  const box = { kind: 'box', x: 0, y: 0, w: 800, h: 600 };
+  const frame = addSketch({}, draw(own, startSizes(own), 1), 'front', box, 'bar', 40, 20).edits;
+  assert.deepEqual(fitOf(draw(own, startSizes(own), 1, undefined, frame)).clashes, []);
+  const through = addSketch(frame, draw(own, startSizes(own), 1, undefined, frame), 'front', box, 'plate', 40, 20).edits;
+  assert.equal(fitOf(draw(own, startSizes(own), 1, undefined, through)).clashes.length, 4);
+});
+
+test('a shape cuts right through a bar, in the list, the weight, the link and the 3D file', async () => {
+  await loadKernel();
+  const gate = findModel('gate');
+  const sizes = startSizes(gate);
+  const plain = draw(gate, sizes, 1);
+  const { edits } = addThing({}, plain, 'front', { type: 'shape', shape: 'circle', cut: true });
+  const cut = draw(gate, sizes, 1, undefined, edits);
+  const [piece] = cut.pieces.filter((one) => one.bar);
+  assert.match(piece.size, /25mm hole through it, \d+mm from one end/);
+  assert.equal(piece.line, undefined); // the page has no price for it, so the team does
+  assert.deepEqual(cut.missed, []);
+  const [solid] = cut.solids.filter((one) => one.bites);
+  const before = volume(carved({ ...solid, bites: undefined }));
+  const after = carved(solid);
+  assert.ok(closed(after));
+  assert.ok(Math.abs(before - volume(after) - 2 * 2 * Math.PI * 12.5 ** 2) < 20); // both walls of 2mm
+  assert.equal(barPlans(cut.pieces).flatMap((plan) => plan.bars.flatMap((bar) => bar.cuts)).length, barPlans(plain.pieces).flatMap((plan) => plan.bars.flatMap((bar) => bar.cuts)).length);
+  assert.doesNotMatch(stepFile(cut, 'x', new Date(0)), /NaN|undefined/);
+  const back = fromQuery(new URLSearchParams(toQuery({ model: 'gate', sizes, units: 1, edits })));
+  assert.deepEqual(draw(gate, back.sizes, 1, undefined, back.edits).pieces, cut.pieces);
+  const across = { items: [{ ...edits.items[0], shape: 'square', w: 90, h: 30 }] };
+  assert.equal(fitOf(draw(gate, sizes, 1, undefined, across)).apart.length, 1);
+  assert.equal(draw(gate, sizes, 1, undefined, { items: [{ ...edits.items[0], x: 240, y: 200 }] }).missed.length, 1);
+});
+
+test('a cabinet is as wide as asked', () => { for (const width of [600, 900, 1400]) assert.equal(draw(findModel('cabinet'), { ...startSizes(findModel('cabinet')), width }, 1).span[0], width); });

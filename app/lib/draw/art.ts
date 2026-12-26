@@ -1,6 +1,9 @@
 // Turns a drawing into lines, shapes and words. The screen and the PDF draw the same list, so they always match.
 import earcut from 'earcut';
+import type { MultiPolygon } from 'polygon-clipping';
+import { combine } from './combine.ts';
 import { cornersOf, ways, type Drawing, type Flat, type Material, type Solid, type Vec, type View } from './models.ts';
+import { areaOf } from './shapes.ts';
 import { stuff } from './stuff.ts';
 
 export type { View };
@@ -65,7 +68,34 @@ function sidesOf(solid: Solid, { eye }: Camera, flatView: boolean): Side[] {
     const after = loop[(i + 2) % loop.length];
     out.push({ face: {}, pts: [place(a, false), place(b, false), place(b, true), place(a, true)], real: [true, sharp(a, b, after), true, sharp(before, a, b)], normal, off: dot(normal, place(a, false)), fill: shade(normal) });
   });
-  return out;
+  return solid.bites?.length ? out.flatMap((side) => bitten(side, solid.bites!)) : out;
+}
+
+// A side with the shapes cut through it. One seen edge on loses the stretch the cut runs along.
+function bitten(side: Side, bites: NonNullable<Solid['bites']>): Side[] {
+  const { pts, normal, off } = side;
+  const [first] = pts;
+  const e1 = unit([0, 1, 2].map((i) => pts[1][i] - first[i]) as Vec);
+  const e2: Vec = [normal[1] * e1[2] - normal[2] * e1[1], normal[2] * e1[0] - normal[0] * e1[2], normal[0] * e1[1] - normal[1] * e1[0]];
+  const down = (p: Vec): Point => { const d: Vec = [p[0] - first[0], p[1] - first[1], p[2] - first[2]]; return [dot(d, e1), dot(d, e2)]; };
+  const gone = bites.flatMap(({ view, loops }): MultiPolygon[] => {
+    const { across: a, up: b, into: c } = ways[view];
+    const spot = (x: number, y: number, z: number): Vec => { const p: Vec = [0, 0, 0]; p[a] = x; p[b] = y; p[c] = z; return p; };
+    if (Math.abs(normal[c]) > 0.01) return [combine('xor', [], ...loops.map((loop): [Point[]] => [loop.map(([x, y]) => down(spot(x, y, (off - normal[a] * x - normal[b] * y) / normal[c])))]))];
+    // Edge on: where the line of this side runs inside the shape.
+    const [wx, wy] = [-normal[b], normal[a]];
+    const hits = loops.flatMap((loop) => loop.flatMap(([x, y], i) => { const [x2, y2] = loop[(i + 1) % loop.length]; const m = x * normal[a] + y * normal[b] - off; const n = x2 * normal[a] + y2 * normal[b] - off; const t = m / (m - n); return m > 0 !== n > 0 ? [(x + (x2 - x) * t) * wx + (y + (y2 - y) * t) * wy] : []; })).sort((x, y) => x - y);
+    const deep = pts.map((p) => p[c]);
+    const [lo, hi] = [Math.min(...deep) - 1, Math.max(...deep) + 1];
+    const at = (run: number, z: number) => down(spot(run * wx + off * normal[a], run * wy + off * normal[b], z));
+    return Array.from({ length: Math.floor(hits.length / 2) }, (_, i): MultiPolygon => [[[at(hits[i * 2], lo), at(hits[i * 2 + 1], lo), at(hits[i * 2 + 1], hi), at(hits[i * 2], hi)]]]);
+  });
+  if (!gone.length) return [side];
+  const face = {};
+  return combine('difference', [pts.map(down)], ...gone).flatMap((polygon) => {
+    const [outer, ...inner] = polygon.map((ring) => ring.slice(0, -1) as Point[]);
+    return plainPieces(areaOf(outer) < 0 ? [...outer].reverse() : outer, inner).map(({ pts: flat, real }) => ({ ...side, face, pts: flat.map(([x, y]) => [0, 1, 2].map((i) => first[i] + e1[i] * x + e2[i] * y) as Vec), real }));
+  });
 }
 
 // A face as pieces with no dents or openings, which is what the painting below needs. Only edges of the real shape are drawn.

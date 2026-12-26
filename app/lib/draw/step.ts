@@ -1,4 +1,5 @@
 // A 3D file engineers can open in any CAD program (STEP, ISO 10303-21). Each part is its own solid, full size in millimetres.
+import { carved, type Mesh } from './kernel.ts';
 import type { Drawing, Solid, Vec } from './models.ts';
 
 const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -81,6 +82,37 @@ export function stepFile(drawing: Drawing, name: string, date: Date) {
     return put(`MANIFOLD_SOLID_BREP('${solid.label}',${put(`CLOSED_SHELL('',(${faces.join(',')}))`)})`);
   };
 
+  // A piece with shapes cut through it, from the kernel. Triangles in one plane become one face, with its openings.
+  const cutSolid = (label: string, { points, triangles, faces }: Mesh) => {
+    const corners = new Map<number, string>();
+    const corner = (i: number) => corners.get(i) ?? corners.set(i, vertex(points[i])).get(i)!;
+    const edges = new Map<string, string>();
+    const edge = (a: number, b: number) => { const key = a < b ? `${a},${b}` : `${b},${a}`; if (!edges.has(key)) { const [p, q] = a < b ? [a, b] : [b, a]; edges.set(key, straight(points[p], points[q], corner(p), corner(q))); } return walk(edges.get(key)!, a < b); };
+    const groups = new Map<number, [number, number, number][]>();
+    triangles.forEach((triangle, i) => { const found = groups.get(faces[i]); if (found) found.push(triangle); else groups.set(faces[i], [triangle]); });
+    const out: string[] = [];
+    for (const group of groups.values()) {
+      const next = new Map<number, number[]>();
+      const own = new Set(group.flatMap(([a, b, c]) => [`${a},${b}`, `${b},${c}`, `${c},${a}`]));
+      for (const key of own) { const [a, b] = key.split(',').map(Number); if (!own.has(`${b},${a}`)) next.set(a, [...(next.get(a) ?? []), b]); }
+      const loops: number[][] = [];
+      while (next.size) {
+        const start = next.keys().next().value!;
+        const ring: number[] = [];
+        let at = start;
+        do { ring.push(at); const ways = next.get(at); if (!ways) break; const to = ways.pop()!; if (!ways.length) next.delete(at); at = to; } while (at !== start);
+        if (ring.length > 2) loops.push(ring);
+      }
+      if (!loops.length) continue;
+      const area = (ring: number[]) => ring.reduce<Vec>((sum, i, k) => plus(sum, cross(points[i], points[ring[(k + 1) % ring.length]])), [0, 0, 0]);
+      const sorted = loops.map((ring) => ({ ring, by: area(ring) })).sort((p, q) => size(q.by) - size(p.by));
+      const [{ ring: outer, by }] = sorted;
+      const run = plus(points[outer[1]], scaled(points[outer[0]], -1));
+      out.push(put(`ADVANCED_FACE('',(${sorted.map(({ ring }, i) => put(`${i ? 'FACE_BOUND' : 'FACE_OUTER_BOUND'}('',${loop(ring.map((a, k) => edge(a, ring[(k + 1) % ring.length])))},.T.)`)).join(',')}),${put(`PLANE('',${frame(points[outer[0]], by, run)})`)},.T.)`));
+    }
+    return put(`MANIFOLD_SOLID_BREP('${label}',${put(`CLOSED_SHELL('',(${out.join(',')}))`)})`);
+  };
+
   const app = put("APPLICATION_CONTEXT('automotive design')");
   put(`APPLICATION_PROTOCOL_DEFINITION('international standard','automotive_design',2000,${app})`);
   const title = name.replace(/[^\x20-\x7e]|'/g, '');
@@ -92,7 +124,7 @@ export function stepFile(drawing: Drawing, name: string, date: Date) {
   const close = put(`UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-4),${mm},'distance_accuracy_value','')`);
   const context = put(`(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((${close}))GLOBAL_UNIT_ASSIGNED_CONTEXT((${mm},${rad},${sr}))REPRESENTATION_CONTEXT('',''))`);
   const origin = frame([0, 0, 0], [0, 0, 1], [1, 0, 0]);
-  const solids = drawing.solids.filter((solid) => solid.material !== 'panel').map(solidOf);
+  const solids = drawing.solids.filter((solid) => solid.material !== 'panel').map((solid) => { const mesh = solid.bites?.length ? carved(solid) : null; return mesh ? cutSolid(solid.label, mesh) : solidOf(solid); });
   put(`SHAPE_DEFINITION_REPRESENTATION(${shape},${put(`ADVANCED_BREP_SHAPE_REPRESENTATION('',(${[origin, ...solids].join(',')}),${context})`)})`);
   return ['ISO-10303-21;', 'HEADER;', "FILE_DESCRIPTION(('Qutlas drawing'),'2;1');", `FILE_NAME('${title}','${date.toISOString().slice(0, 19)}',(''),('Qutlas'),'','','');`, "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));", 'ENDSEC;', 'DATA;', ...rows, 'ENDSEC;', 'END-ISO-10303-21;', ''].join('\n');
 }

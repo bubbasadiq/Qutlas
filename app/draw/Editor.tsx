@@ -434,9 +434,10 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
   const ghost = drag?.kind === 'ink' ? meant(drag.points) : null;
   const X = (x: number) => (x - (look?.x ?? 0)) / k + area[0] / 2;
   const Y = (y: number) => ((look?.y ?? 0) - y) / k + area[1] / 2;
-  const canCut = drawing.parts.some((part) => part.kind === 'board' && Math.abs(part.u[ways[view].into]) < 0.01 && Math.abs(part.v[ways[view].into]) < 0.01);
+  const canCut = drawing.parts.length > 0; // boards, or straight through a bar
 
-  const kinds = <div className="draw-switch" role="group" aria-label="Add"><button type="button" aria-pressed={open === 'shapes'} onClick={() => setOpen('shapes')}>Shape</button><button type="button" aria-pressed={open === 'letters'} onClick={() => setOpen('letters')}>Letters</button><Picture canCut={canCut} onPick={put} say={setNotice} /></div>;
+  const faces = drawing.parts.some((part) => part.kind === 'board' && Math.abs(part.u[ways[view].into]) < 0.01 && Math.abs(part.v[ways[view].into]) < 0.01);
+  const kinds = <div className="draw-switch" role="group" aria-label="Add"><button type="button" aria-pressed={open === 'shapes'} onClick={() => setOpen('shapes')}>Shape</button><button type="button" aria-pressed={open === 'letters'} onClick={() => setOpen('letters')}>Letters</button><Picture canCut={faces} onPick={put} say={setNotice} /></div>;
 
   return (
     <div className="draw-edit" onKeyDown={keys} onKeyUp={(event) => { if (event.key === ' ') setHolding(false); }} onBlur={() => setHolding(false)}>
