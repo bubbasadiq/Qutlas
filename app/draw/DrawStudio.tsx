@@ -5,7 +5,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { FormEvent, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { keepWaiting, roomForLinks, waiting, without } from '../lib/draw/basket';
 import { pictureArt, viewArt, viewSize, type View } from '../lib/draw/art';
-import { changedFrame, doubled, hasEdits, itemOf, itemRect, nameOf, resize, stretch } from '../lib/draw/edit';
+import { mixing, choices, stuff, thickOf, type Group } from '../lib/draw/stuff';
+import { swapped, changedFrame, doubled, hasEdits, itemOf, itemRect, nameOf, resize, stretch } from '../lib/draw/edit';
 import { cuttingFile, cutListCsv, drawingPages, flatPieces, pdf } from '../lib/draw/files';
 import { approved, designOf, fits, fromQuery, makeable, rounded, toQuery } from '../lib/draw/link';
 import { crowded, draw, findModel, models, settle, startSizes, type Drawing, type Edits, type Item, type Model, type Param } from '../lib/draw/models';
@@ -27,8 +28,9 @@ import { pngOf, stlOf } from './exports';
 import HoleEditor from './HoleEditor';
 import Icon from './Icon';
 import Inspect from './Inspect';
+import Materials, { weightOf } from './Materials';
 import Menu from './Menu';
-import Model3D from './Model3D';
+import Model3D, { type Slice } from './Model3D';
 import OwnShape from './OwnShape';
 import Net from './Net';
 import Picture from './Picture';
@@ -260,7 +262,9 @@ function Studio({ spec, setSpec: put, mark, undo, redo, notes, hint, asked, can,
   const [side, setSide] = useState<Side>(can === 'note' ? 'comments' : 'sizes');
   const [pin, setPin] = useState<Pin | null>(null);
   const [openNote, setOpenNote] = useState<string | null>(null);
-  const [window_, setWindow] = useState<'' | 'share' | 'versions' | 'keys' | 'order'>('');
+  const [window_, setWindow] = useState<'' | 'share' | 'versions' | 'keys' | 'order' | 'stuff'>('');
+  const [slice, setSlice] = useState<Slice | null>(null);
+  const [wide, setWide] = useState(false); // the numbers put away, for a bigger drawing
   const written = spec.notes ?? [];
   const waitingFor = written.filter((note) => !note.done).length;
   const locked = (spec.locked ?? []).filter((id) => drawing.parts.some((part) => part.id === id) || itemOf(spec.edits ?? {}, id));
@@ -271,12 +275,21 @@ function Studio({ spec, setSpec: put, mark, undo, redo, notes, hint, asked, can,
   const order = useMemo(() => quoteOrder(lines, { primer: false, delivery: 'collect', shared: true }), [lines]);
   const byHand = changedFrame(spec.edits);
   const cutCount = lines.reduce((sum, line) => sum + line.quantity, 0);
-  const strength = byHand ? null : holds(model, spec.sizes);
+  const other = swapped(spec.edits);
+  const strength = byHand || other ? null : holds(model, spec.sizes);
   const slow = useDeferredValue(drawing);
   const barred = ['guard', 'railing', 'gate'].includes(model.id);
   const widest = useMemo(() => (barred && hasEdits(spec.edits) ? widestOpening(slow) : null), [barred, slow, spec.edits]);
   const weak = Boolean(strength && spec.load && strength.kg < spec.load);
   const hasBoard = drawing.pieces.some((piece) => piece.material === 'wood');
+  const used = useMemo(() => [...new Set(drawing.pieces.map((piece) => piece.material))], [drawing]);
+  const weight = drawing.pieces.reduce((sum, piece) => sum + piece.kg * piece.quantity, 0) / spec.units;
+  // Which parts of this design have a material to choose.
+  const groups = useMemo(() => { const plain = draw(model, spec.sizes, 1, spec.holes, { ...spec.edits, made: undefined }).pieces.map((piece) => piece.material); return (['steel', 'wood'] as Group[]).filter((group) => plain.includes(group)); }, [model, spec]);
+  const use = (group: Group, id: string) => { const made = { ...spec.edits?.made, [group]: id === group ? undefined : id, ...(group === 'wood' || model.id === 'plate' ? { thick: undefined } : {}) }; setEdits({ ...spec.edits, made: Object.fromEntries(Object.entries(made).filter(([, value]) => value !== undefined)) }); };
+  const boardOf = model.id === 'plate' ? (spec.edits?.made?.steel && !stuff[spec.edits.made.steel].bends ? spec.edits.made.steel : null) : spec.edits?.made?.wood ?? null; // boards in something with thicknesses of its own
+  const boardNow = boardOf && (drawing.pieces.filter((piece) => piece.material === boardOf && piece.thickness && piece.thickness > 6).map((piece) => piece.thickness!)[0] ?? thickOf(boardOf, 18));
+  const crammed = drawing.pieces.some((piece) => (piece.flat?.holes.length ?? 0) + (piece.flat?.loops?.length ?? 0) > 200); // more piercing than the price allows for
   // A bar or shape across both leaves would weld a double gate shut.
   const shut = model.id === 'gate' && spec.sizes.leaves === 2 ? [...new Set((spec.edits?.items ?? []).filter((item) => { const rect = itemRect(item, 'front'); return rect.x < spec.sizes.width / 2 - 10 && rect.x + rect.w > spec.sizes.width / 2 + 10; }).map((item) => `${nameOf(item)} joins the two leaves, so the gate will not open.`))] : [];
   // The steel page only knows square and 45 degree ends, and lists of up to 60 lines. Anything else is priced by the team from the drawing.
@@ -284,7 +297,7 @@ function Studio({ spec, setSpec: put, mark, undo, redo, notes, hint, asked, can,
   const twice = doubled(drawing);
   const long = drawing.parts.filter((part) => part.kind !== 'board' && (part.run ?? (part.kind === 'tube' ? part.length : Math.hypot(...part.to.map((n, i) => n - part.from[i])))) > 6000).map((part) => part.id);
   const tooLong = long.length > 0;
-  const payable = !tooLong && lines.length > 0 && lines.length <= 60 && !odd && !twice.length && !shut.length && !drawing.engineer && !weak && canOrder(order, lines.length) && toQuery({ ...spec, notes: undefined, locked: undefined }).length < 1700; // a longer drawing goes to the team with its files
+  const payable = !tooLong && !crammed && used.every((id) => id === 'steel' || id === 'wood') && lines.length > 0 && lines.length <= 60 && !odd && !twice.length && !shut.length && !drawing.engineer && !weak && canOrder(order, lines.length) && toQuery({ ...spec, notes: undefined, locked: undefined }).length < 1700; // a longer drawing goes to the team with its files
   const whole = drawing.pieces.length === 1; // one cut part, nothing to weld
   const loose = [...new Set(drawing.loose.map((id) => drawing.parts.find((part) => part.id === id)?.label ?? ''))].filter(Boolean);
   const gapping = Boolean(widest && widest.d > 100 && model.id !== 'gate');
@@ -296,7 +309,7 @@ function Studio({ spec, setSpec: put, mark, undo, redo, notes, hint, asked, can,
     gapping ? [{ words: `Widest opening: ${widest!.d}mm. A small child can get through more than 100mm.` }] : [],
     weak ? [{ words: `Too weak for ${spec.load}kg. Make it shorter, or ask us.` }] : [],
     noRoom ? [{ words: 'This device has no room to save it. Save it as a file.' }] : []);
-  const facts = [hint, ...(own && !nothing ? ['Strength not checked. Ask us if people or heavy things depend on it.'] : []), ...(widest && !gapping ? [`Widest opening: ${widest.d}mm.`] : []), ...(byHand && holds(model, spec.sizes) ? ['Changed by hand, so its strength is not estimated.'] : []), ...drawing.checks.filter((check) => !(widest && check.startsWith('Clear gap')))].filter(Boolean);
+  const facts = [hint, ...(nothing ? [] : [`About ${weightOf(weight)}${spec.units > 1 ? ' each' : ''}.`]), ...(nothing ? [] : mixing(used)), ...(own && !nothing ? ['Strength not checked. Ask us if people or heavy things depend on it.'] : []), ...(widest && !gapping ? [`Widest opening: ${widest.d}mm.`] : []), ...((byHand || other) && holds(model, spec.sizes) ? [other ? 'Strength is only estimated in plain steel and board.' : 'Changed by hand, so its strength is not estimated.'] : []), ...drawing.checks.filter((check) => !(widest && check.startsWith('Clear gap')))].filter(Boolean);
   const here = picked.filter((id) => drawing.parts.some((part) => part.id === id) || itemOf(spec.edits ?? {}, id));
   const pieceId = drawing.solids.find((solid) => solid.part === here[0])?.piece;
   const chosen = here.length === 1 ? drawing.pieces.find((piece) => piece.key === pieceId) : undefined;
@@ -369,7 +382,7 @@ function Studio({ spec, setSpec: put, mark, undo, redo, notes, hint, asked, can,
   };
   return (
     <>
-      <div className={full ? 'draw-studio is-full' : 'draw-studio'}>
+      <div className={full ? 'draw-studio is-full' : wide ? 'draw-studio is-wide' : 'draw-studio'}>
         <div className="draw-top">
           <div className="draw-tabs">
             {tabs.map((item) => <button key={item} type="button" aria-pressed={tab === item} onClick={() => { if (item === 'Edit') startEdit(); setTab(item); if (item !== 'Edit') setFull(false); }}>{item}</button>)}
@@ -377,6 +390,7 @@ function Studio({ spec, setSpec: put, mark, undo, redo, notes, hint, asked, can,
           <div className="draw-steps">
             {can === 'change' && <><button type="button" onClick={undo} disabled={!undo} aria-label="Undo" title="Undo, Ctrl Z"><Icon name="undo" /></button>
             <button type="button" onClick={redo} disabled={!redo} aria-label="Redo" title="Redo, Ctrl Shift Z"><Icon name="redo" /></button></>}
+            {!nothing && !full && <button type="button" className="draw-wide" aria-pressed={wide} aria-label={wide ? 'Show the numbers' : 'Hide the numbers'} title={wide ? 'Show the numbers' : 'Hide the numbers'} onClick={() => setWide(!wide)}><Icon name="panel" /></button>}
             {!nothing && <Menu label="File" icon="file">
               <button type="button" onClick={saveFile}>Save as a file<i>Qutlas</i></button>
               <button type="button" onClick={() => setWindow('versions')}>Versions</button>
@@ -395,13 +409,17 @@ function Studio({ spec, setSpec: put, mark, undo, redo, notes, hint, asked, can,
           {nothing && tab !== 'Edit' && <div className="draw-nothing"><p>Nothing drawn yet.</p><button type="button" className="secondary-button" onClick={() => setTab('Edit')}>Start drawing</button></div>}
           {tab === '3D' && !nothing && (
             <div className="draw-3d-wrap">
-              <Model3D drawing={drawing} name={name} shape={model.id} picked={here} apart={apart} onPick={(id) => pick(id && !folded && !locked.includes(id) ? [id] : [])}
+              <Model3D drawing={drawing} name={name} shape={model.id} picked={here} apart={apart} slice={slice} onPick={(id) => pick(id && !folded && !locked.includes(id) ? [id] : [])}
                 handles={can !== 'change' ? [] : own ? [{ key: '@w', label: 'Width', value: whole3[0] }, { key: '@h', label: 'Height', value: whole3[1] }, { key: 'deep', label: 'Front to back', value: spec.sizes.deep, words: spec.sizes.deep ? undefined : 'Pull deep' }] : model.pull.map((key) => (key ? { key, label: model.params.find((param) => param.key === key)!.label, value: spec.sizes[key] } : null))}
                 onPull={(key, value) => { if (!pulled.current) { mark(); pulled.current = { edits: spec.edits ?? {}, drawing }; } change(key, value, false); }} onPulled={() => { pulled.current = null; }}>
                 <Picture art={pictureArt(drawing, { x: 8, y: 8, w: 84, h: 64 })} box={{ x: 0, y: 0, w: 100, h: 80 }} />
               </Model3D>
               {chosen && <p className="draw-chosen" role="status"><strong>{drawing.parts.find((part) => part.id === here[0])?.label}</strong>{chosen.size}</p>}
-              {drawing.solids.length > 1 && !folded && !chosen && <button type="button" className="draw-apart" aria-pressed={apart} onClick={() => setApart(!apart)}>{apart ? 'Put together' : 'Take apart'}</button>}
+              {!chosen && <div className="draw-3d-tools">
+                {drawing.solids.length > 1 && !folded && !slice && <button type="button" className="draw-apart" aria-pressed={apart} onClick={() => setApart(!apart)}>{apart ? 'Put together' : 'Take apart'}</button>}
+                {!apart && <button type="button" className="draw-apart" aria-pressed={Boolean(slice)} onClick={() => setSlice(slice ? null : { axis: 0, at: 0.5 })}>{slice ? 'Whole again' : 'Cut through'}</button>}
+                {slice && <div className="draw-knife"><div className="draw-switch" role="group" aria-label="Cut from">{(['Side', 'Top', 'Front'] as const).map((words, axis) => <button key={words} type="button" aria-pressed={slice.axis === axis} onClick={() => setSlice({ ...slice, axis: axis as Slice['axis'] })}>{words}</button>)}</div><input type="range" min="2" max="100" value={Math.round(slice.at * 100)} aria-label="How far through" onChange={(event) => setSlice({ ...slice, at: Number(event.target.value) / 100 })} /></div>}
+              </div>}
             </div>
           )}
           {tab === 'Edit' && (flat
@@ -422,14 +440,17 @@ function Studio({ spec, setSpec: put, mark, undo, redo, notes, hint, asked, can,
             {!nothing && <div className="draw-switch" role="group" aria-label="Show">{([['sizes', 'Sizes'], ...(folded ? [] : [['pieces', 'Pieces']]), ['comments', waitingFor ? `Comments ${waitingFor}` : 'Comments']] as [Side, string][]).map(([key, words]) => <button key={key} type="button" aria-pressed={side === key} onClick={() => setSide(key)}>{words}</button>)}</div>}
             {side === 'comments' && !nothing ? <Comments notes={written} setNotes={setNotes} pin={pin} setPin={setPin} open={openNote} setOpen={setOpenNote} show={(note) => { if (note.view) { setView(note.view); setTab('Edit'); } }} ok={spec.ok} valid={signed} approve={approve} can={can !== 'look'} />
               : side === 'pieces' && !nothing && !folded ? <Pieces drawing={drawing} edits={spec.edits ?? {}} chosen={here} setChosen={(ids) => { setPicked(ids); if (tab !== '3D') setTab('Edit'); }} locked={locked} setLocked={(ids) => setSpec({ ...spec, locked: ids.length ? ids : undefined }, false)} can={can === 'change'} />
-                : <fieldset className="draw-fields" disabled={can !== 'change'}>{here.length > 0 && !folded && (tab === 'Edit' || tab === '3D') ? <Inspect key={here.join()} drawing={drawing} edits={spec.edits ?? {}} ids={here} view={view} deep={own && spec.sizes.deep > 0} onChange={setEdits} setChosen={setPicked} onLock={() => { setSpec({ ...spec, locked: [...new Set([...locked, ...here])] }, false); setPicked([]); }} /> : <>
+                : <fieldset className="draw-fields" disabled={can !== 'change'}>{here.length > 0 && !folded && (tab === 'Edit' || tab === '3D') ? <Inspect key={here.join()} model={model.id} drawing={drawing} edits={spec.edits ?? {}} ids={here} view={view} deep={own && spec.sizes.deep > 0} onChange={setEdits} setChosen={setPicked} onLock={() => { setSpec({ ...spec, locked: [...new Set([...locked, ...here])] }, false); setPicked([]); }} /> : <>
               {own ? <input className="draw-name" aria-label="What is it" placeholder="What is it?" maxLength={60} value={spec.name ?? ''} onChange={(event) => setSpec({ ...spec, name: event.target.value || undefined }, false)} /> : <h2>{model.name}</h2>}
               <div className="draw-rows">
             {own && !nothing && <><Size param={{ key: '@w', label: 'Width', min: 60, max: 12000, step: 10, start: 0, unit: 'mm' }} value={whole3[0]} onChange={(value) => change('@w', value)} /><Size param={{ key: '@h', label: 'Height', min: 60, max: 12000, step: 10, start: 0, unit: 'mm' }} value={whole3[1]} onChange={(value) => change('@h', value)} /></>}
-            {model.params.filter((param) => !(own && nothing && param.key === 'deep')).filter((param) => !(param.key === 'hole' && !spec.sizes.holes && !spec.holes)).filter((param) => !(param.key === 'holes' && spec.holes) && !(spec.sizes.shape === 1 && ['width', 'corner'].includes(param.key))).map((param) => <Size key={param.key} param={param.key === 'length' && spec.sizes.shape === 1 ? { ...param, label: 'Across' } : param} value={spec.sizes[param.key]} onChange={(value) => change(param.key, value)} />)}
+            {model.params.filter((param) => !(own && nothing && param.key === 'deep')).filter((param) => !(boardOf && param.key === 'thickness')).filter((param) => !(param.key === 'hole' && !spec.sizes.holes && !spec.holes)).filter((param) => !(param.key === 'holes' && spec.holes) && !(spec.sizes.shape === 1 && ['width', 'corner'].includes(param.key))).map((param) => <Size key={param.key} param={['top', 'deck'].includes(param.key) && param.names ? { ...param, names: param.names.map((words) => (words === 'Board' ? stuff[spec.edits?.made?.wood ?? 'wood'].name : words)) } : param.key === 'length' && spec.sizes.shape === 1 ? { ...param, label: 'Across' } : param} value={spec.sizes[param.key]} onChange={(value) => change(param.key, value)} />)}
+            {!nothing && groups.map((group) => { const now = spec.edits?.made?.[group] ?? group; return <Field key={group} label={groups.length > 1 ? (group === 'steel' ? 'Frame' : 'Boards') : 'Made of'}><select value={now} onChange={(event) => use(group, event.target.value)}>{choices(model.id, group).map((id) => <option key={id} value={id}>{stuff[id].name}</option>)}</select></Field>; })}
+            {!nothing && boardOf && boardNow && <Field label="Board thickness"><select value={boardNow} onChange={(event) => setEdits({ ...spec.edits, made: { ...spec.edits?.made, thick: Number(event.target.value) } })}>{stuff[boardOf].sheet.map((t) => <option key={t} value={t}>{t} mm</option>)}</select></Field>}
             {!nothing && <Size param={{ key: 'units', label: 'How many', min: 1, max: 500, step: 1, start: 1 }} value={spec.units} onChange={(value) => setSpec({ ...spec, units: Math.min(500, Math.max(1, Math.round(value))) })} />}
             {strength && <Size param={{ key: 'load', label: 'Must hold', min: 0, max: 100000, step: 10, start: 0 }} unit="kg" value={spec.load ?? 0} blank onChange={(value) => mustHold(Math.min(100000, Math.max(0, Math.round(value))))} />}
               </div>
+              {!nothing && <button type="button" className="text-button draw-compare" onClick={() => setWindow('stuff')}>Compare materials</button>}
             </>}</fieldset>}
             {alerts.length > 0 && <ul className="draw-notes is-alert" role="status">{alerts.map(({ words, ids }) => <li key={words}>{words}{ids?.length && !folded ? <> <button type="button" className="text-button" onClick={() => showIds(ids)}>Show me</button></> : null}</li>)}</ul>}
             {drawing.engineer && <p className="draw-engineer">{drawing.engineer}</p>}
@@ -451,6 +472,7 @@ function Studio({ spec, setSpec: put, mark, undo, redo, notes, hint, asked, can,
 
       {window_ === 'share' && <Share title={title} back={can === 'note'} linkFor={(allow, from) => linkOf(spec, { can: allow === 'change' ? '' : allow, from })} onSent={() => keepVersion(spec.id!, 'Shared', toQuery(spec))} onFile={saveFile} onClose={() => setWindow('')} />}
       {window_ === 'versions' && <Versions id={spec.id!} now={toQuery(spec)} can={can === 'change'} onUse={(link) => { const got = fromQuery(new URLSearchParams(link)); if (!got) return; keepVersion(spec.id!, 'Before going back', toQuery(spec)); setPicked([]); setSpec({ ...got, id: spec.id, notes: spec.notes, locked: spec.locked, ok: got.ok ?? spec.ok }); setWindow(''); }} onClose={() => setWindow('')} />}
+      {window_ === 'stuff' && <Materials model={model} sizes={spec.sizes} edits={spec.edits ?? {}} groups={groups} onUse={use} onClose={() => setWindow('')} />}
       {window_ === 'keys' && <Shortcuts onClose={() => setWindow('')} />}
       {window_ === 'order' && <Dialog title="Before we cut" onClose={() => setWindow('')}>
         <div className="draw-last"><Picture art={pictureArt(drawing, { x: 4, y: 4, w: 92, h: 72 }, 0.3)} box={{ x: 0, y: 0, w: 100, h: 80 }} /></div>

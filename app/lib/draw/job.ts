@@ -3,14 +3,15 @@ import type { MultiPolygon, Polygon } from 'polygon-clipping';
 import { combine } from './combine.ts';
 import { sections, type CutLine } from '../steel.ts';
 import { fromEnds, partLines, solveJoints, type Joint } from './joints.ts';
+import { isMetal, stuff, thickOf, type Group, type Made, type Stuff } from './stuff.ts';
 import { areaOf, lengthOf, shapeOutline, stencil, turned, type Loop, type ShapeName } from './shapes.ts';
 
 export type Vec = [number, number, number];
 export type Hole = { x: number; y: number; d: number };
-export type Material = 'steel' | 'wood' | 'panel'; // panel: shown so the drawing makes sense, not made by us
+export type Material = 'steel' | 'stainless' | 'aluminium' | 'wood' | 'plywood' | 'hardwood' | 'granite' | 'panel'; // wood: board of any kind. panel: shown so the drawing makes sense, not made by us
 // A box: a corner, and its three edges, at any angle. `face` cuts the u-v side to another shape: a disc, rounded corners, a bend.
 export type Solid = { label: string; material: Material; hollow?: number; at: Vec; u: Vec; v: Vec; w: Vec; holes?: Hole[]; face?: Loop; inner?: Loop[]; seam?: boolean; piece?: string; part?: string }; // holes sit on the u-v face; a seam is one slice of a bend; piece links to the cut list and part to the piece as it was placed; inner are openings through the face
-export type Flat = { width: number; height: number; outline: [number, number][]; holes: Hole[]; bends: [number, number, number, number][]; disc?: boolean; corner?: number; loops?: Loop[] }; // loops: every line to cut, where the edge is not a plain rectangle or disc
+export type Flat = { width: number; height: number; outline: [number, number][]; holes: Hole[]; bends: [number, number, number, number][]; disc?: boolean; corner?: number; pattern?: string; loops?: Loop[] }; // loops: every line to cut, where the edge is not a plain rectangle or disc
 export type Piece = {
   key: string;
   label: string;
@@ -20,6 +21,8 @@ export type Piece = {
   line?: CutLine; // steel is priced from this
   flat?: Flat; // anything cut from sheet or board has a cutting file
   thickness?: number;
+  kg: number; // one of them, about
+  open?: number; // how much of it is holes, from 0 to 1, once a pattern is cut in it
 };
 export type Drawing = { solids: Solid[]; pieces: Piece[]; checks: string[]; engineer: string; span: Vec; parts: Part[]; loose: string[] };
 
@@ -30,18 +33,21 @@ export const ways: Record<View, { across: 0 | 1 | 2; up: 0 | 1 | 2; into: 0 | 1 
 // Something added by hand. x and y are its middle as seen in its view, z is how far in. All in mm.
 type Placed = { id: string; view: View; x: number; y: number; z: number; turn?: number };
 // join: drawn to the middle of what it meets, and cut to fit. shelf: carries a board, once the drawing has depth.
-export type BarItem = Placed & { type: 'bar'; length: number; size: number; join?: boolean; shelf?: 'wood' | 'steel' };
-export type ShapeItem = Placed & { type: 'shape'; shape: ShapeName; w: number; h: number; t: number; band?: number; corner?: number; flip?: boolean; wood?: boolean; cut?: boolean; text?: string; loops?: Loop[] }; // band: only the outline, this wide. cut: taken out instead of added
+// A pattern of holes cut all over a flat piece: how big, how far apart, and how much plain edge to leave.
+export type Fill = { shape: 'circle' | 'hexagon' | 'diamond' | 'square'; size: number; gap: number; edge: number };
+export const mostHoles = 400;
+export type BarItem = Placed & { type: 'bar'; m?: Stuff; length: number; size: number; join?: boolean; shelf?: 'wood' | 'steel' };
+export type ShapeItem = Placed & { type: 'shape'; m?: Stuff; fill?: Fill; shape: ShapeName; w: number; h: number; t: number; band?: number; corner?: number; flip?: boolean; wood?: boolean; cut?: boolean; text?: string; loops?: Loop[] }; // band: only the outline, this wide. cut: taken out instead of added
 export type Item = BarItem | ShapeItem;
 // A change to a piece the drawing made: where it went, how long, how thick.
-export type Move = { d?: Vec; run?: number; size?: number; w?: number; h?: number; t?: number; corner?: number };
-export type Edits = { gone?: string[]; moved?: Record<string, Move>; items?: Item[] };
+export type Move = { d?: Vec; run?: number; size?: number; w?: number; h?: number; t?: number; corner?: number; m?: Stuff; fill?: Fill };
+export type Edits = { made?: Made; gone?: string[]; moved?: Record<string, Move>; items?: Item[] };
 
 type Cut = { disc?: boolean; corner?: number };
-export type Part = { id: string; label: string; item?: Item; run?: number } & ( // run: end to end, for a bar made of several lengths
+export type Part = { id: string; label: string; item?: Item; run?: number; m?: Stuff } & ( // run: end to end, for a bar made of several lengths
   | { kind: 'tube'; size: number; at: Vec; axis: 0 | 1 | 2; length: number; holes: number; mitre?: Vec }
   | { kind: 'slant'; size: number; from: Vec; to: Vec; side: Vec; lean?: [number, number]; up?: Vec } // lean: how far each end slopes for each mm across
-  | { kind: 'board'; material: Material; t: number; at: Vec; u: Vec; v: Vec; holes: Hole[]; cut: Cut; loops?: Loop[] }
+  | { kind: 'board'; material: Material; t: number; at: Vec; u: Vec; v: Vec; holes: Hole[]; cut: Cut; loops?: Loop[]; fill?: Fill }
 );
 type Bare<T> = T extends Part ? Omit<T, 'id'> : never;
 
@@ -72,6 +78,22 @@ export class Job {
     return key;
   }
 
+  // What a piece is really made of: its own choice, else the one for the whole design, else what it started as.
+  // A timber frame still has metal plates and brackets, and only some materials come as a length.
+  private of(group: Material, bar: boolean, own?: Stuff): Stuff {
+    if (group === 'panel') return 'steel';
+    const made = own ?? (group === 'steel' || group === 'wood' ? this.edits.made?.[group] : undefined) ?? group;
+    if (bar) return stuff[made].bars ? made : 'steel';
+    return group === 'steel' && !own && !isMetal(made) && !this.loosePlate ? 'steel' : made;
+  }
+  loosePlate = false; // the drawing is one plain plate, so it can be anything flat
+  // How thick a board is once its material is known, so the rest of the drawing can allow for it.
+  thick(group: Group, t: number): number {
+    const made = this.of(group, false);
+    if (made === group) return t;
+    return thickOf(made, group === 'wood' || this.loosePlate ? this.edits.made?.thick ?? t : t);
+  }
+
   private show(solid: Solid, key?: string) { this.solids.push({ ...solid, piece: key }); }
 
   // A square tube from one point, running along one axis. `at` is its lowest corner. A mitred one is cut at 45 degrees at both ends, `mitre` pointing to its short side.
@@ -98,21 +120,23 @@ export class Job {
     this.parts.push({ ...part, id: `${part.label}~${n}` } as Part);
   }
 
-  private showTube({ label, size, at, axis, length, holes, mitre, id: part }: Extract<Part, { kind: 'tube' }>) {
+  private showTube({ label, size, at, axis, length, holes, mitre, id: part, m }: Extract<Part, { kind: 'tube' }>) {
     const id = tubes[size];
-    const key = this.bar(label, id, length, holes, Boolean(mitre), Boolean(mitre));
+    const material = this.of('steel', true, m);
+    const key = this.bar(label, material, id, length, holes, Boolean(mitre), Boolean(mitre));
     const run = unitAt(axis, length);
     if (mitre) {
       const side = mitre.findIndex((n) => n !== 0);
       const start = mitre[side] > 0 ? at : plus(at, unitAt(side as 0 | 1 | 2, size));
-      this.show({ label, material: 'steel', at: start, u: run, v: scaled(mitre, size), w: unitAt((3 - axis - side) as 0 | 1 | 2, size), face: [[0, 0], [length, 0], [length - size, size], [size, size]], part }, key);
+      this.show({ label, material, at: start, u: run, v: scaled(mitre, size), w: unitAt((3 - axis - side) as 0 | 1 | 2, size), face: [[0, 0], [length, 0], [length - size, size], [size, size]], part }, key);
       return;
     }
     const edges = ([0, 1, 2] as const).map((i) => (i === axis ? run : unitAt(i, size)));
-    this.show({ label, material: 'steel', hollow: wallOf(id), at, u: edges[0], v: edges[1], w: edges[2], part }, key);
+    this.show({ label, material, hollow: material === 'hardwood' ? undefined : wallOf(id), at, u: edges[0], v: edges[1], w: edges[2], part }, key);
   }
 
   private showSlant(part_: Extract<Part, { kind: 'slant' }>) {
+    const material = this.of('steel', true, part_.m);
     const { label, size, from, to, side, id: part } = part_;
     const id = tubes[size];
     const run = minus(to, from);
@@ -126,18 +150,20 @@ export class Job {
       const long = length + Math.max(...b) - start;
       const face: Loop = [[a[0] - start, 0], [length + b[0] - start, 0], [length + b[1] - start, size], [a[1] - start, size]];
       const angles = part_.lean.map((lean) => Math.round((Math.atan(Math.abs(lean)) * 180) / Math.PI));
-      this.show({ label, material: 'steel', at: plus(from, plus(scaled(U, start), plus(scaled(N, -size / 2), scaled(D, -size / 2)))), u: scaled(U, long), v: scaled(N, size), w: scaled(D, size), face, part }, this.bar(label, id, long, 0, true, false, angles));
+      this.show({ label, material, at: plus(from, plus(scaled(U, start), plus(scaled(N, -size / 2), scaled(D, -size / 2)))), u: scaled(U, long), v: scaled(N, size), w: scaled(D, size), face, part }, this.bar(label, material, id, long, 0, true, false, angles));
       return;
     }
     const other = scaled(cross(run, side), size / Math.hypot(...cross(run, side)));
     const one = scaled(side, size / Math.hypot(...side));
     const at = minus(minus(from, scaled(one, 0.5)), scaled(other, 0.5));
-    this.show({ label, material: 'steel', hollow: wallOf(id), at, u: one, v: other, w: run, part }, this.bar(label, id, length, 0, run.filter((n) => Math.abs(n) > 0.5).length > 1));
+    this.show({ label, material, hollow: material === 'hardwood' ? undefined : wallOf(id), at, u: one, v: other, w: run, part }, this.bar(label, material, id, length, 0, run.filter((n) => Math.abs(n) > 0.5).length > 1));
   }
 
   // A board, less anything cut out of it.
   private showBoard(board: Extract<Part, { kind: 'board' }>, cuts: ShapeItem[]) {
-    const { label, material, t, at, u, v, id: part } = board;
+    const { label, at, u, v, id: part } = board;
+    const material = this.of(board.material, false, board.m);
+    const t = (board.m || board.item) && material !== board.material && !stuff[material].sheet.includes(board.t) ? thickOf(material, board.t) : board.t;
     const width = Math.hypot(...u);
     const height = Math.hypot(...v);
     const U = scaled(u, 1 / width);
@@ -159,32 +185,45 @@ export class Job {
     }
     const left: MultiPolygon = shapes.length ? combine('difference', asPolygons(plain), ...shapes.map((shape): MultiPolygon => [shape])) : asPolygons(plain);
     const clean = left.map((polygon) => polygon.map((ring, i) => tidyLoop(ring, i === 0))).filter((polygon) => Math.abs(areaOf(polygon[0])) > 25);
-    const special = shapes.length > 0 || Boolean(board.loops);
+    // A pattern goes in last, keeping clear of every edge and hole already there.
+    const pattern = board.fill && clean.length ? filled(board.fill, clean, holes) : null;
+    if (pattern?.length === 0) this.checks.push(`${label}: no room for that pattern, or more than ${mostHoles} holes.`);
+    if (pattern && board.fill!.shape === 'circle') holes.push(...pattern.map(([x, y]) => ({ x, y, d: board.fill!.size })));
+    else if (pattern) for (const [x, y] of pattern) clean.find(([outer]) => inLoop([x, y], outer))!.push(holeLoop(board.fill!, x, y));
+    const special = shapes.length > 0 || Boolean(board.loops) || Boolean(pattern?.length && board.fill!.shape !== 'circle');
     const loops = special ? clean.flat() : undefined;
-    const key = this.flat(label, material, t, { width, height, outline: plain[0], holes, bends: [], ...(special ? { loops } : board.cut) });
+    const key = this.flat(label, material, t, { width, height, outline: plain[0], holes, bends: [], ...(pattern?.length ? { pattern: board.fill!.shape === 'circle' ? 'pattern' : `${pattern.length} ${{ hexagon: 'honeycomb', diamond: 'diamond', square: 'square' }[board.fill!.shape as string]} holes, ${round(board.fill!.size)}mm across` } : {}), ...(special ? { loops } : board.cut) });
     for (const [face, ...inner] of clean) this.show({ label, material, at, u, v, w, holes: holes.filter((hole) => clean.length === 1 || inLoop([hole.x, hole.y], face)), face: special || face.length > 4 ? face : undefined, inner: inner.length ? inner : undefined, part }, key);
   }
 
-  private bar(label: string, id: string, length: number, holes: number, angled = false, mitred = false, angles?: number[]) {
+  private bar(label: string, material: Stuff, id: string, length: number, holes: number, angled = false, mitred = false, angles?: number[]) {
     const cut = Math.round(length);
     const section = sections.find((item) => item.id === id)!;
-    return this.add(`${id}|${cut}|${holes}|${angled}|${mitred}|${angles ? [...angles].sort() : ''}`, { label, material: 'steel', size: `Tube ${section.label.replace(/ \(.*/, '')}, ${cut}mm long${holes ? `, ${holes} holes` : ''}${angles ? `, longest side, ${angles[0] === angles[1] ? `both ends cut ${angles[0]}` : `ends cut ${Math.min(...angles)} and ${Math.max(...angles)}`} degrees off square` : mitred ? ', ends at 45 degrees' : angled ? ', ends cut to the slope' : ''}`, line: { type: 'length', sectionId: id, length: cut, ends: angles ? (angles.every(Boolean) ? 'mitre-both' : angles.some(Boolean) ? 'mitre-one' : 'square') : angled ? 'mitre-both' : 'square', holes, quantity: 0 } });
+    const side = Number(id.split('-')[1].split('x')[0]);
+    const solidWood = material === 'hardwood';
+    const across = side ** 2 - (solidWood ? 0 : (side - 2 * wallOf(id)) ** 2);
+    const called = solidWood ? `Timber ${side} x ${side}mm` : `${material === 'steel' ? 'Tube' : `${stuff[material].name} tube`} ${section.label.replace(/ \(.*/, '')}`;
+    return this.add(`${material}|${id}|${cut}|${holes}|${angled}|${mitred}|${angles ? [...angles].sort() : ''}`, { label, material, kg: (across * cut * stuff[material].kgPerM3) / 1e9, size: `${called}, ${cut}mm long${holes ? `, ${holes} holes` : ''}${angles ? `, longest side, ${angles[0] === angles[1] ? `both ends cut ${angles[0]}` : `ends cut ${Math.min(...angles)} and ${Math.max(...angles)}`} degrees off square` : mitred ? ', ends at 45 degrees' : angled ? ', ends cut to the slope' : ''}`, line: material !== 'steel' ? undefined : { type: 'length', sectionId: id, length: cut, ends: angles ? (angles.every(Boolean) ? 'mitre-both' : angles.some(Boolean) ? 'mitre-one' : 'square') : angled ? 'mitre-both' : 'square', holes, quantity: 0 } });
   }
+
+  // What a folded part is made of. Only metal bends.
+  private metal(): Stuff { const made = this.edits.made?.steel ?? 'steel'; return stuff[made].bends ? made : 'steel'; }
 
   // A quarter turn in bent sheet: from the `start` side round to the `end` side, inside radius equal to the thickness.
   bend(label: string, t: number, centre: Vec, start: Vec, end: Vec, along: Vec, key: string) {
     const turn = (n: number, r: number): [number, number] => [r * Math.cos((n * Math.PI) / 12), r * Math.sin((n * Math.PI) / 12)];
-    for (let n = 0; n < 6; n += 1) this.show({ label, material: 'steel', at: centre, u: scaled(start, 2 * t), v: scaled(end, 2 * t), w: along, seam: true, face: [turn(n, t), turn(n, 2 * t), turn(n + 1, 2 * t), turn(n + 1, t)] }, key);
+    for (let n = 0; n < 6; n += 1) this.show({ label, material: this.metal(), at: centre, u: scaled(start, 2 * t), v: scaled(end, 2 * t), w: along, seam: true, face: [turn(n, t), turn(n, 2 * t), turn(n + 1, 2 * t), turn(n + 1, t)] }, key);
   }
 
   // One flat face of a folded part. `from` and `to` say which piece of the flat sheet it is, so holes land where they were cut.
   face(label: string, flat: Flat, from: [number, number], to: [number, number], at: Vec, u: Vec, v: Vec, w: Vec, key: string) {
     const holes = flat.holes.filter((hole) => hole.x >= from[0] && hole.x <= to[0] && hole.y >= from[1] && hole.y <= to[1]).map((hole) => ({ ...hole, x: hole.x - from[0], y: hole.y - from[1] }));
-    this.show({ label, material: 'steel', at, u, v, w, holes }, key);
+    this.show({ label, material: this.metal(), at, u, v, w, holes }, key);
   }
 
   // Something cut flat, drawn on its own (bent parts show their folded shape separately).
-  flat(label: string, material: Material, thickness: number, flat: Flat) {
+  flat(label: string, material_: Material, thickness: number, flat: Flat) {
+    const material = flat.bends.length ? this.metal() : (material_ as Stuff);
     const w = Math.round(flat.width);
     const h = Math.round(flat.height);
     const sizes = [...new Set(flat.holes.map((hole) => hole.d))];
@@ -193,10 +232,13 @@ export class Job {
     const extra = Math.max(0, flat.loops ? flat.loops.reduce((sum, loop) => sum + lengthOf(loop), 0) - plain : 0) + flat.holes.reduce((sum, hole) => sum + Math.PI * hole.d, 0);
     const openings = Math.min(200, Math.max(flat.holes.length + (flat.loops ? flat.loops.length - 1 : 0), extra > 1 ? 1 : 0));
     const across = openings ? Math.max(5, thickness, Math.round(extra / Math.PI / openings)) : 10;
-    const name = material === 'steel' ? `${thickness}mm ${thickness <= 3 ? 'sheet' : 'plate'}` : `${thickness}mm board`;
+    const name = material === 'steel' ? `${thickness}mm ${thickness <= 3 ? 'sheet' : 'plate'}` : isMetal(material) ? `${thickness}mm ${stuff[material].name.toLowerCase()} ${thickness <= 3 ? 'sheet' : 'plate'}` : `${thickness}mm ${stuff[material].name.toLowerCase()}`;
+    const solidArea = flat.loops ? Math.abs(flat.loops.reduce((sum, loop) => sum + areaOf(loop), 0)) : Math.abs(areaOf(flat.outline));
+    const net = Math.max(0, solidArea - flat.holes.reduce((sum, hole) => sum + (Math.PI * hole.d ** 2) / 4, 0));
+    const kg = (net * thickness * stuff[material].kgPerM3) / 1e9;
     const line: CutLine | undefined = material === 'steel' ? { type: 'sheet', thickness, shape: flat.disc ? 'disc' : 'rectangle', width: Math.min(w, h), length: Math.max(w, h), holes: openings, holeDiameter: across, bends: flat.bends.length, quantity: 0 } : undefined;
-    const extras = [flat.corner ? `corners rounded ${flat.corner}mm` : '', ...sizes.map((d) => { const n = flat.holes.filter((hole) => hole.d === d).length; return `${n} ${n === 1 ? 'hole' : 'holes'} of ${round(d)}mm`; }), flat.loops ? 'cut to shape' : '', flat.bends.length ? `${flat.bends.length} ${flat.bends.length === 1 ? 'bend' : 'bends'}` : ''].filter(Boolean).join(', ');
-    return this.add(`${material}|${thickness}|${flat.disc}|${flat.corner}|${w}x${h}|${flat.holes.map((hole) => `${round(hole.x)},${round(hole.y)},${hole.d}`).join(';')}|${flat.bends.length}|${flat.loops ? JSON.stringify(flat.loops.map((loop) => loop.map(([x, y]) => [Math.round(x), Math.round(y)]))) : ''}`, { label, material, thickness, size: `${name}, ${flat.disc ? `${w}mm across` : `${w} x ${h}mm`}${extras ? `, ${extras}` : ''}`, line, flat });
+    const extras = [flat.corner ? `corners rounded ${flat.corner}mm` : '', ...sizes.map((d) => { const n = flat.holes.filter((hole) => hole.d === d).length; return `${n} ${n === 1 ? 'hole' : 'holes'} of ${round(d)}mm`; }), flat.pattern && flat.pattern !== 'pattern' ? flat.pattern : '', flat.loops && !(flat.pattern && flat.outline.length === 4 && shapesOnly(flat)) ? 'cut to shape' : '', flat.bends.length ? `${flat.bends.length} ${flat.bends.length === 1 ? 'bend' : 'bends'}` : ''].filter(Boolean).join(', ');
+    return this.add(`${material}|${thickness}|${flat.disc}|${flat.corner}|${w}x${h}|${flat.holes.map((hole) => `${round(hole.x)},${round(hole.y)},${hole.d}`).join(';')}|${flat.bends.length}|${flat.loops ? JSON.stringify(flat.loops.map((loop) => loop.map(([x, y]) => [Math.round(x), Math.round(y)]))) : ''}`, { label, material, thickness, kg, open: flat.pattern ? 1 - net / Math.abs(areaOf(flat.loops?.[0] ?? flat.outline)) : undefined, size: `${name}, ${flat.disc ? `${w}mm across` : `${w} x ${h}mm`}${extras ? `, ${extras}` : ''}`, line, flat });
   }
 
   // Everything drawn on the front again at the back, with rails between wherever two bars meet.
@@ -213,7 +255,7 @@ export class Job {
     const shelves = bars.flatMap((part): Part[] => {
       const { shelf } = part.item as BarItem;
       if (!shelf || part.kind !== 'tube' || part.axis !== 0) return [];
-      return [{ kind: 'board', id: `${part.id}/shelf`, label: 'Shelf', material: shelf, t: shelf === 'wood' ? 18 : 2, at: [part.at[0], part.at[1] + part.size, 0], u: [0, 0, back], v: [part.length, 0, 0], holes: [], cut: {} }];
+      return [{ kind: 'board', id: `${part.id}/shelf`, label: 'Shelf', material: shelf, t: shelf === 'wood' ? this.thick('wood', 18) : 2, at: [part.at[0], part.at[1] + part.size, 0], u: [0, 0, back], v: [part.length, 0, 0], holes: [], cut: {} }];
     });
     return [...rear, ...rails, ...shelves];
   }
@@ -249,13 +291,14 @@ function shifted(part: Part, move: Move): Part {
   const d = move.d ?? [0, 0, 0];
   if (part.kind === 'tube') {
     const size = move.size ?? part.size;
+    const m = move.m ?? part.m;
     const keep = (part.size - size) / 2; // a new size stays on the same middle line
-    return { ...part, size, length: move.run ?? part.length, at: part.at.map((n, i) => n + d[i] + (i === part.axis ? 0 : keep)) as Vec };
+    return { ...part, m, size, length: move.run ?? part.length, at: part.at.map((n, i) => n + d[i] + (i === part.axis ? 0 : keep)) as Vec };
   }
-  if (part.kind === 'slant') return { ...part, size: move.size ?? part.size, from: plus(part.from, d), to: plus(part.to, d) };
+  if (part.kind === 'slant') return { ...part, m: move.m ?? part.m, size: move.size ?? part.size, from: plus(part.from, d), to: plus(part.to, d) };
   const w = Math.hypot(...part.u);
   const h = Math.hypot(...part.v);
-  return { ...part, at: plus(part.at, d), t: move.t ?? part.t, u: scaled(part.u, (move.w ?? w) / w), v: scaled(part.v, (move.h ?? h) / h), cut: move.corner === undefined ? part.cut : { corner: Math.min(move.corner, (move.w ?? w) / 2, (move.h ?? h) / 2) } };
+  return { ...part, m: move.m ?? part.m, fill: move.fill ?? part.fill, at: plus(part.at, d), t: move.t ?? part.t, u: scaled(part.u, (move.w ?? w) / w), v: scaled(part.v, (move.h ?? h) / h), cut: move.corner === undefined ? part.cut : { corner: Math.min(move.corner, (move.w ?? w) / 2, (move.h ?? h) / 2) } };
 }
 
 export function worldAt(item: Item, x: number, y: number): Vec {
@@ -280,9 +323,9 @@ function partOf(item: Item, from: Item = item, lean: [number, number] = [0, 0]):
     if ((turn === 0 || turn === 90) && !lean.some(Boolean)) {
       const axis = turn ? up : across;
       const at = worldAt({ ...item, turn: 0 }, 0, 0).map((n, i) => n - (i === axis ? item.length : item.size) / 2) as Vec;
-      return { kind: 'tube', id: item.id, item: from, label, size: item.size, at, axis, length: item.length, holes: 0 };
+      return { kind: 'tube', id: item.id, item: from, m: item.m, label, size: item.size, at, axis, length: item.length, holes: 0 };
     }
-    return { kind: 'slant', id: item.id, item: from, label, size: item.size, from: worldAt(item, -item.length / 2, 0), to: worldAt(item, item.length / 2, 0), side: unitAt(into, 1), ...(item.join ? { lean, up: minus(worldAt(item, 0, 1), worldAt(item, 0, 0)) } : {}) };
+    return { kind: 'slant', id: item.id, item: from, m: item.m, label, size: item.size, from: worldAt(item, -item.length / 2, 0), to: worldAt(item, item.length / 2, 0), side: unitAt(into, 1), ...(item.join ? { lean, up: minus(worldAt(item, 0, 1), worldAt(item, 0, 0)) } : {}) };
   }
   if (item.cut) return null;
   const at = worldAt(item, -item.w / 2, -item.h / 2);
@@ -293,7 +336,7 @@ function partOf(item: Item, from: Item = item, lean: [number, number] = [0, 0]):
   const round = item.shape === 'circle' && Math.abs(item.w - item.h) < 0.1;
   const box = item.shape === 'square' && !item.band;
   const inner = round && item.band ? item.w - 2 * item.band : 0;
-  return { kind: 'board', id: item.id, item, label, material: item.wood ? 'wood' : 'steel', t: item.t, at, u, v,
+  return { kind: 'board', id: item.id, item, m: item.m, fill: item.fill, label, material: item.wood ? 'wood' : 'steel', t: item.t, at, u, v,
     holes: inner > 0 ? [{ x: item.w / 2, y: item.w / 2, d: inner }] : [], cut: round ? { disc: true } : box && item.corner ? { corner: Math.min(item.corner, item.w / 2, item.h / 2) } : {}, loops: round || box ? undefined : shapeOutline(item).flat() };
 }
 
@@ -333,6 +376,42 @@ function looseParts(solids: Solid[]) {
 }
 
 const inLoop = ([x, y]: [number, number], loop: Loop) => loop.reduce((hit, [ax, ay], i) => { const [bx, by] = loop[(i + 1) % loop.length]; return ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax ? !hit : hit; }, false);
+// Nothing but the plain outline and its pattern.
+const shapesOnly = (flat: Flat) => flat.loops![0].length <= 4 && flat.loops!.length - 1 === Number(flat.pattern!.split(' ')[0]);
+const holeLoop = (fill: Fill, x: number, y: number): Loop => {
+  const r = fill.size / 2;
+  const points: Loop = fill.shape === 'square' ? [[-r, -r], [r, -r], [r, r], [-r, r]] : fill.shape === 'diamond' ? [[0, -r], [r, 0], [0, r], [-r, 0]] : Array.from({ length: 6 }, (_, i) => [(r / Math.cos(Math.PI / 6)) * Math.sin((i * Math.PI) / 3), (r / Math.cos(Math.PI / 6)) * Math.cos((i * Math.PI) / 3)]);
+  return tidyLoop(points.map(([px, py]) => [x + px, y + py]), false);
+};
+// Where the holes of a pattern go: even rows, centred, nowhere nearer an edge or another hole than asked.
+function filled(fill: Fill, polygons: Loop[][], holes: Hole[]): [number, number][] {
+  const { shape, size, gap, edge } = fill;
+  const reach = shape === 'square' ? size * Math.SQRT1_2 : shape === 'hexagon' ? size / Math.sqrt(3) : size / 2; // middle to its farthest point
+  const step = shape === 'diamond' ? (size + gap * Math.SQRT2) : size + gap;
+  const [rise, lean] = shape === 'square' ? [step, 0] : shape === 'diamond' ? [step / 2, step / 2] : [(step * Math.sqrt(3)) / 2, step / 2];
+  const far = ([x, y]: [number, number], loop: Loop) => Math.min(...loop.map(([ax, ay], i) => { const [bx, by] = loop[(i + 1) % loop.length]; const [dx, dy] = [bx - ax, by - ay]; const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(x - ax - t * dx, y - ay - t * dy); }));
+  const out: [number, number][] = [];
+  for (const [outer, ...inner] of polygons) {
+    const [xs, ys] = [outer.map((p) => p[0]), outer.map((p) => p[1])];
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const [cols, rows] = [Math.floor((x1 - x0) / step), Math.floor((y1 - y0) / rise)];
+    if (cols * rows > mostHoles * 12) return [];
+    const [mx, my] = [(x0 + x1) / 2, (y0 + y1) / 2];
+    // Try the middle of the piece on a hole and between holes, and keep whichever leaves room for more.
+    const tries = [0, 0.5].flatMap((a) => [0, 0.5].map((b) => {
+      const spots: [number, number][] = [];
+      for (let j = -Math.ceil(rows / 2) - 1; j <= Math.ceil(rows / 2) + 1; j += 1) for (let i = -Math.ceil(cols / 2) - 1; i <= Math.ceil(cols / 2) + 1; i += 1) {
+        const p: [number, number] = [mx + (i + a) * step + (Math.abs(j) % 2) * lean, my + (j + b) * rise];
+        if (p[0] < x0 + edge || p[0] > x1 - edge || p[1] < y0 + edge || p[1] > y1 - edge || !inLoop(p, outer)) continue;
+        if (far(p, outer) < reach + edge || inner.some((loop) => inLoop(p, loop) || far(p, loop) < reach + gap) || holes.some((hole) => Math.hypot(hole.x - p[0], hole.y - p[1]) < hole.d / 2 + reach + gap)) continue;
+        spots.push(p);
+      }
+      return spots;
+    }));
+    out.push(...tries.reduce((best, one) => (one.length > best.length ? one : best)));
+  }
+  return out.length > mostHoles ? [] : out;
+}
 // Closed the way the clipping library wants, with every opening put with the edge around it.
 function asPolygons(loops: Loop[]): MultiPolygon {
   const depth = loops.map((loop, i) => loops.filter((other, j) => i !== j && inLoop(loop[0], other)).length);

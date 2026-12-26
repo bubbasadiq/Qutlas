@@ -90,7 +90,7 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
   const fit = useCallback((size = area, whole_ = whole) => {
     if (!size[0]) return;
     // Clear of the bars along the top and bottom.
-    const [side, top, low] = size[0] < 820 ? [28, 100, 156] : [56, 84, 168];
+    const [side, top, low] = size[0] < 820 ? [24, 88, 136] : [48, 66, 124];
     const k = Math.max(whole_.w / Math.max(60, size[0] - side * 2), whole_.h / Math.max(60, size[1] - top - low), 0.05);
     setLook({ k, x: whole_.x + whole_.w / 2, y: whole_.y + whole_.h / 2 - ((low - top) / 2) * k });
   }, [area, whole]);

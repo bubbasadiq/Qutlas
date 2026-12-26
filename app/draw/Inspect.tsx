@@ -2,9 +2,9 @@
 
 import { useState } from 'react';
 import { align, even, gapsOf, itemOf, itemRect, joinRects, mirror, partRects, remove, repeat, resize, setItem, setMove, shift, tubeSizes, wholeRect, type Side } from '../lib/draw/edit';
-import { nameOf, ways, type Drawing, type Edits, type Item, type ShapeItem, type View } from '../lib/draw/models';
+import { choices, isMetal, stuff, thickOf, type Group, type Stuff } from '../lib/draw/stuff';
+import { mostHoles, nameOf, ways, type Fill, type Drawing, type Edits, type Item, type ShapeItem, type View } from '../lib/draw/models';
 import { lines } from '../lib/draw/shapes';
-import { sheetGauges } from '../lib/steel';
 import { Field } from '../request/parts';
 import { lengthTo } from './Editor';
 import Icon, { type IconName } from './Icon';
@@ -12,7 +12,7 @@ import Icon, { type IconName } from './Icon';
 const sides: [Side, IconName, string][] = [['left', 'alignLeft', 'Line up the left sides'], ['centre', 'alignCentre', 'Line up the middles, across'], ['right', 'alignRight', 'Line up the right sides'], ['top', 'alignTop', 'Line up the tops'], ['middle', 'alignMiddle', 'Line up the middles, up and down'], ['bottom', 'alignBottom', 'Line up the bottoms']];
 
 // Everything about the chosen piece, as numbers. What you type is what gets cut.
-export default function Inspect({ drawing, edits, ids, view, deep, onChange, setChosen, onLock }: { drawing: Drawing; edits: Edits; ids: string[]; view: View; deep: boolean; onChange: (edits: Edits) => void; setChosen: (ids: string[]) => void; onLock: () => void }) {
+export default function Inspect({ model, drawing, edits, ids, view, deep, onChange, setChosen, onLock }: { model: string; drawing: Drawing; edits: Edits; ids: string[]; view: View; deep: boolean; onChange: (edits: Edits) => void; setChosen: (ids: string[]) => void; onLock: () => void }) {
   const [many, setMany] = useState(3);
   const [repeating, setRepeating] = useState(false);
   const rects = partRects(drawing, view);
@@ -39,6 +39,19 @@ export default function Inspect({ drawing, edits, ids, view, deep, onChange, set
   const face = shape && !shape.cut ? boards.map((one) => partRects(drawing, shape.view).get(one.id)).find((one) => one && shape.x > one.x && shape.x < one.x + one.w && shape.y > one.y && shape.y < one.y + one.h) : undefined;
   const board = face ? (face.near + face.far) / 2 : 0;
   const take = (made: { edits: Edits; ids: string[] }) => { onChange(made.edits); if (made.ids.length) setChosen(made.ids); };
+  // What this one piece is made of, and any pattern cut in it.
+  const kind: Group = part?.kind === 'board' && part.material === 'wood' ? 'wood' : 'steel';
+  const solid = drawing.solids.find((one) => one.part === id);
+  const madeOf = solid && solid.material !== 'panel' ? solid.material : kind;
+  const rest = edits.made?.[kind] ?? kind;
+  const options = part ? choices(part.kind === 'board' && kind === 'steel' ? 'plate' : model, kind).filter((one) => part.kind === 'board' || stuff[one].bars) : [];
+  const own = part ? item?.m ?? edits.moved?.[part.id]?.m : undefined;
+  const keep = (change: { m?: Stuff; fill?: Fill; t?: number }) => { if (item) set(change as Partial<ShapeItem>); else if (id) onChange(setMove(edits, id, change)); };
+  const swap = (to: string) => { const next = to as Stuff | ''; const t = part?.kind === 'board' ? part.t : 0; keep({ m: next || undefined, ...(t && !stuff[next || kind].sheet.includes(t) ? { t: thickOf(next || kind, t) } : {}) }); };
+  const fill = part?.kind === 'board' ? part.fill : undefined;
+  const least = part?.kind === 'board' && isMetal(madeOf) ? Math.max(5, part.t) : 8; // a hole smaller than the plate is thick does not cut cleanly
+  const cutIn = drawing.pieces.find((piece) => piece.key === solid?.piece);
+  const count = fill ? (fill.shape === 'circle' ? cutIn?.flat?.holes.filter((hole) => hole.d === fill.size).length : (cutIn?.flat?.loops?.length ?? 1) - 1) ?? 0 : 0;
   // What the three directions are called depends on where you are looking from.
   const from = { front: ['From left', 'From floor', 'From front'], side: ['From front', 'From floor', 'From left'], top: ['From left', 'From front', 'From floor'] }[view];
 
@@ -51,6 +64,7 @@ export default function Inspect({ drawing, edits, ids, view, deep, onChange, set
         <Act icon="mirror" words="Mirror" onClick={() => take(mirror(edits, drawing, ids, view))} />
         <Act icon="repeat" words="Repeat" on={repeating} onClick={() => setRepeating(!repeating)} />
         {ids.length > 2 && <Act icon="even" words="Space evenly" onClick={() => onChange(even(edits, drawing, ids, view))} />}
+        {part?.kind === 'board' && madeOf !== 'granite' && <Act icon="pattern" words="Pattern" on={Boolean(fill)} onClick={() => keep({ fill: fill ? undefined : { shape: 'circle', size: Math.max(least, 12), gap: Math.max(least, 12), edge: 15 } })} />}
         {shape && (shape.cut || face) && <Act icon={shape.cut ? 'shape' : 'cut'} words={shape.cut ? 'Make solid' : 'Cut out'} onClick={() => set({ cut: !shape.cut, ...(board ? { z: board } : {}) })} />}
         <Act icon="lock" words="Lock" onClick={onLock} />
         <Act icon="remove" words="Remove" bad onClick={() => { onChange(remove(edits, ids)); setChosen([]); }} />
@@ -73,13 +87,24 @@ export default function Inspect({ drawing, edits, ids, view, deep, onChange, set
           {part?.kind === 'slant' && item && <Num label="Length" value={part.run ?? Math.hypot(...part.to.map((n, i) => n - part.from[i]))} least={20} most={6000} onChange={(length) => onChange(lengthTo(edits, drawing, id, view, length))} />}
           {deep && item?.type === 'bar' && item.view === 'front' && (item.turn ?? 0) % 180 === 0 && <Field label="Shelf on it"><select value={item.shelf ?? ''} onChange={(event) => onChange(setItem(edits, id, { shelf: (event.target.value || undefined) as 'wood' | 'steel' | undefined } as Partial<Item>))}><option value="">None</option><option value="wood">Board</option><option value="steel">Steel</option></select></Field>}
           {(part?.kind === 'tube' || part?.kind === 'slant') && <Field label="Tube"><select value={part.size} onChange={(event) => { const size = Number(event.target.value); if (item) set({ size }); else onChange(setMove(edits, id, { size })); }}>{tubeSizes.map((size) => <option key={size} value={size}>{size} mm</option>)}</select></Field>}
+          {options.length > 1 && <Field label="Made of"><select value={own ?? ''} onChange={(event) => swap(event.target.value)}><option value="">Like the rest</option>{options.filter((one) => one !== rest).map((one) => <option key={one} value={one}>{stuff[one].name}</option>)}</select></Field>}
           {shape && <><Num label="Width" value={shape.w} least={10} most={2440} onChange={(w) => set(shape.shape === 'own' || shape.shape === 'circle' ? { w, h: Math.round((w * shape.h) / shape.w) } : { w })} />{shape.shape !== 'circle' && <Num label="Height" value={shape.h} least={10} most={2440} onChange={(h) => set(shape.shape === 'own' ? { h, w: Math.round((h * shape.w) / shape.h) } : { h })} />}</>}
           {across && !(part?.kind === 'board' && part.cut.disc) && <><Num label="Width" value={across.w} least={20} most={2440} onChange={(w) => onChange(setMove(edits, id, { w }))} /><Num label="Height" value={across.h} least={20} most={2440} onChange={(h) => onChange(setMove(edits, id, { h }))} /></>}
-          {shape && !shape.cut && <Field label="Thickness"><select value={shape.t} onChange={(event) => set({ t: Number(event.target.value) })}>{(shape.wood ? [12, 18, 25] : sheetGauges.map((gauge) => gauge.thickness)).map((t) => <option key={t} value={t}>{t} mm</option>)}</select></Field>}
-          {across && part?.kind === 'board' && <Field label="Thickness"><select value={part.t} onChange={(event) => onChange(setMove(edits, id, { t: Number(event.target.value) }))}>{(part.material === 'wood' ? [6, 12, 18, 25] : sheetGauges.map((gauge) => gauge.thickness)).map((t) => <option key={t} value={t}>{t} mm</option>)}</select></Field>}
+          {shape && !shape.cut && <Field label="Thickness"><select value={shape.t} onChange={(event) => set({ t: Number(event.target.value) })}>{(madeOf === 'wood' && shape.wood ? [12, 18, 25] : stuff[madeOf].sheet).map((t) => <option key={t} value={t}>{t} mm</option>)}</select></Field>}
+          {across && part?.kind === 'board' && <Field label="Thickness"><select value={part.t} onChange={(event) => onChange(setMove(edits, id, { t: Number(event.target.value) }))}>{[...new Set([part.t, ...stuff[madeOf].sheet])].sort((a, b) => a - b).map((t) => <option key={t} value={t}>{t} mm</option>)}</select></Field>}
           {shape && shape.shape !== 'own' && !shape.wood && <Num label={lines.includes(shape.shape) ? 'Strip' : 'Outline'} value={shape.band ?? 0} least={lines.includes(shape.shape) ? 4 : 0} most={400} onChange={(band) => set({ band })} />}
           {(shape?.shape === 'square' || (across && part?.kind === 'board' && !part.cut.disc)) && <Num label="Rounded corners" value={shape ? shape.corner ?? 0 : part?.kind === 'board' ? part.cut.corner ?? 0 : 0} least={0} most={600} onChange={(corner) => (shape ? set({ corner }) : onChange(setMove(edits, id, { corner })))} />}
           {item && <Num label="Turn" unit="°" value={item.turn ?? 0} least={-360} most={360} onChange={(turn) => set({ turn })} />}
+        </div>
+      )}
+
+      {fill && (
+        <div className="draw-rows draw-repeat">
+          <Field label="Holes"><select value={fill.shape} onChange={(event) => keep({ fill: { ...fill, shape: event.target.value as Fill['shape'] } })}><option value="circle">Round</option><option value="hexagon">Honeycomb</option><option value="diamond">Diamond</option><option value="square">Square</option></select></Field>
+          <Num label="Across" value={fill.size} least={least} most={500} onChange={(size) => keep({ fill: { ...fill, size } })} />
+          <Num label="Between" value={fill.gap} least={Math.max(3, part?.kind === 'board' ? part.t : 3)} most={500} onChange={(gap) => keep({ fill: { ...fill, gap } })} />
+          <Num label="Plain edge" value={fill.edge} least={5} most={500} onChange={(edge) => keep({ fill: { ...fill, edge } })} />
+          <p role="status">{count > 0 ? `${count} holes. ${Math.round((cutIn?.open ?? 0) * 100)}% open.` : `No room, or more than ${mostHoles} holes. Make them bigger or fewer.`}</p>
         </div>
       )}
 

@@ -65,6 +65,7 @@ export function shift(edits: Edits, ids: string[], view: View, dx: number, dy: n
 }
 
 export const remove = (edits: Edits, ids: string[]): Edits => ({
+  ...edits,
   gone: [...(edits.gone ?? []), ...ids.filter((id) => !itemOf(edits, id))],
   moved: Object.fromEntries(Object.entries(edits.moved ?? {}).filter(([id]) => !ids.includes(id))),
   items: items(edits).filter((item) => !ids.includes(item.id)),
@@ -308,8 +309,10 @@ export function stretch(edits: Edits, before: Drawing, after: Drawing): Edits {
   }) };
 }
 
-export const hasEdits = (edits?: Edits) => Boolean(edits && ((edits.gone?.length ?? 0) || Object.keys(edits.moved ?? {}).length || (edits.items?.length ?? 0)));
+export const hasEdits = (edits?: Edits) => Boolean(edits && (Object.keys(edits.made ?? {}).length || (edits.gone?.length ?? 0) || Object.keys(edits.moved ?? {}).length || (edits.items?.length ?? 0)));
 // Moving or removing what the drawing worked out makes its strength estimate wrong. Adding to it does not.
+// Made of something other than plain steel and board, so sums done for those no longer hold.
+export const swapped = (edits?: Edits) => Boolean(edits && (edits.made?.steel || edits.made?.wood || edits.items?.some((item) => item.m) || Object.values(edits.moved ?? {}).some((move) => move.m || move.fill)));
 export const changedFrame = (edits?: Edits) => Boolean(edits && ((edits.gone?.length ?? 0) || Object.keys(edits.moved ?? {}).length || edits.items?.some((item) => item.type === 'shape' && item.cut)));
 export const tubeSizes = Object.keys(tubes).map(Number);
 export { nameOf };

@@ -2,15 +2,17 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { Drawing, Solid } from '../lib/draw/models';
+import { stuff as materials, type Stuff } from '../lib/draw/stuff';
 import type * as Three from 'three';
 
 export type Handle = { key: string; label: string; value: number; words?: string } | null; // words: shown instead of the number. Left to right, up, and front to back
-type Look = { drawing: Drawing; shape: string; picked: string[]; apart: boolean };
+export type Slice = { axis: 0 | 1 | 2; at: number }; // cut through across, up or front to back, at a share of the way along
+type Look = { drawing: Drawing; shape: string; picked: string[]; apart: boolean; slice: Slice | null };
 type Stage = { show: (look: Look) => void; hold: (axis: number, event: PointerEvent, value: number, change: (value: number) => void, done: () => void) => void; stop: () => void };
 
 // The thing in 3D. Drag it to turn it, pull a size to change it, tap a piece to see what it is.
 // three.js is only fetched when this first appears. Until then, or where a device cannot show 3D, the drawn picture stays up.
-export default function Model3D({ drawing, name, shape, picked, apart, handles, onPick, onPull, onPulled, children }: Look & {
+export default function Model3D({ drawing, name, shape, picked, apart, slice, handles, onPick, onPull, onPulled, children }: Look & {
   name: string; handles: Handle[]; onPick: (piece: string | null) => void; onPull: (key: string, value: number) => void; onPulled: () => void; children: React.ReactNode;
 }) {
   const holder = useRef<HTMLDivElement>(null);
@@ -30,14 +32,14 @@ export default function Model3D({ drawing, name, shape, picked, apart, handles, 
     return () => { gone = true; stage.current?.stop(); stage.current = null; };
   }, []);
 
-  useEffect(() => { if (ready) stage.current?.show({ drawing, shape, picked, apart }); }, [ready, drawing, shape, picked, apart]);
+  useEffect(() => { if (ready) stage.current?.show({ drawing, shape, picked, apart, slice }); }, [ready, drawing, shape, picked, apart, slice]);
 
   return (
     <div className={pulling >= 0 ? 'draw-3d is-pulling' : 'draw-3d'}>
       <div ref={holder} className={ready ? 'draw-canvas is-ready' : 'draw-canvas'} role="img" aria-label={`${name} in 3D. Drag to turn it.`} />
       {!ready && children}
       {ready && handles.map((handle, axis) => handle && (
-        <button key={handle.key} ref={(element) => { pills.current[axis] = element; }} type="button" className={pulling === axis ? 'draw-pull is-held' : 'draw-pull'} hidden={apart}
+        <button key={handle.key} ref={(element) => { pills.current[axis] = element; }} type="button" className={pulling === axis ? 'draw-pull is-held' : 'draw-pull'} hidden={apart || Boolean(slice)}
           aria-label={`${handle.label}, ${handle.value} millimetres. Drag to change, or use the arrow keys.`}
           onPointerDown={(event) => {
             event.preventDefault();
@@ -82,9 +84,12 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
   controls.enablePan = false;
   controls.enableDamping = true;
   controls.maxPolarAngle = Math.PI * 0.62;
+  const knife = new THREE.Plane();
+  renderer.localClippingEnabled = true;
+  // Where it is cut you see the inside of each piece, so that side is given one flat colour, like the hatching on a drawing.
+  const inside = new THREE.MeshBasicMaterial({ color: '#ffa400', side: THREE.BackSide, clippingPlanes: [knife] });
   const stuff = {
-    steel: new THREE.MeshStandardMaterial({ color: '#aab4be', metalness: 0.55, roughness: 0.42 }),
-    wood: new THREE.MeshStandardMaterial({ color: '#d9b27c', roughness: 0.7 }),
+    ...(Object.fromEntries(Object.entries(materials).map(([id, facts]) => [id, new THREE.MeshStandardMaterial(facts.look)])) as Record<Stuff, Three.MeshStandardMaterial>),
     panel: new THREE.MeshStandardMaterial({ color: '#23265e', metalness: 0.2, roughness: 0.2 }),
   };
   const chosen = new THREE.MeshStandardMaterial({ color: '#ffa400', roughness: 0.5 });
@@ -132,7 +137,13 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
     }
     for (const child of model.children) if (child.userData.middle) child.position.copy(child.userData.middle as Three.Vector3).sub(box.getCenter(centre)).multiplyScalar(spread * 0.55);
     floor.position.set(0, model.position.y + box.min.y - radius * 0.002, 0);
-    floor.visible = spread < 0.5;
+    floor.visible = spread < 0.5 && !last?.slice;
+    if (last?.slice) { // the knife moves with the model
+      const { axis, at } = last.slice;
+      const way = axes[axis].clone().negate();
+      const from = box.min.getComponent(axis) + (box.max.getComponent(axis) - box.min.getComponent(axis)) * at + model.position.getComponent(axis);
+      knife.set(way, from);
+    }
     renderer.render(scene, camera);
     placePills();
     if (moving) wake();
@@ -169,7 +180,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
     if (Math.hypot(event.clientX - down[0], event.clientY - down[1]) > 6) return;
     const area = element.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2(((event.clientX - area.left) / area.width) * 2 - 1, 1 - ((event.clientY - area.top) / area.height) * 2), camera);
-    const hit = ray.intersectObjects(model.children.filter((child) => child instanceof THREE.Mesh), false)[0];
+    const hit = ray.intersectObjects(model.children.filter((child) => child instanceof THREE.Mesh && !child.userData.inside), false).find((one) => !last?.slice || knife.distanceToPoint(one.point) >= 0);
     onPick((hit?.object.userData.piece as string | undefined) ?? null);
   };
   renderer.domElement.addEventListener('pointerdown', press);
@@ -193,6 +204,10 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
           mesh.castShadow = mesh.receiveShadow = true;
           mesh.userData = { piece: solid.part ?? solid.piece, material: solid.material, middle: solid.seam ? null : shape.boundingBox!.getCenter(new THREE.Vector3()) };
           model.add(mesh);
+          const core = new THREE.Mesh(shape, inside);
+          core.userData = { inside: true, middle: mesh.userData.middle };
+          core.visible = false;
+          model.add(core);
           if (!solid.seam) { const lines = new THREE.LineSegments(new THREE.EdgesGeometry(shape, 30), edge); lines.userData = { middle: mesh.userData.middle }; model.add(lines); }
         }
         box = new THREE.Box3().setFromObject(model);
@@ -212,7 +227,9 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
         camera.near = radius / 20;
         camera.far = radius * 60;
       }
-      for (const child of model.children) if (child instanceof THREE.Mesh) child.material = look.picked.includes(child.userData.piece as string) ? chosen : stuff[child.userData.material as keyof typeof stuff];
+      const planes = look.slice ? [knife] : null;
+      for (const one of [...Object.values(stuff), chosen, edge]) if ((one.clippingPlanes?.length ?? 0) !== (planes?.length ?? 0)) { one.clippingPlanes = planes; one.needsUpdate = true; }
+      for (const child of model.children) if (child.userData.inside) child.visible = Boolean(look.slice); else if (child instanceof THREE.Mesh) child.material = look.picked.includes(child.userData.piece as string) ? chosen : stuff[child.userData.material as keyof typeof stuff];
       if (!held) { fit(); if (first) camera.position.setLength(distance); }
       controls.update();
       wake();

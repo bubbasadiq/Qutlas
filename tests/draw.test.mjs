@@ -14,6 +14,7 @@ import { approved, designOf, fits, fromQuery, toQuery } from '../app/lib/draw/li
 import { barPlans, sheetPlans } from '../app/lib/draw/nest.ts';
 import { stepFile } from '../app/lib/draw/step.ts';
 import { holds, strongEnough } from '../app/lib/draw/strength.ts';
+import { choices } from '../app/lib/draw/stuff.ts';
 import { trace } from '../app/lib/draw/trace.ts';
 import { lineErrors } from '../app/lib/steel.ts';
 
@@ -44,8 +45,9 @@ test('a change edits the drawing on screen', () => {
 });
 
 test('what we cannot draw goes to a person, and what was left out is said', () => {
-  for (const text of ['a goat feeder', 'granite top table', 'wooden table 1.2m', 'steel cabinet', '']) assert.equal(readRequest(text).kind, 'unknown', text);
-  assert.match(read('stainless box 300x200x100').notes[0], /not stainless/);
+  for (const text of ['a goat feeder', 'marble table', 'wooden bracket', 'steel cabinet', '']) assert.equal(readRequest(text).kind, 'unknown', text);
+  assert.match(read('galvanised box 300x200x100').notes[0], /not galvanised/);
+  assert.equal(read('stainless box 300x200x100').spec.edits.made.steel, 'stainless');
 });
 
 test('every part at every limit can be cut, with holes inside it', () => {
@@ -428,4 +430,76 @@ test('a drawing file opens again, and other files are turned away', () => {
   const link = toQuery({ model: 'gate', sizes: startSizes(findModel('gate')), units: 2 });
   assert.equal(fromFile(toFile(link, [{ at: 1, name: 'First', link }])).link, link);
   for (const text of ['', '{}', 'null', '[]', '<svg/>', '{"app":"Qutlas drawing"}']) assert.equal(fromFile(text), null);
+});
+
+test('materials swap through the whole drawing, and only plain steel is priced', () => {
+  const model = findModel('table');
+  const sizes = startSizes(model);
+  const made = (some) => draw(model, sizes, 1, undefined, some);
+  const plain = made({});
+  const kg = (drawing) => drawing.pieces.reduce((sum, piece) => sum + piece.kg * piece.quantity, 0);
+  const light = made({ made: { steel: 'aluminium' } });
+  const frame = (drawing) => drawing.pieces.filter((piece) => piece.material !== 'wood').reduce((sum, piece) => sum + piece.kg * piece.quantity, 0);
+  assert.ok(Math.abs(frame(light) / frame(plain) - 2700 / 7850) < 1e-9);
+  assert.ok(light.pieces.every((piece) => !piece.line));
+  assert.ok(light.pieces.some((piece) => /^Aluminium tube 40 x 40 x 2mm/.test(piece.size)));
+  const stone = made({ made: { wood: 'granite', thick: 30 } });
+  assert.ok(stone.pieces.some((piece) => piece.material === 'granite' && piece.thickness === 30));
+  assert.equal(stone.span[1], plain.span[1], 'the height asked for is still the height');
+  assert.ok(kg(stone) > kg(plain) * 2);
+  assert.ok(made({ made: { steel: 'hardwood' } }).solids.every((solid) => !solid.hollow));
+  // One metre of 40 x 40 x 2 tube, by hand: (40 x 40 - 36 x 36) x 1000 x 7850 / 1e9.
+  const bar = draw(findModel('own'), startSizes(findModel('own')), 1, undefined, { items: [{ id: '+1', type: 'bar', view: 'front', x: 500, y: 20, z: 20, length: 1000, size: 40 }] });
+  assert.ok(Math.abs(bar.pieces[0].kg - 2.3864) < 0.001);
+});
+test('only metal is folded, and a timber frame keeps its metal plates', () => {
+  const bracket = findModel('bracket');
+  assert.equal(draw(bracket, startSizes(bracket), 1, undefined, { made: { steel: 'granite' } }).pieces[0].material, 'steel');
+  assert.equal(draw(bracket, startSizes(bracket), 1, undefined, { made: { steel: 'stainless' } }).pieces[0].material, 'stainless');
+  const railing = findModel('railing');
+  const used = draw(railing, startSizes(railing), 1, undefined, { made: { steel: 'hardwood' } }).pieces;
+  assert.ok(used.some((piece) => piece.material === 'hardwood') && used.some((piece) => piece.material === 'steel' && piece.flat));
+});
+test('every design draws in every material offered for it', () => {
+  for (const model of models) for (const group of ['steel', 'wood']) for (const id of choices(model.id, group)) {
+    const drawing = draw(model, startSizes(model), 1, undefined, { made: { [group]: id } });
+    for (const piece of drawing.pieces) assert.ok(piece.kg > 0 && Number.isFinite(piece.kg), `${model.id} ${id} ${piece.label}`);
+    if (drawing.solids.length) assert.ok(!/NaN|undefined/.test(cutListCsv(drawing.pieces) + cuttingFile(drawing.pieces)));
+    sheetPlans(drawing.pieces);
+  }
+});
+test('a pattern keeps its distance from edges and holes', () => {
+  const plate = findModel('plate');
+  const sizes = { ...startSizes(plate), length: 400, width: 300, thickness: 5 };
+  for (const shape of ['circle', 'hexagon', 'diamond', 'square']) {
+    const fill = { shape, size: 20, gap: 10, edge: 15 };
+    const [piece] = draw(plate, sizes, 1, undefined, { moved: { 'Plate~1': { fill } } }).pieces;
+    const loops = shape === 'circle' ? piece.flat.holes.map((hole) => [[hole.x - hole.d / 2, hole.y], [hole.x + hole.d / 2, hole.y], [hole.x, hole.y - hole.d / 2], [hole.x, hole.y + hole.d / 2]]) : piece.flat.loops.slice(1);
+    assert.ok(loops.length > 50, `${shape} ${loops.length}`);
+    const made = shape === 'circle' ? piece.flat.holes.filter((hole) => hole.d === 20) : loops;
+    if (shape === 'circle') for (const a of made) for (const b of made) if (a !== b) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= 29.9);
+    for (const [x, y] of (shape === 'circle' ? made.map((hole) => [hole.x, hole.y]) : loops.flat())) assert.ok(x >= 14.9 && x <= 285.1 && y >= 14.9 && y <= 385.1, `${shape} ${x},${y}`);
+    assert.ok(piece.open > 0.1 && piece.open < 0.6);
+    assert.ok(piece.kg < 0.4 * 0.3 * 0.005 * 7850);
+  }
+  const none = draw(plate, sizes, 1, undefined, { moved: { 'Plate~1': { fill: { shape: 'circle', size: 5, gap: 3, edge: 5 } } } });
+  assert.ok(none.checks.some((check) => check.includes('no room')));
+});
+test('materials and patterns travel in the link, and nonsense does not', () => {
+  const spec = (edits) => ({ model: 'table', sizes: startSizes(findModel('table')), units: 1, edits });
+  const back = (edits) => fromQuery(new URLSearchParams(toQuery(spec(edits)))).edits;
+  assert.deepEqual(back({ made: { steel: 'stainless', wood: 'granite', thick: 30 } }).made, { steel: 'stainless', wood: 'granite', thick: 30 });
+  assert.equal(back({ made: { steel: 'cheese' } })?.made, undefined);
+  assert.equal(back({ moved: { 'Top~1': { m: 'constructor' } } }).moved['Top~1'], undefined);
+  assert.deepEqual(back({ moved: { 'Top~1': { m: 'plywood', fill: { shape: 'hexagon', size: 30, gap: 12, edge: 20 } } } }).moved['Top~1'].fill.size, 30);
+});
+test('materials can be asked for in words', () => {
+  const made = (words, now) => { const got = readRequest(words, now); assert.equal(got.kind, 'drawn', words); return got.spec.edits?.made; };
+  assert.deepEqual(made('stainless steel gate 3m'), { steel: 'stainless' });
+  assert.deepEqual(made('table with a granite top'), { wood: 'granite' });
+  assert.deepEqual(made('wooden table 1.2m'), { steel: 'hardwood', wood: 'hardwood' });
+  assert.deepEqual(made('hardwood railing 3m'), { steel: 'hardwood' });
+  assert.deepEqual(made('plywood cabinet'), { wood: 'plywood' });
+  assert.equal(made('table with a wooden top'), undefined);
+  assert.deepEqual(made('make it aluminium', readRequest('gate 3m').spec), { steel: 'aluminium' });
 });

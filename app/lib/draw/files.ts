@@ -3,9 +3,11 @@ import { flatArt, ink, pictureArt, viewArt, viewSize, type Art, type Point } fro
 import { partRects, wholeRect } from './edit.ts';
 import { BAR, SHEET, barPlans, sheetPlans } from './nest.ts';
 import type { Drawing, Flat, Piece, View } from './models.ts';
+import { nameOfStuff } from './stuff.ts';
 
+const capital = (words: string) => words[0].toUpperCase() + words.slice(1);
 const cell = (value: string | number) => (/[",\n]/.test(String(value)) ? `"${String(value).replace(/"/g, '""')}"` : String(value));
-export const cutListCsv = (pieces: Piece[]) => [['Part', 'Material', 'Size', 'How many'], ...pieces.map((piece) => [piece.label, piece.material === 'steel' ? 'Mild steel' : 'Board', piece.size, piece.quantity])].map((row) => row.map(cell).join(',')).join('\r\n');
+export const cutListCsv = (pieces: Piece[]) => [['Part', 'Material', 'Size', 'How many'], ...pieces.map((piece) => [piece.label, capital(nameOfStuff(piece.material)), piece.size, piece.quantity])].map((row) => row.map(cell).join(',')).join('\r\n');
 
 export const flatPieces = (pieces: Piece[]) => pieces.filter((piece): piece is Piece & { flat: Flat; thickness: number } => Boolean(piece.flat));
 
@@ -36,7 +38,7 @@ export function cuttingFile(pieces: Piece[]) {
     for (const hole of flat.holes) out.push(0, 'CIRCLE', 8, 'CUT', 10, n(x + hole.x), 20, n(hole.y), 30, 0, 40, n(hole.d / 2));
     for (const [x1, y1, x2, y2] of flat.bends) out.push(0, 'LINE', 8, 'BEND', 10, n(x + x1), 20, n(y1), 30, 0, 11, n(x + x2), 21, n(y2), 31, 0);
     const text = Math.max(5, Math.min(30, flat.width / 16));
-    const words = [`${piece.label}, cut ${piece.quantity}`, `${piece.thickness}mm ${piece.material === 'steel' ? 'mild steel' : 'board'}`];
+    const words = [`${piece.label}, cut ${piece.quantity}`, `${piece.thickness}mm ${nameOfStuff(piece.material)}`];
     words.forEach((line, index) => out.push(0, 'TEXT', 8, 'NOTE', 10, n(x), 20, n(-text * 1.8 * (index + 1)), 30, 0, 40, n(text), 1, line));
     x += Math.max(flat.width, words[0].length * text) + 50;
   }
@@ -104,7 +106,7 @@ export function drawingPages(drawing: Drawing, sheet: Sheet): Art[][] {
     if (!flat.holes.length && !flat.bends.length && !flat.disc && !flat.corner && !flat.loops && flat.outline.length === 4) continue;
     const side2 = 78;
     const lines = [
-      `${piece.thickness}mm ${piece.material === 'steel' ? 'mild steel' : 'board'}, cut ${piece.quantity}`,
+      `${piece.thickness}mm ${nameOfStuff(piece.material)}, cut ${piece.quantity}`,
       ...(flat.loops ? ['Cut to shape. Use the DXF file.'] : []),
       ...(flat.bends.length ? ['Shown flat. Dashed lines are bends.', ...flat.bends.map(([x1, y1, x2]) => (x1 === x2 ? `Bend ${one(x1)} from the left` : `Bend ${one(y1)} from the bottom`)), 'Each bend 90 degrees, inside radius = thickness.', 'Test one piece: bends vary by machine.'] : []),
       ...(flat.holes.length ? [`${flat.holes.length} ${flat.holes.length === 1 ? 'hole' : 'holes'}. From the left, then the bottom:`, ...flat.holes.slice(0, 22).map((hole) => `${one(hole.x)}, ${one(hole.y)}, ${one(hole.d)}mm across`), ...(flat.holes.length > 22 ? ['The rest are in the cutting file.'] : [])] : []),

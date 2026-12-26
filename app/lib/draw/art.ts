@@ -1,6 +1,7 @@
 // Turns a drawing into lines, shapes and words. The screen and the PDF draw the same list, so they always match.
 import earcut from 'earcut';
-import { cornersOf, ways, type Drawing, type Flat, type Solid, type Vec, type View } from './models.ts';
+import { cornersOf, ways, type Drawing, type Flat, type Material, type Solid, type Vec, type View } from './models.ts';
+import { stuff } from './stuff.ts';
 
 export type { View };
 
@@ -13,7 +14,7 @@ export type Art =
 export type Box = { x: number; y: number; w: number; h: number };
 
 export const ink = { line: '#14152e', dim: '#2a2a72', quiet: '#4f5667' };
-const tones = { steel: ['#eef2f5', '#c3ccd5', '#93a0ad'], wood: ['#f0dcbc', '#dcbd90', '#bf9a68'], panel: ['#3b3f8f', '#2a2a72', '#1d1d57'] } as const;
+const tonesOf = (id: Material) => (id === 'panel' ? ['#3b3f8f', '#2a2a72', '#1d1d57'] : stuff[id].tones);
 
 const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const unit = (a: Vec): Vec => { const n = Math.hypot(...a) || 1; return [a[0] / n, a[1] / n, a[2] / n]; };
@@ -37,7 +38,7 @@ function sidesOf(solid: Solid, { eye }: Camera, flatView: boolean): Side[] {
   const W = unit(w);
   const outer: Point[] = solid.face ?? [[0, 0], [Math.hypot(...u), 0], [Math.hypot(...u), Math.hypot(...v)], [0, Math.hypot(...v)]];
   const place = ([x, y]: Point, far: boolean): Vec => [0, 1, 2].map((i) => at[i] + U[i] * x + V[i] * y + (far ? w[i] : 0)) as Vec;
-  const [light, mid, dark] = tones[solid.material];
+  const [light, mid, dark] = tonesOf(solid.material);
   const shade = (n: Vec) => (flatView ? (solid.material === 'panel' ? mid : light) : n[1] > 0.6 ? light : n[0] > -n[2] ? dark : mid);
   const out: Side[] = [];
   for (const far of [false, true]) {

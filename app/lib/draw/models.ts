@@ -28,7 +28,7 @@ const tubeChoice = (start: number, choices = [25, 40, 50]) => pick('tube', 'Tube
 
 function table(s: Sizes, job: Job): Drawing {
   const { length: L, width: W, height: H, tube: a, top } = s;
-  const t = top === 1 ? 18 : top === 2 ? 3 : 0;
+  const t = top === 1 ? job.thick('wood', 18) : top === 2 ? 3 : 0;
   const y = H - t - a;
   job.tube('Long rail', a, [0, y, 0], 0, L);
   job.tube('Long rail', a, [0, y, W - a], 0, L);
@@ -49,7 +49,7 @@ function table(s: Sizes, job: Job): Drawing {
 
 function rack(s: Sizes, job: Job): Drawing {
   const { width: L, depth: W, height: H, shelves: n, tube: a, deck } = s;
-  const t = deck === 1 ? 18 : 2;
+  const t = deck === 1 ? job.thick('wood', 18) : 2;
   for (const x of [0, L - a]) for (const z of [0, W - a]) job.tube('Post', a, [x, 0, z], 1, H);
   const lowest = 100;
   for (let i = 0; i < n; i += 1) {
@@ -158,7 +158,9 @@ function bracket(s: Sizes, job: Job, placed?: Hole[]): Drawing {
 }
 
 function basePlate(s: Sizes, job: Job, placed?: Hole[]): Drawing {
-  const { length: L, width: W, thickness: t, holes: n, hole: d, shape, corner } = s;
+  const { length: L, width: W, thickness, holes: n, hole: d, shape, corner } = s;
+  job.loosePlate = true;
+  const t = job.thick('steel', thickness);
   const inset = Math.min(Math.max(d * 2, 20), Math.min(L, W) / 3);
   const ring = L / 2 - Math.max(d * 1.5, 15);
   const even = n === 0 ? [] : n === 1 ? [{ x: W / 2, y: L / 2, d }]
@@ -236,7 +238,8 @@ function frame(s: Sizes, job: Job): Drawing {
 
 function bed(s: Sizes, job: Job): Drawing {
   const { width: W, length: L, height: H, head, tube: a } = s;
-  const y = H - 18 - a;
+  const slat = job.thick('wood', 18);
+  const y = H - slat - a;
   for (const x of [0, W - a]) job.tube('Side rail', a, [x, y, 0], 2, L);
   for (const z of [0, L - a]) job.tube('End rail', a, [a, y, z], 0, W - 2 * a);
   for (const x of [0, W - a]) for (const z of [0, L - a]) job.tube('Leg', a, [x, 0, z], 1, y);
@@ -246,7 +249,7 @@ function bed(s: Sizes, job: Job): Drawing {
   }
   if (L > 1500) for (const x of [0, W - a]) job.tube('Leg', a, [x, 0, L / 2 - a / 2], 1, y);
   const slats = spread(-70, L + 70, 90, 70);
-  for (const z of slats.at) job.board('Slat', 'wood', 18, [0, y + a, z], [0, 0, 90], [W, 0, 0]);
+  for (const z of slats.at) job.board('Slat', 'wood', slat, [0, y + a, z], [0, 0, 90], [W, 0, 0]);
   if (head) {
     const top = head;
     for (const x of [0, W - a]) job.tube('Headboard post', a, [x, y + a, L], 1, top - y - a);
@@ -321,8 +324,9 @@ function solar(s: Sizes, job: Job): Drawing {
 }
 
 function cabinet(s: Sizes, job: Job): Drawing {
-  const { width: W, height: H, depth: D, shelves: n, doors, thickness: t } = s;
-  const back = 6;
+  const { width: W, height: H, depth: D, shelves: n, doors, thickness } = s;
+  const t = job.thick('wood', thickness);
+  const back = t === thickness ? 6 : Math.min(t, 6);
   const inner = W - 2 * t;
   job.board('Side', 'wood', t, [0, 0, 0], [0, 0, D - back], [0, H, 0]);
   job.board('Side', 'wood', t, [W - t, 0, 0], [0, 0, D - back], [0, H, 0]);

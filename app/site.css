@@ -21,8 +21,8 @@
 
   --small: .92rem;
   --lead: 1.3rem;
-  --head: clamp(1.8rem, 3.3vw, 3rem);
-  --title: clamp(2.3rem, 5vw, 4.4rem);
+  --head: clamp(1.6rem, 2.6vw, 2.4rem);
+  --title: clamp(2.1rem, 4vw, 3.5rem);
 
   --gutter: max(clamp(1.25rem, 5.5vw, 5.5rem), calc((100vw - 80rem) / 2));
   --gap: clamp(1.75rem, 3vw, 2.75rem);
@@ -31,7 +31,7 @@
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { font-size: 112.5%; -webkit-text-size-adjust: 100%; }
+html { font-size: 100%; -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--white); color: var(--ink); font: 400 1rem/1.6 var(--body); -webkit-font-smoothing: antialiased; }
 h1, h2, h3, p, ul, ol, dl, dd, figure, fieldset { margin: 0; padding: 0; }
 fieldset { min-width: 0; border: 0; }
@@ -277,17 +277,22 @@ h3 { font-size: 1rem; font-weight: 600; line-height: 1.4; }
   .draw-starts .is-blank button:hover { background-color: var(--navy-dark); }
 }
 
+/* While drawing, everything around the drawing steps back. On phones typing stays at 16px, or the page zooms in. */
+html:has(.draw-studio) { font-size: 87.5%; }
+.draw-studio :is(p, li) { line-height: 1.5; }
+
 /* Draw it: the workspace. One frame: a bar on top, the drawing on the left, its numbers and price on the right. */
-.page:has(.draw-studio) { padding-top: 1rem; }
+.page:has(.draw-studio) { padding-top: .3rem; }
 .page:has(.draw-studio) :is(.shop-breadcrumbs, .page-head) { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
-.page:has(.draw-studio) .draw-stage-top { margin-top: 1rem; scroll-margin-top: 11rem; }
+.page:has(.draw-studio) .draw-stage-top { margin-top: .8rem; scroll-margin-top: 11rem; }
 .draw:has(.draw-studio) .draw-ask, .draw:has(.draw-studio) .draw-lost { max-width: none; }
-.draw:has(.draw-studio) .draw-ask input { height: 3.2rem; max-width: none; border-width: 1.5px; font-size: 1rem; }
-.draw:has(.draw-studio) .draw-ask :is(.primary-button, .secondary-button) { min-height: 3.2rem; }
+.draw:has(.draw-studio) .draw-ask input { height: 2.9rem; max-width: none; border-width: 1.5px; font-size: 1rem; }
+.draw:has(.draw-studio) .draw-ask :is(.primary-button, .secondary-button) { min-height: 2.9rem; padding-block: .3rem; }
 .draw:has(.draw-studio) .draw-words { max-width: 36rem; }
 .draw-again { margin-left: auto; white-space: nowrap; }
-.draw-studio, .draw:has(.draw-studio) .draw-ask, .draw:has(.draw-studio) .draw-lost { width: min(100vw - 3.4rem, 104rem); margin-inline: calc((100% - min(100vw - 3.4rem, 104rem)) / 2); }
-.draw-studio { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 23rem; height: clamp(33rem, 100dvh - 11.4rem, 60rem); overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--white); }
+.draw-studio, .draw:has(.draw-studio) .draw-ask, .draw:has(.draw-studio) .draw-lost { width: min(100vw - 2.4rem, 130rem); margin-inline: calc((100% - min(100vw - 2.4rem, 130rem)) / 2); }
+@media (min-width: 941px) { html:has(.draw-studio) .site-header { --gutter: calc((100vw - min(100vw - 2.4rem, 130rem)) / 2); } }
+.draw-studio { display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 21rem; height: clamp(35rem, 100dvh - 10.6rem, 90rem); overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--white); }
 .draw-top { grid-column: 1 / 3; display: flex; align-items: stretch; justify-content: space-between; min-height: 3.4rem; padding: 0 .6rem 0 1.4rem; border-bottom: 1px solid var(--line); }
 .draw-tabs { display: flex; gap: 1.7rem; }
 .draw-tabs button { padding: 3px 0 0; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--quiet); font-weight: 550; white-space: nowrap; }
@@ -329,7 +334,7 @@ h3 { font-size: 1rem; font-weight: 600; line-height: 1.4; }
 .draw-dock { position: absolute; bottom: .9rem; left: 50%; width: max-content; max-width: calc(100% - 1.8rem); border-radius: 14px; background: var(--white); box-shadow: 0 0 0 1px var(--line), 0 14px 34px -14px #14152e4d; transform: translateX(-50%); }
 .draw-tools { display: flex; gap: .15rem; padding: .35rem; }
 .draw-tools i { flex: none; width: 1px; margin: .5rem .3rem; background: var(--line); }
-.draw-tools button { flex: 1 1 auto; display: grid; justify-items: center; align-content: center; gap: .15rem; min-width: 4rem; height: 3.3rem; padding: 0 .4rem; border: 0; border-radius: 9px; background: none; color: var(--ink); font-size: .8rem; font-weight: 550; line-height: 1.2; white-space: nowrap; }
+.draw-tools button { flex: 1 1 auto; display: grid; justify-items: center; align-content: center; gap: .15rem; min-width: 4rem; height: 3.3rem; padding: 0 .4rem; border: 0; border-radius: 9px; background: none; color: var(--ink); font-size: .86rem; font-weight: 550; line-height: 1.2; white-space: nowrap; }
 :is(.draw-tools, .draw-zoom, .draw-quick) button:hover { background: var(--panel); }
 .draw-tools button[aria-pressed="true"] { background: var(--navy); color: var(--white); }
 .draw-options { display: flex; justify-content: center; padding: .35rem; border-bottom: 1px solid var(--line); }
@@ -463,13 +468,13 @@ h3 { font-size: 1rem; font-weight: 600; line-height: 1.4; }
 .draw-inspect { display: grid; gap: 1.2rem; }
 .draw-inspect > * + .draw-rows, .draw-inspect > .draw-around { padding-top: 1.2rem; border-top: 1px solid var(--line); }
 .draw-inspect-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-.draw-acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(3.7rem, 1fr)); gap: 0; margin: 0 -.6rem; }
-.draw-acts button { display: grid; justify-items: center; align-content: center; gap: .15rem; min-height: 3.5rem; padding: .3rem .2rem; border: 0; border-radius: 9px; background: none; color: var(--navy); font-size: .8rem; font-weight: 550; line-height: 1.2; }
+.draw-acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(3rem, 1fr)); gap: 0; margin: 0 -.7rem; }
+.draw-acts button { display: grid; justify-items: center; align-content: center; gap: .15rem; min-width: 0; min-height: 3.5rem; padding: .3rem 0; border: 0; border-radius: 9px; background: none; color: var(--navy); font-size: .82rem; font-weight: 550; line-height: 1.2; }
 .draw-acts button:hover { background: var(--panel); }
 .draw-acts button[aria-pressed="true"] { background: var(--mill); }
 .draw-acts .is-bad { color: var(--bad); }
 .draw-inspect > .draw-repeat { padding: 1rem; border: 0; border-radius: var(--radius); background: var(--panel); }
-.draw-repeat .ask-field { grid-template-columns: minmax(0, 1fr) 8rem; }
+.draw-repeat .ask-field { grid-template-columns: minmax(0, 1fr) 9.4rem; }
 .draw-repeat .secondary-button { min-height: 2.8rem; margin-top: .3rem; background: var(--navy); color: var(--white); }
 .draw-around { display: grid; grid-template: "a up b" auto "left mid right" auto "c down d" auto / 1fr 1.25fr 1fr; gap: .45rem; justify-items: center; align-items: center; }
 .draw-around > span { grid-area: mid; display: grid; place-items: center; width: 100%; height: 2.65rem; border-radius: 4px; background: #ffa40033; box-shadow: inset 0 0 0 1.5px var(--amber); font-size: .8rem; font-weight: 550; white-space: nowrap; }
@@ -489,7 +494,7 @@ h3 { font-size: 1rem; font-weight: 600; line-height: 1.4; }
 .draw-pay { display: contents; }
 .draw-total { grid-column: 1 / -1; font-size: 2.2rem; font-weight: 700; font-stretch: 112%; line-height: 1.1; letter-spacing: -.035em; }
 .draw-total.is-long { font-size: 1.8rem; }
-.draw-terms { grid-column: 1 / -1; order: 1; margin-bottom: .3rem; color: var(--quiet); font-size: .84rem; line-height: 1.5; }
+.draw-terms { grid-column: 1 / -1; order: 1; margin-bottom: .3rem; color: var(--quiet); font-size: .88rem; line-height: 1.5; }
 .draw-build { order: 2; }
 .draw-price:not(:has(.draw-build)) .draw-pay > button { grid-column: 1 / -1; }
 .draw-pay > button { order: 3; }
@@ -504,6 +509,39 @@ h3 { font-size: 1rem; font-weight: 600; line-height: 1.4; }
   .draw-side:has(.draw-inspect) .draw-total { grid-column: auto; font-size: 1.5rem; }
   .draw-side:has(.draw-inspect) :is(.draw-terms, .draw-build) { display: none; }
 }
+
+/* The numbers put away */
+@media (min-width: 941px) {
+  .draw-studio.is-wide { grid-template-columns: minmax(0, 1fr); }
+  .is-wide .draw-top { grid-column: 1; }
+  .is-wide .draw-side { display: none; }
+}
+@media (max-width: 940px) {
+  html:has(.draw-studio) { font-size: 93.75%; }
+  .draw :is(input, select, textarea) { font-size: max(16px, 1rem) !important; }
+  :is(.ask-control, .lab-forms, .ask-field) :is(input, select, textarea), .header-search input, .mobile-search input, .shop-search input, .shop-toolbar select, .quantity-stepper input { font-size: max(16px, 1rem); }
+.draw-wide { display: none !important; } }
+.draw-steps button[aria-pressed="true"] { background: var(--mill); }
+
+/* Draw it: cutting through, and what it is made of */
+.draw-3d-tools { position: absolute; bottom: 1rem; left: 1rem; right: 1rem; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; pointer-events: none; }
+.draw-3d-tools > * { pointer-events: auto; }
+.draw-3d-tools .draw-apart { position: static; }
+.draw-apart[aria-pressed="true"] { background: var(--navy); color: var(--white); }
+.draw-knife { display: flex; flex: 1; align-items: center; gap: .8rem; max-width: 32rem; padding: .3rem .8rem .3rem .3rem; border-radius: var(--radius); background: var(--white); box-shadow: 0 0 0 1px var(--line); }
+.draw-knife input { flex: 1; min-width: 5rem; height: 2.4rem; margin: 0; accent-color: var(--navy); }
+.draw-pay:not(:has(.draw-total)) > button { max-width: none; }
+.draw-compare { justify-self: start; min-height: 2rem; margin-top: -.5rem; }
+.draw-stuff { display: grid; gap: .6rem; }
+.draw-stuff ul { display: grid; gap: .3rem; margin: 0 -.7rem; list-style: none; }
+.draw-stuff button { display: grid; grid-template-columns: 3rem minmax(0, 1fr) auto; align-items: center; gap: 1rem; width: 100%; padding: .7rem; border: 0; border-radius: 10px; background: none; line-height: 1.45; text-align: left; }
+.draw-stuff button:hover { background: var(--panel); }
+.draw-stuff button[aria-pressed="true"] { background: #ffa40024; box-shadow: inset 0 0 0 1.5px var(--amber); }
+.draw-stuff strong { display: block; font-weight: 650; }
+.draw-stuff i { display: block; color: var(--quiet); font-size: var(--small); font-style: normal; font-weight: 400; }
+.draw-stuff b { font-weight: 600; text-align: right; white-space: nowrap; }
+.draw-swatch { width: 3rem; height: 3rem; border-radius: 8px; box-shadow: inset 0 0 0 1px #14152e1f; }
+.draw-repeat p { font-size: var(--small); }
 
 /* Draw it: the whole screen */
 html:has(.draw-studio.is-full) { overflow: hidden; }
@@ -744,6 +782,7 @@ html:has(.draw-studio.is-full) { overflow: hidden; }
 }
 
 @media (max-width: 620px) {
+  html:has(.draw-studio) { font-size: 87.5%; }
   .draw-starts { grid-template-columns: 1fr 1fr; gap: 1.5rem .9rem; }
   .draw-starts .is-blank { grid-area: auto / span 2; }
   .draw-starts .is-blank button { min-height: 13rem; }
@@ -780,7 +819,7 @@ html:has(.draw-studio.is-full) { overflow: hidden; }
   .draw-list { padding: .6rem 1rem 1.4rem; }
   .draw-options.draw-holes-row { gap: .5rem; padding: .7rem .6rem; }
   .draw-holes-row .ask-field { flex-direction: column; align-items: stretch; gap: .2rem; font-size: var(--small); }
-  html { font-size: 106.25%; }
+  html { font-size: 93.75%; }
   .draw-sheets { grid-template-columns: 1fr; }
   .draw-views .is-front { grid-area: auto / 1 / auto / 3; }
   .doors { gap: 1.8rem 1rem; }
@@ -806,7 +845,10 @@ html:has(.draw-studio.is-full) { overflow: hidden; }
   .footer-top { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 620px) {
-  .draw-tools button { font-size: .7rem; }
+  .draw-tools button { font-size: .8rem; }
+  .draw-stuff button { grid-template-columns: 2.4rem minmax(0, 1fr) auto; gap: .8rem; }
+  .draw-swatch { width: 2.4rem; height: 2.4rem; }
+  .draw-knife { flex-basis: 100%; }
   .draw-keys { grid-template-columns: 1fr; }
   .draw-yours .draw-starts { grid-template-columns: 1fr 1fr; }
   .draw-yours li:nth-child(2n+1) .draw-menu-list { right: auto; left: -6rem; }

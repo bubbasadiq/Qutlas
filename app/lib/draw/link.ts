@@ -1,7 +1,8 @@
 // A drawing as an address, so it can be sent to someone, reopened or refreshed without losing it.
 import { deflateSync, Inflate } from 'fflate';
 import { hasEdits, tubeSizes } from './edit.ts';
-import { crowded, draw, findModel, settle, startSizes, ways, type Edits } from './models.ts';
+import { crowded, draw, findModel, settle, startSizes, ways, type Edits, type Fill } from './models.ts';
+import { isStuff } from './stuff.ts';
 import { shapeList, type Loop } from './shapes.ts';
 import type { Spec } from './read.ts';
 import { approvalIn, notesIn, printOf } from './review.ts';
@@ -39,7 +40,7 @@ export const makeable = (edits: Edits | undefined) => (edits?.items ?? []).every
 // The screen and the link hold the same rounded numbers, so a drawing never shifts when it is reopened.
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 export function rounded(edits: Edits | undefined): Edits | undefined {
-  const plain = <T extends object>(one: T): T => Object.fromEntries(Object.entries(one).map(([key, value]) => [key, typeof value === 'number' ? r3(value) : key === 'd' && Array.isArray(value) ? value.map(r3) : value])) as T;
+  const plain = <T extends object>(one: T): T => Object.fromEntries(Object.entries(one).map(([key, value]) => [key, typeof value === 'number' ? r3(value) : key === 'd' && Array.isArray(value) ? value.map(r3) : key === 'fill' && value ? Object.fromEntries(Object.entries(value).map(([name, one]) => [name, typeof one === 'number' ? r3(one) : one])) : value])) as T;
   return edits && { ...edits, ...(edits.items ? { items: edits.items.map(plain) } : {}), ...(edits.moved ? { moved: Object.fromEntries(Object.entries(edits.moved).map(([id, move]) => [id, plain(move)])) } : {}) };
 }
 
@@ -52,7 +53,7 @@ export function toQuery({ model, sizes, units, load, holes, edits, name, id, not
   if (name) query.set('called', name.slice(0, 60));
   if (holes) query.set('at', holes.map((hole) => [hole.x, hole.y, hole.d].join('.')).join('_'));
   if (id) query.set('id', id);
-  const by = hasEdits(edits) ? { ...(edits!.gone?.length ? { gone: edits!.gone } : {}), ...(Object.keys(edits!.moved ?? {}).length ? { moved: edits!.moved } : {}), ...(edits!.items?.length ? { items: edits!.items } : {}) } : undefined;
+  const by = hasEdits(edits) ? { ...(Object.keys(edits!.made ?? {}).length ? { made: edits!.made } : {}), ...(edits!.gone?.length ? { gone: edits!.gone } : {}), ...(Object.keys(edits!.moved ?? {}).length ? { moved: edits!.moved } : {}), ...(edits!.items?.length ? { items: edits!.items } : {}) } : undefined;
   const rest = { ...(by ? { by } : {}), ...(notes?.length ? { notes } : {}), ...(locked?.length ? { locked } : {}), ...(ok ? { ok } : {}) };
   if (Object.keys(rest).length) query.set('z', squeeze(JSON.stringify(rest, (key, value) => (key === 'loops' && Array.isArray(value) ? tight(value) : typeof value === 'number' ? r3(value) : value))));
   return query.toString();
@@ -100,11 +101,13 @@ function editsIn(found: unknown): Edits | undefined {
     const num = (value: unknown, least = -20000, most = 20000) => typeof value === 'number' && Number.isFinite(value) && value >= least && value <= most;
     const maybe = (value: unknown, least?: number, most?: number) => value === undefined || num(value, least, most);
     const name = (value: unknown) => typeof value === 'string' && value.length < 60;
+    const filling = (fill: Fill | undefined) => fill === undefined || (['circle', 'hexagon', 'diamond', 'square'].includes(fill?.shape) && num(fill.size, 3, 1000) && num(fill.gap, 1, 1000) && num(fill.edge, 0, 1000));
     const loop = (value: unknown) => Array.isArray(value) && value.length > 2 && value.every((p) => Array.isArray(p) && p.length === 2 && num(p[0], -1, 2) && num(p[1], -1, 2));
-    const items = (Array.isArray(raw.items) ? raw.items : []).slice(0, mostPieces).filter((item) => name(item.id) && /^\+\d+$/.test(item.id) && item.view in ways && num(item.x) && num(item.y) && num(item.z) && maybe(item.turn, -3600, 3600)
-      && (item.type === 'bar' ? num(item.length, 1, 20000) && tubeSizes.includes(item.size) : item.type === 'shape' && ([...shapeList, 'own'] as string[]).includes(item.shape) && num(item.w, 1, 20000) && num(item.h, 1, 20000) && num(item.t, 0.5, 60) && maybe(item.band, 0, 3000) && maybe(item.corner, 0, 3000)
+    const items = (Array.isArray(raw.items) ? raw.items : []).slice(0, mostPieces).filter((item) => name(item.id) && /^\+\d+$/.test(item.id) && item.view in ways && num(item.x) && num(item.y) && num(item.z) && maybe(item.turn, -3600, 3600) && (item.m === undefined || isStuff(item.m))
+      && (item.type === 'bar' ? num(item.length, 1, 20000) && tubeSizes.includes(item.size) : item.type === 'shape' && ([...shapeList, 'own'] as string[]).includes(item.shape) && num(item.w, 1, 20000) && num(item.h, 1, 20000) && num(item.t, 0.5, 60) && maybe(item.band, 0, 3000) && maybe(item.corner, 0, 3000) && filling(item.fill)
         && (item.text === undefined || (typeof item.text === 'string' && item.text.length < 41)) && (item.shape !== 'own' || (Array.isArray(item.loops) && item.loops.length < 400 && item.loops.every(loop)))));
-    const moved = Object.fromEntries(Object.entries(raw.moved ?? {}).slice(0, 400).filter(([id, move]) => name(id) && (move.d === undefined || (Array.isArray(move.d) && move.d.length === 3 && move.d.every((n) => num(n)))) && maybe(move.run, 1, 20000) && (move.size === undefined || tubeSizes.includes(move.size)) && maybe(move.w, 1, 20000) && maybe(move.h, 1, 20000) && maybe(move.t, 0.5, 60) && maybe(move.corner, 0, 3000)));
-    return { gone: (Array.isArray(raw.gone) ? raw.gone : []).filter(name).slice(0, 400), moved, items };
+    const moved = Object.fromEntries(Object.entries(raw.moved ?? {}).slice(0, 400).filter(([id, move]) => name(id) && (move.d === undefined || (Array.isArray(move.d) && move.d.length === 3 && move.d.every((n) => num(n)))) && maybe(move.run, 1, 20000) && (move.size === undefined || tubeSizes.includes(move.size)) && maybe(move.w, 1, 20000) && maybe(move.h, 1, 20000) && maybe(move.t, 0.5, 60) && maybe(move.corner, 0, 3000) && (move.m === undefined || isStuff(move.m)) && filling(move.fill)));
+    const made = { ...(isStuff(raw.made?.steel) ? { steel: raw.made!.steel } : {}), ...(isStuff(raw.made?.wood) ? { wood: raw.made!.wood } : {}), ...(num(raw.made?.thick, 0.5, 60) ? { thick: raw.made!.thick } : {}) };
+    return { ...(Object.keys(made).length ? { made } : {}), gone: (Array.isArray(raw.gone) ? raw.gone : []).filter(name).slice(0, 400), moved, items };
   } catch { return undefined; }
 }

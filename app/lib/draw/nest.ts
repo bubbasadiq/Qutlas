@@ -1,6 +1,7 @@
 // How the pieces come out of full bars and full sheets, with the least left over.
 import { sections, sheetGauges } from '../steel.ts';
 import type { Piece } from './models.ts';
+import { isMetal, nameOfStuff } from './stuff.ts';
 
 export const BAR = 6000;
 export const SHEET = { w: 2440, h: 1220 };
@@ -28,8 +29,8 @@ export function barPlans(pieces: Piece[]): BarPlan[] {
 // Parts laid in rows, tallest first, each turned whichever way fits best. Simple to cut, close to the least waste.
 export function sheetPlans(pieces: Piece[]): SheetPlan[] {
   const groups = new Map<string, { w: number; h: number }[]>();
-  for (const { flat, material, thickness, quantity } of pieces) if (flat) {
-    const name = material === 'steel' ? sheetGauges.find((gauge) => gauge.thickness === thickness)!.label : `${thickness}mm board`;
+  for (const { flat, material, thickness, quantity } of pieces) if (flat && (isMetal(material) || material === 'wood' || material === 'plywood')) { // timber and stone do not come in one sheet size
+    const name = material === 'steel' ? sheetGauges.find((gauge) => gauge.thickness === thickness)!.label : `${thickness}mm ${nameOfStuff(material)}`;
     groups.set(name, [...(groups.get(name) ?? []), ...Array<{ w: number; h: number }>(quantity).fill({ w: Math.max(flat.width, flat.height), h: Math.min(flat.width, flat.height) })]);
   }
   return [...groups].map(([name, parts]) => {

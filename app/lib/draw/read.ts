@@ -1,5 +1,6 @@
 // Reads a request in plain words and turns it into a part and its sizes. No AI and no network, so it is instant and free.
 import type { Approval, Note } from './review.ts';
+import { choices, type Made } from './stuff.ts';
 import { type ShapeName } from './shapes.ts';
 import { holds, strongEnough } from './strength.ts';
 import { addThing, hasEdits, partRects, remove, resize, setItem, stretch, wholeRect } from './edit.ts';
@@ -177,15 +178,33 @@ function readUnits(model: Model, text: string): number | null {
 const says = {
   wood: /\b(wood|wooden|ply|plywood|timber|hardwood|softwood|mdf|hdf)\b/,
   steel: /\b(steel|metal|iron|metallic)\b/,
-  other: /\b(granite|marble|quartz|glass|plastic|acrylic|concrete)\b/,
+  other: /\b(marble|quartz|glass|plastic|acrylic|concrete)\b/,
 };
 
 // Frames, gates and plates are drawn in steel, cabinets in board. Asked for in anything else, the team takes it.
 function madeOf(model: Model, clean: string) {
   if (says.other.test(clean)) return false;
+  if (Object.keys(madeIn(model, clean)).length) return true;
   if (model.id === 'cabinet') return !says.steel.test(clean);
   const parts = clean.replace(/\b(wood|wooden|ply|plywood|timber|board|mdf)\s+(top|shel(f|ves)|deck)/g, '');
   return says.steel.test(clean) || !says.wood.test(parts);
+}
+
+// "Stainless gate", "table with a granite top", "hardwood railing": which part of it that means depends on what it is.
+function madeIn(model: Model, clean: string): Made {
+  const made: Made = {};
+  const framed = choices(model.id, 'steel');
+  const boarded = ['table', 'rack', 'cabinet', 'bed'].includes(model.id);
+  const metal = /\bstainless\b/.test(clean) ? 'stainless' : /\balumini?um\b/.test(clean) ? 'aluminium' : null;
+  if (metal && framed.includes(metal) && model.id !== 'cabinet') made.steel = metal;
+  const board = /\bgranite\b/.test(clean) ? 'granite' : /\b(ply|plywood)\b/.test(clean) ? 'plywood' : /\b(hardwood|iroko|mahogany|teak|solid wood)\b/.test(clean) ? 'hardwood' : null;
+  if (board && boarded && choices(model.id, 'wood').includes(board)) made.wood = board;
+  if (board && model.id === 'plate') made.steel = board;
+  if (!boarded && model.id !== 'plate' && /\b(hardwood|iroko|mahogany|teak|wood|wooden|timber)\b/.test(clean) && framed.includes('hardwood')) made.steel = 'hardwood';
+  // A wooden table is wood all through. A table with a wooden top is not.
+  if (['table', 'bed'].includes(model.id) && /\b(wooden|timber|hardwood)\b(?! (?:top|shel|slat|board))/.test(clean) && !says.steel.test(clean)) { made.steel = 'hardwood'; made.wood = 'hardwood'; }
+  if (/\b(hardwood|wood|wooden|timber) (frame|legs?)\b/.test(clean) && framed.includes('hardwood')) made.steel = 'hardwood';
+  return made;
 }
 
 const loadIn = (clean: string) => { const m = clean.match(/(\d+(?:\.\d+)?)\s*(kg|kilos?|kilograms?|tonnes?|tons?)\b/); return m ? Number(m[1]) * (/^t/.test(m[2]) ? 1000 : 1) : null; };
@@ -309,7 +328,10 @@ export function readRequest(text: string, current: Spec | null = null): Reading 
   if (!same && model.id === 'gate' && !('leaves' in got) && (got.width ?? from.width) <= 1500) got.leaves = 1;
   const asked = loadIn(clean);
   const notes = notesOn(clean, model);
-  if (same && !Object.keys(got).length && units === null && asked === null && !extras.length && !drop && !to.w && !to.h && !notes.length) return { kind: 'unclear' };
+  const stuffed = madeIn(model, clean);
+  if (stuffed.wood && 'top' in from) got.top = 1;
+  if (stuffed.wood && 'deck' in from) got.deck = 1;
+  if (same && !Object.keys(got).length && units === null && asked === null && !extras.length && !drop && !to.w && !to.h && !notes.length && !Object.keys(stuffed).length) return { kind: 'unclear' };
   let sizes = settle(model, { ...from, ...got });
   // Asked to hold a weight, it picks the steel for it.
   const load = asked ?? (same ? current.load : undefined);
@@ -318,6 +340,7 @@ export function readRequest(text: string, current: Spec | null = null): Reading 
   if (wanted !== null && wanted > 500) limited.push('How many');
   const before = same && current.edits ? stretch(current.edits, draw(model, current.sizes, 1), draw(model, sizes, 1)) : undefined;
   const spec: Spec = { model: model.id, sizes, units: units ?? (same ? current.units : 1), ...(load ? { load } : {}), ...(same && current.holes && !Object.keys(got).length ? { holes: current.holes } : {}), ...(before ? { edits: before } : {}) };
+  if (Object.keys(stuffed).length) spec.edits = { ...spec.edits, made: { ...spec.edits?.made, ...stuffed } };
   if (same && current.name) spec.name = current.name;
   if ((to.w || to.h) && spec.edits) spec.edits = resize(spec.edits, draw(model, spec.sizes, 1, undefined, spec.edits), (spec.edits.items ?? []).map((item) => item.id), 'front', to);
   return { kind: 'drawn', spec: applyExtras(spec, extras, drop), limited, notes };
@@ -327,7 +350,7 @@ export function readRequest(text: string, current: Spec | null = null): Reading 
 const single = ['gate', 'guard', 'railing', 'table', 'box', 'rack', 'bed', 'tank', 'solar'];
 function notesOn(clean: string, model: Model) {
   const notes: string[] = [];
-  const metal = clean.match(/\b(stainless|alumini?um|galvani[sz]ed|brass|copper)\b/);
+  const metal = clean.match(/\b(galvani[sz]ed|brass|copper)\b/);
   if (metal) notes.push(`Drawn in plain steel, not ${metal[1]}. Ask us for that.`);
   const colour = clean.match(/\b(red|blue|green|yellow|orange|brown|gold|silver|gr[ae]y|white|pink|purple|cream|black(?! (?:steel|pipe|tube|metal|iron)))\b/);
   if (colour) notes.push(`Drawn without colour. Ask us for ${colour[1]}.`);
