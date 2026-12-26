@@ -182,7 +182,12 @@ export function addThing(edits: Edits, drawing: Drawing, view: View, thing: NewT
   const small = Math.min(whole.w, whole.h * 1.2);
   const w = Math.max(20, Math.round((small * (thing.text ? 0.5 : thing.cut ? 0.18 : 0.24)) / 5) * 5);
   const outline = !thing.cut && !thing.wood && thing.shape !== 'own';
-  return add(edits, { type: 'shape', shape: thing.shape, view, x, y, z, w, h: Math.max(20, Math.round(w * ratio)), t: thing.wood ? 18 : 5, ...(lines.includes(thing.shape) || outline ? { band: 12 } : {}), ...(thing.cut ? { cut: true } : {}), ...(thing.wood ? { wood: true, band: undefined } : {}), ...(thing.text ? { text: thing.text } : {}), ...(thing.loops ? { loops: thing.loops } : {}) } as NewItem);
+  const h = Math.max(20, Math.round(w * ratio));
+  const t = thing.wood ? 18 : 5;
+  // Laid on the face of whatever it crosses, where it can be welded, rather than running through it.
+  const crossed = thing.cut ? [] : [...rects.values()].filter((rect) => rect.x < x + w / 2 && rect.x + rect.w > x - w / 2 && rect.y < y + h / 2 && rect.y + rect.h > y - h / 2);
+  const rest = !crossed.length ? z : r1(view === 'front' ? Math.min(...crossed.map((rect) => rect.near)) - t / 2 : Math.max(...crossed.map((rect) => rect.far)) + t / 2);
+  return add(edits, { type: 'shape', shape: thing.shape, view, x, y, z: rest, w, h, t, ...(lines.includes(thing.shape) || outline ? { band: 12 } : {}), ...(thing.cut ? { cut: true } : {}), ...(thing.wood ? { wood: true, band: undefined } : {}), ...(thing.text ? { text: thing.text } : {}), ...(thing.loops ? { loops: thing.loops } : {}) } as NewItem);
 }
 
 // Keeps things added by hand in the same place in proportion when the whole is made bigger or smaller.
