@@ -2,11 +2,14 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { FormEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { FormEvent, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { keepWaiting, roomForLinks, waiting, without } from '../lib/draw/basket';
 import { pictureArt, viewArt, viewSize, type View } from '../lib/draw/art';
+import { changedFrame, hasEdits, itemOf, itemRect, nameOf, stretch } from '../lib/draw/edit';
 import { cuttingFile, cutListCsv, drawingPages, flatPieces, pdf } from '../lib/draw/files';
 import { fromQuery, toQuery } from '../lib/draw/link';
-import { crowded, draw, findModel, models, settle, startSizes, type Drawing, type Model, type Param } from '../lib/draw/models';
+import { crowded, draw, findModel, models, settle, startSizes, type Drawing, type Edits, type Item, type Model, type Param } from '../lib/draw/models';
+import { widestOpening } from '../lib/draw/openings';
 import { readRequest, type Spec } from '../lib/draw/read';
 import { hasStep, stepFile } from '../lib/draw/step';
 import { holds, strongEnough, type Holds } from '../lib/draw/strength';
@@ -15,7 +18,9 @@ import { formatDay, formatNaira, lineErrors, quoteOrder, type CutLine, type Orde
 import { canOrder } from '../lib/steel-order';
 import RequestForm from '../request/RequestForm';
 import { Field } from '../request/parts';
+import Editor from './Editor';
 import HoleEditor from './HoleEditor';
+import Inspect from './Inspect';
 import Model3D from './Model3D';
 import OwnShape from './OwnShape';
 import Picture from './Picture';
@@ -23,8 +28,7 @@ import Plan from './Plan';
 import { save } from './save';
 
 const CUT_LIST = 'qutlas-steel-cut-list';
-const DRAWN = 'qutlas-drawn-lines'; // what this page last put in the cut list, so ordering again replaces it
-const tabs = ['3D', 'Drawing', 'Cut list'] as const;
+const tabs = ['3D', 'Edit', 'Drawing', 'Cut list'] as const;
 const shelfOrder = ['table', 'gate', 'bed', 'cabinet', 'tank', 'bracket', 'rack', 'guard', 'solar', 'plate', 'railing', 'box', 'frame', 'channel'];
 const never = () => () => {};
 
@@ -41,6 +45,7 @@ export default function DrawStudio() {
   const [first] = useState(() => (brief ? readRequest(brief) : null));
   const [state, setState] = useState<State>(() => (first?.kind === 'drawn' ? drawn(first, empty, brief) : { ...empty, spec: fromQuery(new URLSearchParams(params.toString())) }));
   const [past, setPast] = useState<State[]>([]);
+  const [ahead, setAhead] = useState<State[]>([]);
   const [text, setText] = useState(first && first.kind !== 'drawn' ? brief : '');
   const [lost, setLost] = useState(first?.kind === 'unknown' ? brief : '');
   const [own, setOwn] = useState(false);
@@ -53,7 +58,21 @@ export default function DrawStudio() {
     return () => clearTimeout(timer);
   }, [spec]);
 
-  const change = (next: State, remember = true) => { if (remember) setPast((list) => [...list.slice(-40), state]); setState(next); };
+  const mark = () => { setPast((list) => [...list.slice(-80), state]); setAhead([]); };
+  const change = (next: State, remember = true) => { if (remember) mark(); setState(next); };
+  const undo = () => { if (!past.length) return; setAhead([state, ...ahead]); setState(past[past.length - 1]); setPast(past.slice(0, -1)); };
+  const redo = () => { if (!ahead.length) return; setPast([...past, state]); setState(ahead[0]); setAhead(ahead.slice(1)); };
+  const steps = useRef({ undo, redo });
+  useEffect(() => { steps.current = { undo, redo }; });
+  useEffect(() => {
+    const press = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || (event.target as Element).closest?.('input,textarea,select')) return;
+      const key = event.key.toLowerCase();
+      if (key === 'z') { event.preventDefault(); if (event.shiftKey) steps.current.redo(); else steps.current.undo(); } else if (key === 'y') { event.preventDefault(); steps.current.redo(); }
+    };
+    document.addEventListener('keydown', press);
+    return () => document.removeEventListener('keydown', press);
+  }, []);
   const show = () => requestAnimationFrame(() => stage.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
   const say = (said: string) => {
     if (!said) return;
@@ -81,8 +100,8 @@ export default function DrawStudio() {
       <div ref={stage} className="draw-stage-top">
         {own ? <OwnShape onBack={() => setOwn(false)} /> : spec
           ? <Studio key={spec.model} spec={spec} notes={notes} hint={hint} asked={asked}
-              setSpec={(next, remember) => change({ ...state, spec: next, hint: '' }, remember)} mark={() => setPast((list) => [...list.slice(-40), state])}
-              undo={past.length ? () => { setState(past[past.length - 1]); setPast(past.slice(0, -1)); } : undefined}
+              setSpec={(next, remember) => change({ ...state, spec: next, hint: '' }, remember)} mark={mark}
+              undo={past.length ? undo : undefined} redo={ahead.length ? redo : undefined}
               startAgain={() => { change(empty); setText(''); }} />
           : <Starts onPick={(model) => { change({ ...empty, spec: { model: model.id, sizes: startSizes(model), units: 1 } }); setText(''); setLost(''); show(); }} onOwn={() => { setOwn(true); setLost(''); show(); }} />}
       </div>
@@ -130,27 +149,40 @@ function Starts({ onPick, onOwn }: { onPick: (model: Model) => void; onOwn: () =
   );
 }
 
-function Studio({ spec, setSpec, mark, undo, notes, hint, asked, startAgain }: { spec: Spec; setSpec: (spec: Spec, remember?: boolean) => void; mark: () => void; undo?: () => void; notes: string[]; hint: string; asked: string; startAgain: () => void }) {
+function Studio({ spec, setSpec, mark, undo, redo, notes, hint, asked, startAgain }: { spec: Spec; setSpec: (spec: Spec, remember?: boolean) => void; mark: () => void; undo?: () => void; redo?: () => void; notes: string[]; hint: string; asked: string; startAgain: () => void }) {
   const router = useRouter();
   const model = findModel(spec.model) ?? models[0];
-  const drawing = useMemo(() => draw(model, spec.sizes, spec.units, spec.holes), [model, spec]);
+  const drawing = useMemo(() => draw(model, spec.sizes, spec.units, spec.holes, spec.edits), [model, spec]);
   const [tab, setTab] = useState<(typeof tabs)[number]>('3D');
   const [team, setTeam] = useState(false);
   const [apart, setApart] = useState(false);
-  const [picked, setPicked] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [view, setView] = useState<View>(['table', 'plate'].includes(model.id) ? 'top' : 'front');
+  const [full, setFull] = useState(false);
   const [copied, setCopied] = useState(false);
   const pulled = useRef(false);
   const inBrowser = useSyncExternalStore(never, () => true, () => false);
   const lines = useMemo(() => drawing.pieces.flatMap((piece) => (piece.line ? [piece.line] : [])), [drawing]);
   const order = useMemo(() => quoteOrder(lines, { primer: false, delivery: 'collect', shared: true }), [lines]);
-  const strength = holds(model, spec.sizes);
+  const byHand = changedFrame(spec.edits);
+  const strength = byHand ? null : holds(model, spec.sizes);
+  const slow = useDeferredValue(drawing);
+  const barred = ['guard', 'railing', 'gate'].includes(model.id);
+  const widest = useMemo(() => (barred && hasEdits(spec.edits) ? widestOpening(slow) : null), [barred, slow, spec.edits]);
   const weak = Boolean(strength && spec.load && strength.kg < spec.load);
   const hasBoard = drawing.pieces.some((piece) => piece.material === 'wood');
-  const payable = lines.length > 0 && !drawing.engineer && !weak && canOrder(order, lines.length);
+  // A bar or shape across both leaves would weld a double gate shut.
+  const shut = model.id === 'gate' && spec.sizes.leaves === 2 ? [...new Set((spec.edits?.items ?? []).filter((item) => { const rect = itemRect(item, 'front'); return rect.x < spec.sizes.width / 2 - 10 && rect.x + rect.w > spec.sizes.width / 2 + 10; }).map((item) => `${nameOf(item)} joins the two leaves, so the gate will not open.`))] : [];
+  const payable = lines.length > 0 && !shut.length && !drawing.engineer && !weak && canOrder(order, lines.length) && toQuery(spec).length < 1700; // a longer drawing goes to the team with its files
   const whole = drawing.pieces.length === 1; // one cut part, nothing to weld
-  const remarks = [hint, ...notes, ...(weak ? [`Too weak for ${spec.load}kg. Make it shorter, or ask us.`] : []), ...drawing.checks].filter(Boolean);
-  const chosen = drawing.pieces.find((piece) => piece.key === picked);
-  const flat = model.id === 'plate' ? drawing.pieces[0].flat : undefined;
+  const loose = [...new Set(drawing.loose.map((id) => drawing.parts.find((part) => part.id === id)?.label ?? ''))].filter(Boolean);
+  const remarks = [hint, ...notes, ...shut, ...loose.map((label) => `${label}: something here is not joined to the rest.`), ...(widest ? [`Widest opening: ${widest.d}mm.${widest.d > 100 && model.id !== 'gate' ? ' A small child can get through more than 100mm.' : ''}`] : []), ...(byHand && holds(model, spec.sizes) ? ['Changed by hand, so its strength is not estimated.'] : []), ...(weak ? [`Too weak for ${spec.load}kg. Make it shorter, or ask us.`] : []), ...drawing.checks.filter((check) => !(widest && check.startsWith('Clear gap')))].filter(Boolean);
+  const here = picked.filter((id) => drawing.parts.some((part) => part.id === id) || itemOf(spec.edits ?? {}, id));
+  const pieceId = drawing.solids.find((solid) => solid.part === here[0])?.piece;
+  const chosen = here.length === 1 ? drawing.pieces.find((piece) => piece.key === pieceId) : undefined;
+  const folded = drawing.solids.some((solid) => solid.seam);
+  const flat = folded ? drawing.pieces[0].flat : undefined;
+  const setEdits = (edits: Edits, remember = true) => setSpec({ ...spec, edits: hasEdits(edits) ? edits : undefined }, remember);
   const name = `${spec.units > 1 ? `${spec.units} ${model.many}` : model.name}, ${model.order.map((key) => spec.sizes[key]).join(' x ')}mm`;
   const file = `Qutlas ${model.name.toLowerCase()} ${model.order.map((key) => spec.sizes[key]).join('x')}`;
 
@@ -158,27 +190,37 @@ function Studio({ spec, setSpec, mark, undo, notes, hint, asked, startAgain }: {
   const change = (key: string, value: number, remember = true) => {
     let sizes = settle(model, { ...spec.sizes, [key]: value });
     if (spec.load && !['tube', 'thickness'].includes(key)) sizes = strongEnough(model.id, sizes, spec.load);
+    const edits = spec.edits && stretch(spec.edits, draw(model, spec.sizes, 1), draw(model, sizes, 1));
     const moved = key === 'holes' ? undefined : spec.holes?.map((hole) => (key === 'hole' ? { ...hole, d: sizes.hole } : hole));
     const cut = moved && draw(model, sizes, 1, moved).pieces[0];
-    setSpec({ ...spec, sizes, holes: cut?.flat && !crowded(cut.flat, sizes.thickness) ? moved : undefined }, remember);
+    setSpec({ ...spec, sizes, edits, holes: cut?.flat && !crowded(cut.flat, sizes.thickness) ? moved : undefined }, remember);
+  };
+  // A plate's own holes become ones you can move, copy and remove like anything else.
+  const startEdit = () => {
+    if (model.id !== 'plate' || !drawing.pieces[0]?.flat?.holes.length || (!spec.sizes.holes && !spec.holes)) return;
+    const base = draw(model, spec.sizes, 1, spec.holes).pieces[0].flat!.holes;
+    const from = (spec.edits?.items ?? []).reduce((most, item) => Math.max(most, Number(item.id.slice(1))), 0);
+    const holes = base.map((hole, i): Item => ({ id: `+${from + i + 1}`, type: 'shape', shape: 'circle', view: 'top', x: hole.y, y: hole.x, z: spec.sizes.thickness / 2, w: hole.d, h: hole.d, t: 5, cut: true }));
+    setSpec({ ...spec, sizes: { ...spec.sizes, holes: 0 }, holes: undefined, edits: { ...spec.edits, items: [...(spec.edits?.items ?? []), ...holes] } });
   };
   const mustHold = (value: number) => setSpec({ ...spec, load: value || undefined, sizes: value ? strongEnough(model.id, spec.sizes, value) : spec.sizes });
   const makePdf = () => pdf(drawingPages({ ...drawing, checks: [...remarks.slice(hint ? 1 : 0), ...(strength ? [strengthWords(strength)] : [])] }, { title: name, about: model.params.filter((param) => !model.order.includes(param.key) && !(spec.holes && param.key === 'holes')).map((param) => `${param.label} ${shown(param, spec.sizes[param.key])}`).join(', '), date: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date()) }));
 
   const orderThis = () => {
     try {
-      const read = <T,>(key: string) => JSON.parse(window.localStorage.getItem(key) || 'null') as T | null;
-      const saved = read<{ lines?: CutLine[]; options?: Partial<OrderOptions> }>(CUT_LIST);
-      const before = (read<CutLine[]>(DRAWN) ?? []).map((line) => JSON.stringify(line));
-      const kept = (saved?.lines ?? []).filter((line) => {
-        const at = before.indexOf(JSON.stringify(line));
-        if (at >= 0) before.splice(at, 1);
-        return at < 0 && lineErrors(line).length === 0;
-      });
+      const saved = JSON.parse(window.localStorage.getItem(CUT_LIST) || 'null') as { lines?: CutLine[]; options?: Partial<OrderOptions> } | null;
+      let kept = (saved?.lines ?? []).filter((line) => lineErrors(line).length === 0);
+      // Ordering the same thing again after a change replaces it.
+      const list = waiting().filter((item) => without(kept, item.lines));
+      const old = list.find((item) => item.model === model.id);
+      if (old) kept = without(kept, old.lines) ?? kept;
+      const next = [...list.filter((item) => item !== old), { model: model.id, url: `${window.location.origin}${window.location.pathname}?${toQuery(spec)}`, lines }];
+      if (next.reduce((sum, item) => sum + item.url.length + 1, 0) > roomForLinks) { setTeam(true); return; }
+      keepWaiting(next);
       window.localStorage.setItem(CUT_LIST, JSON.stringify({ lines: [...kept, ...lines], options: { primer: false, delivery: 'collect', ...saved?.options, shared: true } }));
-      window.localStorage.setItem(DRAWN, JSON.stringify(lines));
     } catch {
-      // storage blocked: the steel page opens empty
+      setTeam(true); // storage blocked: the drawing goes to the team instead of getting lost
+      return;
     }
     router.push('/materials/steel/');
   };
@@ -192,26 +234,30 @@ function Studio({ spec, setSpec, mark, undo, notes, hint, asked, startAgain }: {
 
   return (
     <>
-      <div className="draw-studio">
+      <div className={full ? 'draw-studio is-full' : 'draw-studio'}>
         <div className="draw-stage">
           <div className="draw-tabs">
-            {tabs.map((item) => <button key={item} type="button" aria-pressed={tab === item} onClick={() => setTab(item)}>{item}</button>)}
-            <button type="button" className="draw-undo" onClick={undo} disabled={!undo} aria-label="Undo"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 5 3.5 9.5 8 14M4 9.5h10a5.5 5.5 0 0 1 0 11h-3" /></svg></button>
+            {tabs.map((item) => <button key={item} type="button" aria-pressed={tab === item} onClick={() => { if (item === 'Edit') startEdit(); setTab(item); if (item !== 'Edit') setFull(false); }}>{item}</button>)}
+            <span className="draw-steps">
+              <button type="button" onClick={undo} disabled={!undo} aria-label="Undo"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 5 3.5 9.5 8 14M4 9.5h10a5.5 5.5 0 0 1 0 11h-3" /></svg></button>
+              <button type="button" onClick={redo} disabled={!redo} aria-label="Redo"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m16 5 4.5 4.5L16 14M20 9.5H10a5.5 5.5 0 0 0 0 11h3" /></svg></button>
+            </span>
           </div>
           {tab === '3D' && (
             <div className="draw-3d-wrap">
-              <Model3D drawing={drawing} name={name} shape={model.id} picked={picked} apart={apart} onPick={setPicked}
+              <Model3D drawing={drawing} name={name} shape={model.id} picked={here} apart={apart} onPick={(id) => setPicked(id && !folded ? [id] : [])}
                 handles={model.pull.map((key) => (key ? { key, label: model.params.find((param) => param.key === key)!.label, value: spec.sizes[key] } : null))}
                 onPull={(key, value) => { if (!pulled.current) { mark(); pulled.current = true; } change(key, value, false); }} onPulled={() => { pulled.current = false; }}>
                 <Picture art={pictureArt(drawing, { x: 8, y: 8, w: 84, h: 64 })} box={{ x: 0, y: 0, w: 100, h: 80 }} />
               </Model3D>
-              {chosen && <p className="draw-chosen" role="status"><strong>{chosen.label}</strong>{chosen.size}, {chosen.quantity} needed</p>}
-              {drawing.solids.length > 1 && !drawing.solids.some((solid) => solid.seam) && !chosen && <button type="button" className="draw-apart" aria-pressed={apart} onClick={() => setApart(!apart)}>{apart ? 'Put together' : 'Take apart'}</button>}
+              {chosen && <p className="draw-chosen" role="status"><strong>{drawing.parts.find((part) => part.id === here[0])?.label}</strong>{chosen.size}</p>}
+              {drawing.solids.length > 1 && !folded && !chosen && <button type="button" className="draw-apart" aria-pressed={apart} onClick={() => setApart(!apart)}>{apart ? 'Put together' : 'Take apart'}</button>}
             </div>
           )}
-          {tab === 'Drawing' && (flat
-            ? <HoleEditor flat={flat} thickness={spec.sizes.thickness} size={spec.sizes.hole} onChange={(holes) => setSpec({ ...spec, holes: holes.map((hole) => ({ ...hole, x: Math.round(hole.x), y: Math.round(hole.y) })) })} />
-            : <div className="draw-views">{(['front', 'side', 'top'] as View[]).map((view) => <Sheet key={view} drawing={drawing} view={view} />)}</div>)}
+          {tab === 'Edit' && (flat
+            ? <HoleEditor flat={flat} thickness={spec.sizes.thickness} size={spec.sizes.hole ?? 10} onChange={(holes) => setSpec({ ...spec, holes: holes.map((hole) => ({ ...hole, x: Math.round(hole.x), y: Math.round(hole.y) })) })} />
+            : <Editor drawing={drawing} edits={spec.edits ?? {}} view={view} setView={setView} chosen={here} setChosen={setPicked} onChange={setEdits} mark={mark} full={full} onFull={() => setFull(!full)} widest={widest} />)}
+          {tab === 'Drawing' && <div className="draw-views">{(['front', 'side', 'top'] as View[]).map((view) => <Sheet key={view} drawing={drawing} view={view} />)}</div>}
           {tab === 'Cut list' && (
             <div className="draw-list"><table>
               <thead><tr><th>Part</th><th>Size</th><th>How many</th></tr></thead>
@@ -228,12 +274,13 @@ function Studio({ spec, setSpec, mark, undo, notes, hint, asked, startAgain }: {
         </div>
 
         <div className="draw-side">
-          <h2>{model.name}</h2>
+          {here.length > 0 && !folded && (tab === 'Edit' || tab === '3D') && <Inspect key={here.join()} drawing={drawing} edits={spec.edits ?? {}} ids={here} view={view} onChange={setEdits} setChosen={setPicked} />}
+          {(!here.length || folded || !(tab === 'Edit' || tab === '3D')) && <><h2>{model.name}</h2>
           <div className="draw-sizes">
-            {model.params.filter((param) => !(param.key === 'holes' && spec.holes) && !(spec.sizes.shape === 1 && ['width', 'corner'].includes(param.key))).map((param) => <Size key={param.key} param={param.key === 'length' && spec.sizes.shape === 1 ? { ...param, label: 'Across' } : param} value={spec.sizes[param.key]} onChange={(value) => change(param.key, value)} />)}
+            {model.params.filter((param) => !(param.key === 'hole' && !spec.sizes.holes && !spec.holes)).filter((param) => !(param.key === 'holes' && spec.holes) && !(spec.sizes.shape === 1 && ['width', 'corner'].includes(param.key))).map((param) => <Size key={param.key} param={param.key === 'length' && spec.sizes.shape === 1 ? { ...param, label: 'Across' } : param} value={spec.sizes[param.key]} onChange={(value) => change(param.key, value)} />)}
             <Size param={{ key: 'units', label: 'How many', min: 1, max: 500, step: 1, start: 1 }} value={spec.units} onChange={(value) => setSpec({ ...spec, units: Math.min(500, Math.max(1, Math.round(value))) })} />
             {strength && <Size param={{ key: 'load', label: 'Must hold', min: 0, max: 100000, step: 10, start: 0 }} unit="kg" value={spec.load ?? 0} blank onChange={(value) => mustHold(Math.min(100000, Math.max(0, Math.round(value))))} />}
-          </div>
+          </div></>}
           {strength && !weak && <p className="draw-strong"><strong>{strengthWords(strength).split('. ')[0]}.</strong> Our estimate, not an engineer&apos;s check.</p>}
           {remarks.length > 0 && <ul className="draw-notes">{remarks.map((note) => <li key={note}>{note}</li>)}</ul>}
           {drawing.engineer && <p className="draw-engineer">{drawing.engineer}</p>}
@@ -286,7 +333,7 @@ function Sheet({ drawing, view }: { drawing: Drawing; view: View }) {
 
 const shown = (param: Param, value: number) => (param.names ? param.names[param.choices!.indexOf(value)] : `${value}${param.unit ?? ''}`).toLowerCase();
 
-function Size({ param, value, unit = param.unit, blank = false, onChange }: { param: Param; value: number; unit?: string; blank?: boolean; onChange: (value: number) => void }) {
+export function Size({ param, value, unit = param.unit, blank = false, onChange }: { param: Param; value: number; unit?: string; blank?: boolean; onChange: (value: number) => void }) {
   const [typed, setTyped] = useState<string | null>(null);
   if (param.choices) return <Field label={param.label}><select value={value} onChange={(event) => onChange(Number(event.target.value))}>{param.choices.map((choice, index) => <option key={choice} value={choice}>{param.names ? param.names[index] : `${choice} mm`}</option>)}</select></Field>;
   const done = () => { if (typed !== null && (Number(typed) > 0 || typed === '0' || (blank && typed === ''))) onChange(Number(typed)); setTyped(null); };

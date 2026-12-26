@@ -60,6 +60,7 @@ export function stepFile(drawing: Drawing, name: string, date: Date) {
     walls(solid.face ?? [[0, 0], [a, 0], [a, b], [0, b]], false);
     const t = solid.hollow;
     if (t) walls([[t, t], [a - t, t], [a - t, b - t], [t, b - t]], true);
+    for (const loop of solid.inner ?? []) walls([...loop].reverse(), true); // openings run the other way round
     for (const hole of solid.holes ?? []) {
       const r = hole.d / 2;
       const start = (top: boolean) => place(hole.x + r, hole.y, top);

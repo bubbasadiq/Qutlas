@@ -27,7 +27,7 @@ function threshold(light: Float32Array) {
 }
 
 // `pixels` is RGBA. Dark on light is the shape, unless `swap` says otherwise.
-export function trace(pixels: Uint8ClampedArray, w: number, h: number, swap = false): Trace {
+export function trace(pixels: Uint8ClampedArray, w: number, h: number, swap = false, off = 0.45): Trace {
   const light = new Float32Array(w * h);
   for (let i = 0; i < w * h; i += 1) { const a = pixels[i * 4 + 3] / 255; light[i] = (0.299 * pixels[i * 4] + 0.587 * pixels[i * 4 + 1] + 0.114 * pixels[i * 4 + 2]) * a + 255 * (1 - a); }
   const level = threshold(light);
@@ -60,7 +60,7 @@ export function trace(pixels: Uint8ClampedArray, w: number, h: number, swap = fa
     if (loop.length > 5) raw.push(loop);
   }
   const smallest = w * h * 0.00015;
-  const kept = raw.filter((loop) => Math.abs(areaOf(loop)) > smallest).map((loop) => simpler(loop, 0.45)).filter((loop) => loop.length > 2);
+  const kept = raw.filter((loop) => Math.abs(areaOf(loop)) > smallest).map((loop) => simpler(loop, off)).filter((loop) => loop.length > 2);
   if (!kept.length) return { width: 0, height: 0, loops: [], parts: 0 };
   const xs = kept.flatMap((loop) => loop.map((p) => p[0]));
   const ys = kept.flatMap((loop) => loop.map((p) => p[1]));

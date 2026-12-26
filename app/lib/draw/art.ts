@@ -1,24 +1,26 @@
 // Turns a drawing into lines, shapes and words. The screen and the PDF draw the same list, so they always match.
-import { cornersOf, type Drawing, type Flat, type Solid, type Vec } from './models.ts';
+import earcut from 'earcut';
+import { cornersOf, type Drawing, type Flat, type Solid, type Vec, type View } from './models.ts';
+
+export type { View };
 
 export type Point = [number, number];
 export type Art =
   | { k: 'poly'; pts: Point[]; fill?: string; stroke?: string; w?: number; open?: boolean; dash?: boolean }
+  | { k: 'path'; loops: Point[][]; fill?: string; stroke?: string; w?: number }
   | { k: 'circle'; x: number; y: number; r: number; fill?: string; stroke?: string; w?: number }
   | { k: 'text'; x: number; y: number; s: string; size: number; anchor?: 'start' | 'middle' | 'end'; turn?: boolean; bold?: boolean; fill?: string };
-export type View = 'front' | 'side' | 'top';
 export type Box = { x: number; y: number; w: number; h: number };
 
 export const ink = { line: '#14152e', dim: '#2a2a72', quiet: '#4f5667' };
 const tones = { steel: ['#eef2f5', '#c3ccd5', '#93a0ad'], wood: ['#f0dcbc', '#dcbd90', '#bf9a68'], panel: ['#3b3f8f', '#2a2a72', '#1d1d57'] } as const;
 
 const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const unit = (a: Vec): Vec => { const n = Math.hypot(...a) || 1; return [a[0] / n, a[1] / n, a[2] / n]; };
 const mix = (a: Vec, b: Vec, t: number): Vec => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
 // One flat side of a part. `real` marks the edges to draw: cuts made only to sort the sides out are never drawn.
-type Side = { pts: Vec[]; real: boolean[]; normal: Vec; off: number; fill: string; hole?: boolean };
+type Side = { face: object; pts: Vec[]; real: boolean[]; normal: Vec; off: number; fill: string; hole?: boolean };
 type Camera = { eye: Vec; right: Vec; up: Vec };
 const cameras: Record<View | 'picture', Camera> = {
   front: { eye: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] },
@@ -32,33 +34,49 @@ function sidesOf(solid: Solid, { eye }: Camera, flatView: boolean): Side[] {
   const { at, u, v, w } = solid;
   const U = unit(u);
   const V = unit(v);
-  const face: Point[] = solid.face ?? [[0, 0], [Math.hypot(...u), 0], [Math.hypot(...u), Math.hypot(...v)], [0, Math.hypot(...v)]];
+  const W = unit(w);
+  const outer: Point[] = solid.face ?? [[0, 0], [Math.hypot(...u), 0], [Math.hypot(...u), Math.hypot(...v)], [0, Math.hypot(...v)]];
   const place = ([x, y]: Point, far: boolean): Vec => [0, 1, 2].map((i) => at[i] + U[i] * x + V[i] * y + (far ? w[i] : 0)) as Vec;
-  const near = face.map((point) => place(point, false));
-  const far = face.map((point) => place(point, true));
-  const middle = [0, 1, 2].map((i) => [...near, ...far].reduce((sum, p) => sum + p[i], 0) / (2 * near.length)) as Vec;
-  const round = face.length > 8;
+  const [light, mid, dark] = tones[solid.material];
+  const shade = (n: Vec) => (flatView ? (solid.material === 'panel' ? mid : light) : n[1] > 0.6 ? light : n[0] > -n[2] ? dark : mid);
   const out: Side[] = [];
-  const add = (pts: Vec[], real: boolean[], rings: Vec[][] = []) => {
-    let normal = unit(cross([pts[1][0] - pts[0][0], pts[1][1] - pts[0][1], pts[1][2] - pts[0][2]], [pts[2][0] - pts[1][0], pts[2][1] - pts[1][1], pts[2][2] - pts[1][2]]));
-    if (dot(normal, [pts[0][0] - middle[0], pts[0][1] - middle[1], pts[0][2] - middle[2]]) < 0) normal = [-normal[0], -normal[1], -normal[2]];
-    if (dot(normal, eye) < 0.001) return;
-    const [light, mid, dark] = tones[solid.material];
-    const fill = flatView ? (solid.material === 'panel' ? mid : light) : normal[1] > 0.6 ? light : normal[0] > -normal[2] ? dark : mid;
-    out.push({ pts, real, normal, off: dot(normal, pts[0]), fill });
-    for (const ring of rings) out.push({ pts: ring, real: ring.map(() => true), normal, off: dot(normal, pts[0]), fill: flatView ? '#ffffff' : '#4f5667', hole: true });
-  };
-  const rings = (isFar: boolean) => (solid.holes ?? []).map((hole) => Array.from({ length: 24 }, (_, i) => place([hole.x + (hole.d / 2) * Math.cos((i * Math.PI) / 12), hole.y + (hole.d / 2) * Math.sin((i * Math.PI) / 12)], isFar)));
-  const caps = face.map((_, i) => !solid.seam || i % 2 === 1);
-  add(near, caps, rings(false));
-  add(far, caps, rings(true));
-  face.forEach((_, i) => {
-    const j = (i + 1) % face.length;
+  for (const far of [false, true]) {
+    const normal: Vec = far ? W : [-W[0], -W[1], -W[2]];
+    if (dot(normal, eye) < 0.001) continue;
+    const off = dot(normal, place([0, 0], far));
+    const fill = shade(normal);
+    const face = {};
+    for (const { pts, real } of plainPieces(outer, solid.inner ?? [])) out.push({ face, pts: pts.map((p) => place(p, far)), real: solid.seam ? real.map((_, i) => i % 2 === 1) : real, normal, off, fill });
+    for (const hole of solid.holes ?? []) {
+      const pts = Array.from({ length: 24 }, (_, i) => place([hole.x + (hole.d / 2) * Math.cos((i * Math.PI) / 12), hole.y + (hole.d / 2) * Math.sin((i * Math.PI) / 12)], far));
+      out.push({ face: {}, pts, real: pts.map(() => true), normal, off, fill: flatView ? '#ffffff' : '#4f5667', hole: true });
+    }
+  }
+  for (const loop of [outer, ...(solid.inner ?? [])]) loop.forEach((a, i) => {
     if (solid.seam && i % 2 === 0) return; // between two slices of the same bend
-    const long = !round && !solid.seam;
-    add([near[i], near[j], far[j], far[i]], [true, long, true, long]);
+    const b = loop[(i + 1) % loop.length];
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const normal = unit([0, 1, 2].map((k) => U[k] * dy - V[k] * dx) as Vec);
+    if (dot(normal, eye) < 0.001) return;
+    // A line down each corner, but not down the many small steps of a curve.
+    const sharp = (p: Point, q: Point, r: Point) => { const t = Math.atan2(r[1] - q[1], r[0] - q[0]) - Math.atan2(q[1] - p[1], q[0] - p[0]); return !solid.seam && Math.abs(Math.atan2(Math.sin(t), Math.cos(t))) > 0.35; };
+    const before = loop[(i - 1 + loop.length) % loop.length];
+    const after = loop[(i + 2) % loop.length];
+    out.push({ face: {}, pts: [place(a, false), place(b, false), place(b, true), place(a, true)], real: [true, sharp(a, b, after), true, sharp(before, a, b)], normal, off: dot(normal, place(a, false)), fill: shade(normal) });
   });
   return out;
+}
+
+// A face as pieces with no dents or openings, which is what the painting below needs. Only edges of the real shape are drawn.
+function plainPieces(outer: Point[], inner: Point[][]): { pts: Point[]; real: boolean[] }[] {
+  const turns = outer.map((p, i) => { const q = outer[(i + 1) % outer.length]; const r = outer[(i + 2) % outer.length]; return (q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0]); });
+  if (!inner.length && turns.every((turn) => turn > -1e-6)) return [{ pts: outer, real: outer.map(() => true) }];
+  const all = [outer, ...inner];
+  const points = all.flat();
+  const starts = all.reduce<number[]>((list, loop) => [...list, list[list.length - 1] + loop.length], [0]);
+  const edges = new Set(all.flatMap((loop, n) => loop.map((_, i) => [starts[n] + i, starts[n] + ((i + 1) % loop.length)].sort((a, b) => a - b).join())));
+  const cut = earcut(points.flat(), starts.slice(1, -1));
+  return Array.from({ length: cut.length / 3 }, (_, i) => { const ids = [cut[i * 3], cut[i * 3 + 1], cut[i * 3 + 2]]; return { pts: ids.map((id) => points[id]), real: ids.map((id, k) => edges.has([id, ids[(k + 1) % 3]].sort((a, b) => a - b).join())) }; });
 }
 
 // Puts the sides in painting order, cutting any that pass through each other (a binary space partition).
@@ -134,12 +152,17 @@ function pickRoot(sides: Side[]) {
 function paint(drawing: Drawing, view: View | 'picture', place: (p: Vec) => Point, line: number): Art[] {
   const camera = cameras[view];
   const art: Art[] = [];
+  // A face in several pieces gets its lines last, so no piece paints over them.
+  let face: object | null = null;
+  let edges: Art[] = [];
   for (const side of inOrder(drawing.solids.flatMap((solid) => sidesOf(solid, camera, view !== 'picture')))) {
+    if (side.face !== face) { art.push(...edges); edges = []; face = side.face; }
     const pts = side.pts.map(place);
     if (side.real.every(Boolean)) { art.push({ k: 'poly', pts, fill: side.fill, stroke: ink.line, w: line }); continue; }
     art.push({ k: 'poly', pts, fill: side.fill, stroke: side.fill, w: line * 0.6 });
-    side.real.forEach((real, i) => { if (real) art.push({ k: 'poly', open: true, pts: [pts[i], pts[(i + 1) % pts.length]], stroke: ink.line, w: line }); });
+    side.real.forEach((real, i) => { if (real) edges.push({ k: 'poly', open: true, pts: [pts[i], pts[(i + 1) % pts.length]], stroke: ink.line, w: line }); });
   }
+  art.push(...edges);
   return art;
 }
 
@@ -164,6 +187,9 @@ function upright(x: number, y1: number, y2: number, label: string, size: number)
     { k: 'text', x: x - size * 0.5, y: (y1 + y2) / 2, s: label, size, anchor: 'middle', turn: true, fill: ink.dim },
   ];
 }
+
+// A view in real millimetres, up being negative, for the editor to zoom and pan over.
+export const plainView = (drawing: Drawing, view: View) => paint(drawing, view, flatten(cameras[view]), 1);
 
 export function viewSize(drawing: Drawing, view: View): Point {
   const [x, y, z] = drawing.span;
@@ -232,7 +258,7 @@ export function flatArt(flat: Flat, box: Box, size: number): Art[] {
   const { scale, x0, y0 } = flatPlace(flat, box, size);
   const P = (x: number, y: number): Point => [x0 + x * scale, y0 + (flat.height - y) * scale];
   return [
-    { k: 'poly', pts: flat.outline.map(([x, y]) => P(x, y)), fill: '#f1f4f6', stroke: ink.line, w: size * 0.09 },
+    { k: 'path', loops: (flat.loops ?? [flat.outline]).map((loop) => loop.map(([x, y]) => P(x, y))), fill: '#f1f4f6', stroke: ink.line, w: size * 0.09 },
     ...flat.bends.map(([x1, y1, x2, y2]): Art => ({ k: 'poly', open: true, dash: true, pts: [P(x1, y1), P(x2, y2)], stroke: ink.dim, w: size * 0.09 })),
     ...flat.holes.map((hole): Art => { const [x, y] = P(hole.x, hole.y); return { k: 'circle', x, y, r: (hole.d / 2) * scale, fill: '#ffffff', stroke: ink.line, w: size * 0.09 }; }),
     ...across(x0, x0 + flat.width * scale, y0 - size * 0.9, say(flat.width), size),

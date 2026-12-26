@@ -17,7 +17,12 @@ export function cuttingFile(pieces: Piece[]) {
   let x = 0;
   for (const piece of flatPieces(pieces)) {
     const { flat } = piece;
-    if (flat.disc) out.push(0, 'CIRCLE', 8, 'CUT', 10, n(x + flat.width / 2), 20, n(flat.width / 2), 30, 0, 40, n(flat.width / 2));
+    if (flat.loops) for (const loop of flat.loops) {
+      out.push(0, 'POLYLINE', 8, 'CUT', 66, 1, 10, 0, 20, 0, 30, 0, 70, 1);
+      for (const [px, py] of loop) out.push(0, 'VERTEX', 8, 'CUT', 10, n(x + px), 20, n(py), 30, 0);
+      out.push(0, 'SEQEND', 8, 'CUT');
+    }
+    else if (flat.disc) out.push(0, 'CIRCLE', 8, 'CUT', 10, n(x + flat.width / 2), 20, n(flat.width / 2), 30, 0, 40, n(flat.width / 2));
     else {
       out.push(0, 'POLYLINE', 8, 'CUT', 66, 1, 10, 0, 20, 0, 30, 0, 70, 1);
       const r = flat.corner ?? 0;
@@ -95,12 +100,13 @@ export function drawingPages(drawing: Drawing, sheet: Sheet): Art[][] {
 
   for (const piece of flatPieces(drawing.pieces)) {
     const { flat } = piece;
-    if (!flat.holes.length && !flat.bends.length && !flat.disc && !flat.corner && flat.outline.length === 4) continue;
+    if (!flat.holes.length && !flat.bends.length && !flat.disc && !flat.corner && !flat.loops && flat.outline.length === 4) continue;
     const side2 = 78;
     const lines = [
       `${piece.thickness}mm ${piece.material === 'steel' ? 'mild steel' : 'board'}, cut ${piece.quantity}`,
+      ...(flat.loops ? ['Cut to shape. Use the DXF file.'] : []),
       ...(flat.bends.length ? ['Shown flat. Dashed lines are bends.', ...flat.bends.map(([x1, y1, x2]) => (x1 === x2 ? `Bend ${one(x1)} from the left` : `Bend ${one(y1)} from the bottom`)), 'Each bend 90 degrees, inside radius = thickness.', 'Test one piece: bends vary by machine.'] : []),
-      ...(flat.holes.length ? [`${flat.holes.length} ${flat.holes.length === 1 ? 'hole' : 'holes'}, ${flat.holes[0].d}mm across`, 'Hole centres from the left, then the bottom:', ...flat.holes.map((hole) => `${one(hole.x)}, ${one(hole.y)}`)] : []),
+      ...(flat.holes.length ? [`${flat.holes.length} ${flat.holes.length === 1 ? 'hole' : 'holes'}. From the left, then the bottom:`, ...flat.holes.slice(0, 22).map((hole) => `${one(hole.x)}, ${one(hole.y)}, ${one(hole.d)}mm across`), ...(flat.holes.length > 22 ? ['The rest are in the cutting file.'] : [])] : []),
     ];
     pages.push([
       text(edge, edge + 6, piece.label.split(', ')[0], 6, { bold: true }),
@@ -215,6 +221,7 @@ export function pdf(pages: Art[][]): Uint8Array {
       const curve = (a: Point, b: Point, d: Point) => `${flip(a)} ${flip(b)} ${flip(d)} c`;
       return `${set}[] 0 d ${flip([x + r, y])} m ${curve([x + r, y + c], [x + c, y + r], [x, y + r])} ${curve([x - c, y + r], [x - r, y + c], [x - r, y])} ${curve([x - r, y - c], [x - c, y - r], [x, y - r])} ${curve([x + c, y - r], [x + r, y - c], [x + r, y])} ${paint(item.fill, item.stroke)}`;
     }
+    if (item.k === 'path') return `${set}[] 0 d ${item.loops.map((loop) => `${loop.map((point, i) => `${flip(point)} ${i ? 'l' : 'm'}`).join(' ')} h`).join(' ')} ${item.fill && item.stroke ? 'B*' : item.fill ? 'f*' : 'S'}`;
     return `${set}[${item.dash ? '5 3' : ''}] 0 d ${item.pts.map((point, i) => `${flip(point)} ${i ? 'l' : 'm'}`).join(' ')} ${paint(item.fill, item.stroke, item.open)}`;
   };
   const objects: string[] = [

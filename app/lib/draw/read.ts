@@ -1,8 +1,10 @@
 // Reads a request in plain words and turns it into a part and its sizes. No AI and no network, so it is instant and free.
+import { type ShapeName } from './shapes.ts';
 import { holds, strongEnough } from './strength.ts';
-import { findModel, models, settle, startSizes, type Model, type Hole, type Param, type Sizes } from './models.ts';
+import { addThing, hasEdits, partRects, remove, setItem, stretch, wholeRect } from './edit.ts';
+import { draw, findModel, models, settle, startSizes, type Model, type Edits, type Hole, type Param, type Sizes } from './models.ts';
 
-export type Spec = { model: string; sizes: Sizes; units: number; load?: number; holes?: Hole[] }; // load in kg; holes only when placed by hand
+export type Spec = { model: string; sizes: Sizes; units: number; load?: number; holes?: Hole[]; edits?: Edits }; // load in kg; holes only when placed by hand
 export type Reading =
   | { kind: 'drawn'; spec: Spec; limited: string[]; notes: string[] } // limited: sizes brought back to what can be made
   | { kind: 'unclear' } // a change with nothing we recognise in it
@@ -89,6 +91,9 @@ function readSizes(model: Model, source: string, from: Sizes, fresh: boolean) {
     take(/(?:rounded corners?|corners? rounded|radius)\s*(?:of|at)?\s*(\d+)(?:mm)?/, (m) => { got.corner = Number(m[1]); }) || take(/(\d+)mm\s*(?:corner )?radius/, (m) => { got.corner = Number(m[1]); }) || take(/rounded corners?|round corners?/, () => { got.corner = 10; if (got.shape === 1) delete got.shape; });
     take(new RegExp(`${NUM}${UNIT}\\s*(?:in )?(?:diameter|dia|across|round)`), (m) => { got.length = Number(m[1]) * (m[2] ? unitScale[m[2]] : 1); });
   }
+  if (has('rails')) take(/(\d+)\s*(?:cross|middle|support) (?:rails?|bars?|supports?)/, (m) => { got.rails = Number(m[1]); });
+  if (has('joint')) { if (/mitred?|mitered?|45 ?(?:degrees?)? corners?/.test(text)) got.joint = 1; else if (/square corners?|butt/.test(text)) got.joint = 0; }
+  if (has('corner') && !has('shape')) take(/(?:rounded corners?|corners? rounded|radius)\s*(?:of|at|to)?\s*(\d+)(?:mm)?/, (m) => { got.corner = Number(m[1]); }) || take(/(\d+)mm\s*(?:corner |rounded )?(?:radius|corners?)/, (m) => { got.corner = Number(m[1]); }) || take(/round(?:ed)? (?:the )?corners?/, () => { got.corner = 50; });
   if (has('top')) {
     if (/frame only|no top|without (?:a )?top|just the frame/.test(text)) got.top = 0;
     else if (/(steel|metal|sheet)\s*top|top (?:in|of) (?:steel|metal)/.test(text)) got.top = 2;
@@ -189,9 +194,60 @@ function findNamed(clean: string): Model | undefined {
 // Words that belong to the drawing we already have, not to a new part.
 const partOfDrawing: Record<string, string[]> = { cabinet: ['plate', 'frame'], rack: ['cabinet', 'plate', 'frame'], table: ['cabinet', 'plate', 'frame'], gate: ['guard', 'plate', 'frame'], guard: ['plate', 'frame'], railing: ['guard', 'plate', 'frame'], bracket: ['cabinet', 'plate'], box: ['plate'], plate: [], channel: ['plate'], bed: ['plate', 'frame'], tank: ['plate', 'frame', 'table'], solar: ['plate', 'frame'], frame: ['plate'] };
 
+// "with 3 diamonds", "add a star at the top", "cut a circle 60mm in the middle"
+type Extra = { shape: ShapeName; count: number; cut: boolean; upright?: boolean; bar?: boolean; size?: number; place: string };
+const shapeWords: [RegExp, ShapeName][] = [[/circles?|rings?/, 'circle'], [/diamonds?|lozenges?/, 'diamond'], [/triangles?/, 'triangle'], [/hexagons?/, 'hexagon'], [/stars?/, 'star'], [/hearts?/, 'heart'], [/crosses|cross(?! ?(?:rails?|bars?))/, 'cross'], [/arch(?:es)?/, 'arch'], [/moons?|crescents?/, 'moon'], [/leaf|leaves/, 'leaf'], [/flowers?/, 'flower'], [/c[- ]?scrolls?/, 'curl'], [/s?[- ]?scrolls?/, 'scroll'], [/waves?/, 'wave'], [/spears?|spikes?/, 'spear'], [/squares?|rectangles?|slots?/, 'square']];
+function takeExtras(clean: string, current: Spec | null): { rest: string; extras: Extra[]; drop: string | null } {
+  let rest = clean;
+  const extras: Extra[] = [];
+  let drop: string | null = null;
+  rest = rest.replace(/(?:remove|delete|take (?:out|off|away))\s+(?:the |all (?:the )?)?((?:[a-z]+ ){0,2}?(?:rails?|stretchers?|bars?|legs?|posts?|braces?|top|back|doors?|slats?|uprights?|frame sides?|sides?))\b/, (_, name) => { if (/shel/.test(name)) return _; drop = name.trim(); return ' '; });
+  for (const [word, shape] of shapeWords) {
+    const leaf = shape === 'leaf' ? '(?<!(?:2|1|single|double|two|one) )' : '';
+    rest = rest.replace(new RegExp(`((?:add|with|put|plus|and|cut(?: out)?|draw)\\s+)(?:(an?|\\d+)\\s+)?(?:(\\d+(?:\\.\\d+)?)(mm|cm|m|in)?\\s+)?${leaf}(?:${word.source})(?: shapes?)?(?:\\s+(?:of )?(\\d+(?:\\.\\d+)?)(mm|cm|m|in)?(?: (?:wide|big|across))?)?((?: cut)? ?(?:out )?(?:(?:in|at|on|to|near) (?:the )?)?(top|middle|centre|center|bottom|left|right)?)`), (whole, verb, many, a, au, b, bu, _tail, place) => {
+      if (shape === 'square' && !/cut|add/.test(verb)) return whole;
+      // "with scrolls 4m wide" is about the gate, not the scrolls.
+      const long = !a && b && Number(b) * (bu ? unitScale[bu] : Number(b) <= 12 ? 1000 : 1) > 600;
+      const value = a ?? (long ? undefined : b);
+      extras.push({ shape, count: Math.min(20, Number(many) || 1), cut: /cut/.test(whole), size: value ? Number(value) * unitScale[(a ? au : bu) ?? 'mm'] : undefined, place: place ?? '' });
+      return long ? ` ${b}${bu ?? ''} wide ` : ' ';
+    });
+  }
+  // More bars, once there is something to put them in.
+  if (current) rest = rest.replace(/add\s+(?:(an?|\d+)\s+)?(?:more |another |extra )?(upright|vertical|cross|horizontal)\s*(?:bars?|rails?|tubes?)?/, (_, many, way) => { extras.push({ shape: 'square', bar: true, upright: /up|vert/.test(way), count: Math.min(20, Number(many) || 1), cut: false, place: '' }); return ' '; });
+  return { rest, extras, drop };
+}
+
+function applyExtras(spec: Spec, extras: Extra[], drop: string | null): Spec {
+  const model = findModel(spec.model)!;
+  let edits = spec.edits ?? {};
+  const show = () => draw(model, spec.sizes, 1, spec.holes, edits);
+  if (drop) {
+    const name = drop.replace(/s$/, '');
+    edits = remove(edits, show().parts.filter((part) => part.label.toLowerCase().includes(name)).map((part) => part.id));
+  }
+  for (const extra of extras) {
+    const drawing = show();
+    const view = ['table', 'plate'].includes(model.id) ? 'top' : 'front';
+    const whole = wholeRect(drawing, view);
+    for (let n = 0; n < extra.count; n += 1) {
+      const along = (n + 1) / (extra.count + 1);
+      const x = whole.x + whole.w * (extra.count === 1 ? { left: 0.25, right: 0.75 }[extra.place] ?? 0.5 : along);
+      const y = whole.y + whole.h * ({ top: 0.8, bottom: 0.2 }[extra.place] ?? 0.5);
+      const cut = extra.cut || ['plate', 'cabinet'].includes(model.id) || (model.id === 'table' && !extra.bar);
+      const spot = extra.bar && !extra.upright ? { x: whole.x + whole.w / 2, y: whole.y + whole.h * along } : { x, y };
+      const added = addThing(edits, show(), view, extra.bar ? { type: 'bar', upright: Boolean(extra.upright) } : { type: 'shape', shape: extra.shape, cut }, spot);
+      edits = added.edits;
+      const made = edits.items!.find((item) => item.id === added.ids[0])!;
+      if (extra.size && made.type === 'shape') edits = setItem(edits, made.id, { w: extra.size, h: Math.round((extra.size * made.h) / made.w) });
+    }
+  }
+  return hasEdits(edits) ? { ...spec, edits } : spec;
+}
+
 export function readRequest(text: string, current: Spec | null = null): Reading {
-  const clean = tidy(text);
-  const named = nameModel(text);
+  const { rest: clean, extras, drop } = takeExtras(tidy(text), current);
+  const named = nameModel(clean);
   // A new thing we do not draw, or not in that material, is never forced into the drawing on screen.
   if (current && !named && (says.other.test(clean) || (findNamed(clean) && findNamed(clean)!.id !== current.model && !partOfDrawing[current.model]?.includes(findNamed(clean)!.id)))) return { kind: 'unknown' };
   const same = current && (!named || named.id === current.model || partOfDrawing[current.model]?.includes(named.id));
@@ -222,13 +278,15 @@ export function readRequest(text: string, current: Spec | null = null): Reading 
   const got = readSizes(model, clean, from, !same);
   if (model.id === 'tank' && 'litres' in got && !('side' in got)) got.side = got.litres <= 500 ? 1000 : got.litres <= 1000 ? 1300 : got.litres <= 2000 ? 1600 : 1800;
   const asked = loadIn(clean);
-  if (same && !Object.keys(got).length && units === null && asked === null) return { kind: 'unclear' };
+  if (same && !Object.keys(got).length && units === null && asked === null && !extras.length && !drop) return { kind: 'unclear' };
   let sizes = settle(model, { ...from, ...got });
   // Asked to hold a weight, it picks the steel for it.
   const load = asked ?? (same ? current.load : undefined);
   if (load && holds(model, sizes)) sizes = strongEnough(model.id, sizes, load);
   const limited = Object.entries(got).filter(([key, value]) => Math.abs(sizes[key] - value) > 0.6).map(([key]) => model.params.find((item) => item.key === key)!.label);
-  return { kind: 'drawn', spec: { model: model.id, sizes, units: units ?? (same ? current.units : 1), ...(load ? { load } : {}), ...(same && current.holes && !Object.keys(got).length ? { holes: current.holes } : {}) }, limited, notes: notesOn(clean, model) };
+  const before = same && current.edits ? stretch(current.edits, draw(model, current.sizes, 1), draw(model, sizes, 1)) : undefined;
+  const spec: Spec = { model: model.id, sizes, units: units ?? (same ? current.units : 1), ...(load ? { load } : {}), ...(same && current.holes && !Object.keys(got).length ? { holes: current.holes } : {}), ...(before ? { edits: before } : {}) };
+  return { kind: 'drawn', spec: applyExtras(spec, extras, drop), limited, notes: notesOn(clean, model) };
 }
 
 // What was asked for but is not in the drawing. Said out loud, so nobody orders thinking it was included.

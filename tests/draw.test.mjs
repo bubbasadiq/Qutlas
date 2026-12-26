@@ -3,6 +3,9 @@ import test from 'node:test';
 import { cuttingFile, cutListCsv, drawingPages, pdf } from '../app/lib/draw/files.ts';
 import { draw, findModel, models, startSizes } from '../app/lib/draw/models.ts';
 import { readRequest } from '../app/lib/draw/read.ts';
+import { addThing, asItem, even, gapsOf, itemRect, mirror, partRects, remove, repeat, setItem, setMove, shift, stretch } from '../app/lib/draw/edit.ts';
+import { widestOpening } from '../app/lib/draw/openings.ts';
+import { shapeList } from '../app/lib/draw/shapes.ts';
 import { fromQuery, toQuery } from '../app/lib/draw/link.ts';
 import { barPlans, sheetPlans } from '../app/lib/draw/nest.ts';
 import { stepFile } from '../app/lib/draw/step.ts';
@@ -140,4 +143,92 @@ test('a ring in a picture becomes one part with a hole in it', () => {
   assert.equal(found.loops.length, 2);
   assert.equal(found.parts, 1);
   assert.ok(Math.abs(found.width - 160) < 1.5);
+});
+
+const guard = findModel('guard');
+const plain = startSizes(guard);
+const edited = (edits, sizes = plain, model = guard) => draw(model, sizes, 1, undefined, edits);
+
+test('a moved bar goes where it was put, and the cut list follows', () => {
+  const before = edited({});
+  const at = (drawing, id) => partRects(drawing, 'front').get(id);
+  const moved = edited(shift({}, ['Bar~3'], 'front', 40, 0));
+  assert.equal(Math.round(at(moved, 'Bar~3').x - at(before, 'Bar~3').x), 40);
+  const shorter = edited(setMove({}, 'Bar~3', { run: 500 }));
+  assert.ok(shorter.pieces.some((piece) => piece.line?.length === 500 && piece.quantity === 1));
+  const fewer = edited(remove({}, ['Bar~3', 'Bar~4']));
+  const bars = (drawing) => drawing.pieces.find((piece) => piece.label === 'Bar').quantity;
+  assert.equal(bars(before) - bars(fewer), 2);
+});
+
+test('spacing evenly leaves equal gaps', () => {
+  const ids = ['Bar~1', 'Bar~2', 'Bar~3', 'Bar~4'];
+  const pushed = shift(shift({}, ['Bar~2'], 'front', 33, 0), ['Bar~3'], 'front', -21, 0);
+  const rects = partRects(edited(even(pushed, edited(pushed), ids, 'front')), 'front');
+  const gaps = ids.slice(1).map((id, i) => rects.get(id).x - rects.get(ids[i]).x - rects.get(ids[i]).w);
+  assert.ok(Math.max(...gaps) - Math.min(...gaps) < 0.3);
+});
+
+test('every shape can be added, copied, mirrored, priced and cut', () => {
+  for (const shape of shapeList) {
+    const one = addThing({}, edited({}), 'front', { type: 'shape', shape }, { x: 350, y: 600 });
+    const two = mirror(one.edits, edited(one.edits), one.ids, 'front');
+    const all = repeat(two.edits, edited(two.edits), one.ids, 'front', 2, 0, 200);
+    const drawing = edited(all.edits);
+    for (const piece of drawing.pieces) if (piece.line) assert.deepEqual(lineErrors(piece.line), [], `${shape} ${piece.size}`);
+    const [a, b] = [one.ids[0], two.ids[0]].map((id) => itemRect(all.edits.items.find((item) => item.id === id), 'front'));
+    assert.ok(Math.abs(a.x + a.w / 2 + b.x + b.w / 2 - 1200) < 0.5, shape);
+    assert.ok(!/NaN/.test(cuttingFile(drawing.pieces)) && !/NaN/.test(stepFile(drawing, 'x', new Date(0))), shape);
+  }
+});
+
+test('a cut-out leaves a hole in the plate, through letters too', () => {
+  const plate = findModel('plate');
+  const sizes = { ...startSizes(plate), length: 400, width: 300, holes: 0 };
+  const start = edited({}, sizes, plate);
+  const round = addThing({}, start, 'top', { type: 'shape', shape: 'circle', cut: true });
+  assert.equal(edited(round.edits, sizes, plate).pieces[0].flat.holes.length, 1);
+  const star = addThing({}, start, 'top', { type: 'shape', shape: 'star', cut: true });
+  assert.equal(edited(star.edits, sizes, plate).pieces[0].flat.loops.length, 2);
+  // An O would lose its middle, so it is bridged and the plate stays in one piece.
+  const ring = (r) => Array.from({ length: 24 }, (_, i) => [0.5 + r * Math.cos((i * Math.PI) / 12), 0.5 + r * Math.sin((i * Math.PI) / 12)]);
+  const letter = addThing({}, start, 'top', { type: 'shape', shape: 'own', text: 'O', cut: true, ratio: 1, loops: [ring(0.5), ring(0.3)] });
+  assert.equal(edited(letter.edits, sizes, plate).solids.length, 1);
+});
+
+test('the widest opening is found after bars are moved', () => {
+  assert.ok(Math.abs(widestOpening(edited({})).d - 110) <= 6);
+  const { d } = widestOpening(edited(remove({}, ['Bar~4'])));
+  assert.ok(Math.abs(d - 240) <= 8, String(d));
+});
+
+test('something added in mid air is pointed out', () => {
+  const small = addThing({}, edited({}), 'front', { type: 'shape', shape: 'star' }, { x: 210, y: 600 });
+  assert.deepEqual(edited(setItem(small.edits, small.ids[0], { w: 40, h: 40 })).loose, small.ids);
+  assert.deepEqual(edited(small.edits).loose, []);
+});
+
+test('hand changes survive a link and a new size', () => {
+  const made = addThing(shift({}, ['Bar~2'], 'front', 10, 0), edited({}), 'front', { type: 'shape', shape: 'own', text: 'A', ratio: 1, loops: [[[0, 0], [1, 0], [0.5, 1]]] });
+  const spec = { model: 'guard', sizes: plain, units: 1, edits: made.edits };
+  const back = fromQuery(new URLSearchParams(toQuery(spec)));
+  assert.deepEqual(edited(back.edits).pieces.map((piece) => piece.size), edited(made.edits).pieces.map((piece) => piece.size));
+  const wide = { ...plain, width: 2400 };
+  const grown = stretch(made.edits, edited({}), edited({}, wide));
+  assert.ok(Math.abs(grown.items[0].x - 1200) < 1);
+  assert.equal(fromQuery(new URLSearchParams('part=guard&by=not-real')).edits, undefined);
+});
+
+test('shapes can be asked for in words', () => {
+  const { spec } = read('window guard 1.2m x 1.2m with 3 diamonds');
+  assert.equal(spec.edits.items.length, 3);
+  assert.equal(read('add a star at the top', spec).spec.edits.items.length, 4);
+  assert.equal(read('table 1.5m x 700 with rounded corners 60mm').spec.sizes.corner, 60);
+  assert.equal(read('mitred corners', spec).spec.sizes.joint, 1);
+});
+
+test('gaps and copies are measured from the real edges', () => {
+  const gaps = gapsOf({ x: 100, y: 100, w: 50, h: 50, near: 0, far: 10 }, [{ x: 0, y: 0, w: 60, h: 400, near: 0, far: 10 }, { x: 200, y: 0, w: 20, h: 400, near: 50, far: 60 }]);
+  assert.deepEqual([gaps.left, gaps.right], [40, null]);
+  for (const model of models) for (const part of draw(model, startSizes(model), 1).parts) { const item = asItem(part); if (item && part.kind === 'tube') assert.equal(item.length, part.length); }
 });

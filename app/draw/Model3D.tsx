@@ -5,7 +5,7 @@ import type { Drawing, Solid } from '../lib/draw/models';
 import type * as Three from 'three';
 
 export type Handle = { key: string; label: string; value: number } | null; // left to right, up, and front to back
-type Look = { drawing: Drawing; shape: string; picked: string | null; apart: boolean };
+type Look = { drawing: Drawing; shape: string; picked: string[]; apart: boolean };
 type Stage = { show: (look: Look) => void; hold: (axis: number, event: PointerEvent, value: number, change: (value: number) => void, done: () => void) => void; stop: () => void };
 
 // The thing in 3D. Drag it to turn it, pull a size to change it, tap a piece to see what it is.
@@ -191,7 +191,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
           shape.computeBoundingBox();
           const mesh = new THREE.Mesh(shape, stuff[solid.material]);
           mesh.castShadow = mesh.receiveShadow = true;
-          mesh.userData = { piece: solid.piece, material: solid.material, middle: solid.seam ? null : shape.boundingBox!.getCenter(new THREE.Vector3()) };
+          mesh.userData = { piece: solid.part ?? solid.piece, material: solid.material, middle: solid.seam ? null : shape.boundingBox!.getCenter(new THREE.Vector3()) };
           model.add(mesh);
           if (!solid.seam) { const lines = new THREE.LineSegments(new THREE.EdgesGeometry(shape, 30), edge); lines.userData = { middle: mesh.userData.middle }; model.add(lines); }
         }
@@ -212,7 +212,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
         camera.near = radius / 20;
         camera.far = radius * 60;
       }
-      for (const child of model.children) if (child instanceof THREE.Mesh) child.material = look.picked && child.userData.piece === look.picked ? chosen : stuff[child.userData.material as keyof typeof stuff];
+      for (const child of model.children) if (child instanceof THREE.Mesh) child.material = look.picked.includes(child.userData.piece as string) ? chosen : stuff[child.userData.material as keyof typeof stuff];
       if (!held) { fit(); if (first) camera.position.setLength(distance); }
       controls.update();
       wake();
@@ -257,7 +257,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
 }
 
 // Our drawings measure depth going away from you, three.js measures it coming towards you, so depth is turned round here.
-function shapeOf(THREE: typeof Three, { at, u, v, w, hollow, holes, face: edgeOf }: Solid) {
+function shapeOf(THREE: typeof Three, { at, u, v, w, hollow, holes, face: edgeOf, inner }: Solid) {
   const turn = ([x, y, z]: [number, number, number]) => new THREE.Vector3(x, y, -z);
   let edges = [turn(u), turn(v), turn(w)];
   const lengths = () => edges.map((item) => item.length());
@@ -269,6 +269,7 @@ function shapeOf(THREE: typeof Three, { at, u, v, w, hollow, holes, face: edgeOf
   const points = (list: [number, number][]) => list.map(([x, y]) => new THREE.Vector2(x, y));
   const face = new THREE.Shape(points(edgeOf ?? [[0, 0], [a, 0], [a, b], [0, b]]));
   if (hollow) face.holes.push(new THREE.Path(points([[hollow, hollow], [hollow, b - hollow], [a - hollow, b - hollow], [a - hollow, hollow]])));
+  for (const loop of inner ?? []) face.holes.push(new THREE.Path(points(loop)));
   for (const hole of holes ?? []) face.holes.push(new THREE.Path().absarc(hole.x, hole.y, hole.d / 2, 0, Math.PI * 2, true) as Three.Path);
   const shape = new THREE.ExtrudeGeometry(face, { depth: c, bevelEnabled: false, curveSegments: 24 });
   const [x, y, z] = edges.map((item) => item.clone().normalize());
