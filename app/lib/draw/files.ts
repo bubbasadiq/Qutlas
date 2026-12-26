@@ -1,0 +1,166 @@
+// The files people can take away: a drawing (PDF), a cutting file (DXF) and a cut list (CSV). Made in the browser, nothing is uploaded.
+import { flatArt, ink, pictureArt, viewArt, viewSize, type Art, type Point } from './art.ts';
+import type { Drawing, Flat, Piece } from './models.ts';
+
+const cell = (value: string | number) => (/[",\n]/.test(String(value)) ? `"${String(value).replace(/"/g, '""')}"` : String(value));
+export const cutListCsv = (pieces: Piece[]) => [['Part', 'Material', 'Size', 'How many'], ...pieces.map((piece) => [piece.label, piece.material === 'steel' ? 'Mild steel' : 'Board', piece.size, piece.quantity])].map((row) => row.map(cell).join(',')).join('\r\n');
+
+export const flatPieces = (pieces: Piece[]) => pieces.filter((piece): piece is Piece & { flat: Flat; thickness: number } => Boolean(piece.flat));
+
+// Every flat piece once, full size in millimetres, side by side. Layer CUT is the cutter's path. BEND and NOTE are not cut.
+export function cuttingFile(pieces: Piece[]) {
+  const out: (string | number)[] = [0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC',
+    0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, 3, ...[['CUT', 7], ['BEND', 5], ['NOTE', 8]].flatMap(([name, colour]) => [0, 'LAYER', 2, name, 70, 0, 62, colour, 6, 'CONTINUOUS']), 0, 'ENDTAB', 0, 'ENDSEC',
+    0, 'SECTION', 2, 'ENTITIES'];
+  const n = (value: number) => Number(value.toFixed(3));
+  let x = 0;
+  for (const piece of flatPieces(pieces)) {
+    const { flat } = piece;
+    out.push(0, 'POLYLINE', 8, 'CUT', 66, 1, 10, 0, 20, 0, 30, 0, 70, 1);
+    for (const [px, py] of flat.outline) out.push(0, 'VERTEX', 8, 'CUT', 10, n(x + px), 20, n(py), 30, 0);
+    out.push(0, 'SEQEND', 8, 'CUT');
+    for (const hole of flat.holes) out.push(0, 'CIRCLE', 8, 'CUT', 10, n(x + hole.x), 20, n(hole.y), 30, 0, 40, n(hole.d / 2));
+    for (const [x1, y1, x2, y2] of flat.bends) out.push(0, 'LINE', 8, 'BEND', 10, n(x + x1), 20, n(y1), 30, 0, 11, n(x + x2), 21, n(y2), 31, 0);
+    const text = Math.max(5, Math.min(30, flat.width / 16));
+    const words = [`${piece.label}, cut ${piece.quantity}`, `${piece.thickness}mm ${piece.material === 'steel' ? 'mild steel' : 'board'}`];
+    words.forEach((line, index) => out.push(0, 'TEXT', 8, 'NOTE', 10, n(x), 20, n(-text * 1.8 * (index + 1)), 30, 0, 40, n(text), 1, line));
+    x += Math.max(flat.width, words[0].length * text) + 50;
+  }
+  out.push(0, 'ENDSEC', 0, 'EOF');
+  return `${out.join('\r\n')}\r\n`;
+}
+
+export type Sheet = { title: string; about: string; date: string };
+const PAGE = { w: 297, h: 210, edge: 12 };
+
+// The drawing as A4 pages: the views, the cut list, then each flat part that has holes, bends or corners cut out.
+export function drawingPages(drawing: Drawing, sheet: Sheet): Art[][] {
+  const { w, h, edge } = PAGE;
+  const pages: Art[][] = [];
+  const bottom = h - edge - 16;
+  const text = (x: number, y: number, s: string, size: number, more: Partial<Extract<Art, { k: 'text' }>> = {}): Art => ({ k: 'text', x, y, s, size, ...more });
+
+  // One scale for all three views, laid out so they line up.
+  const size = 3.4;
+  const [fw, fh] = viewSize(drawing, 'front');
+  const [sw] = viewSize(drawing, 'side');
+  const [, th] = viewSize(drawing, 'top');
+  const area = { x: edge, y: edge + 4, w: w - edge * 2, h: bottom - edge - 8 };
+  const padX = size * 5.6;
+  const padY = size * 3 + 4;
+  const scale = Math.min((area.w - padX * 2) / (fw + Math.max(sw, fw * 0.75)), (area.h - padY * 2) / (fh + Math.max(th, fh * 0.45)));
+  const colA = fw * scale + padX;
+  const rowA = fh * scale + padY;
+  const front = { x: area.x, y: area.y, w: colA, h: rowA };
+  const side = { x: area.x + colA, y: area.y, w: sw * scale + padX, h: rowA };
+  const top = { x: area.x, y: area.y + rowA, w: colA, h: th * scale + padY };
+  const name = (box: { x: number; y: number }, s: string) => text(box.x, box.y - 1, s, 3.2, { bold: true });
+  pages.push([
+    name(front, 'Front'), ...viewArt(drawing, 'front', front, size, scale),
+    name(side, 'Side'), ...viewArt(drawing, 'side', side, size, scale),
+    name(top, 'From above'), ...viewArt(drawing, 'top', top, size, scale),
+    ...pictureArt(drawing, { x: area.x + colA + 10, y: area.y + rowA + 6, w: area.w - colA - 14, h: area.h - rowA - 8 }, 0.12),
+  ]);
+
+  let page: Art[] = [];
+  let y = 0;
+  const begin = () => {
+    page = [text(edge, edge + 6, 'Cut list', 6, { bold: true }), text(edge, edge + 17, 'Part', 3.4, { bold: true }), text(edge + 85, edge + 17, 'Size', 3.4, { bold: true }), text(w - edge, edge + 17, 'How many', 3.4, { bold: true, anchor: 'end' })];
+    pages.push(page);
+    y = edge + 20;
+  };
+  begin();
+  for (const piece of drawing.pieces) {
+    const label = wrap(piece.label, 44);
+    const about = wrap(piece.material === 'steel' ? `${piece.size}, mild steel` : piece.size, 78);
+    const tall = Math.max(label.length, about.length) * 4.8 + 3.6;
+    if (y + tall > bottom) begin();
+    page.push({ k: 'poly', open: true, pts: [[edge, y], [w - edge, y]], stroke: '#ccd4db', w: 0.2 });
+    label.forEach((line, i) => page.push(text(edge, y + 5.6 + i * 4.8, line, 3.6)));
+    about.forEach((line, i) => page.push(text(edge + 85, y + 5.6 + i * 4.8, line, 3.6)));
+    page.push(text(w - edge, y + 5.6, String(piece.quantity), 3.6, { anchor: 'end', bold: true }));
+    y += tall;
+  }
+  const notes = [...(drawing.engineer ? [drawing.engineer] : []), ...drawing.checks].flatMap((note) => wrap(note, 120));
+  if (y + notes.length * 5 + 6 > bottom) begin();
+  notes.forEach((note, i) => page.push(text(edge, y + 8 + i * 5, note, 3.4, { fill: ink.quiet })));
+
+  for (const piece of flatPieces(drawing.pieces)) {
+    const { flat } = piece;
+    if (!flat.holes.length && !flat.bends.length && flat.outline.length === 4) continue;
+    const side2 = 78;
+    const lines = [
+      `${piece.thickness}mm ${piece.material === 'steel' ? 'mild steel' : 'board'}, cut ${piece.quantity}`,
+      ...(flat.bends.length ? ['Shown flat. Dashed lines are bends.', ...flat.bends.map(([x1, y1, x2]) => (x1 === x2 ? `Bend ${one(x1)} from the left` : `Bend ${one(y1)} from the bottom`)), 'Each bend 90 degrees, inside radius = thickness.', 'Test one piece: bends vary by machine.'] : []),
+      ...(flat.holes.length ? [`${flat.holes.length} ${flat.holes.length === 1 ? 'hole' : 'holes'}, ${flat.holes[0].d}mm across`, 'Hole centres from the left, then the bottom:', ...flat.holes.map((hole) => `${one(hole.x)}, ${one(hole.y)}`)] : []),
+    ];
+    pages.push([
+      text(edge, edge + 6, piece.label.split(', ')[0], 6, { bold: true }),
+      ...flatArt(flat, { x: edge, y: edge + 12, w: w - edge * 2 - side2, h: bottom - edge - 16 }, size),
+      ...lines.map((line, i) => text(w - edge - side2 + 8, edge + 20 + i * 5.6, line, 3.4)),
+    ]);
+  }
+
+  pages.forEach((art, index) => {
+    const line = h - edge - 9;
+    art.push({ k: 'poly', open: true, pts: [[edge, line], [w - edge, line]], stroke: ink.dim, w: 0.4 },
+      text(edge, h - edge - 2, 'Qutlas', 5, { bold: true, fill: ink.dim }), text(edge + 24, h - edge - 2, sheet.title, 3.6, { bold: true }), text(edge + 24, h - edge + 2.6, sheet.about, 3),
+      text(w - edge, h - edge - 2, `Sheet ${index + 1} of ${pages.length}, ${sheet.date}`, 3, { anchor: 'end' }), text(w - edge, h - edge + 2.6, 'All sizes in millimetres. Check before cutting.', 3, { anchor: 'end' }));
+  });
+  return pages;
+}
+
+const one = (value: number) => String(Math.round(value * 10) / 10);
+function wrap(text: string, most: number) {
+  const lines = [''];
+  for (const word of text.split(' ')) {
+    const last = lines[lines.length - 1];
+    if (last && last.length + word.length + 1 > most) lines.push(word);
+    else lines[lines.length - 1] = last ? `${last} ${word}` : word;
+  }
+  return lines;
+}
+
+// Letter widths of Helvetica, in thousandths of the type size, for the characters used here.
+const narrow: Record<string, number> = { ' ': 278, ',': 278, '.': 278, ':': 278, "'": 191, '/': 278, '-': 333, '(': 333, ')': 333, i: 222, j: 222, l: 222, t: 278, f: 278, r: 333, I: 278, m: 833, w: 722, M: 833, W: 944, s: 500, c: 500, k: 500, v: 500, x: 500, y: 500, z: 500 };
+const lengthOf = (text: string, size: number) => ([...text].reduce((sum, letter) => sum + (narrow[letter] ?? (/[A-Z]/.test(letter) ? 690 : 556)), 0) * size) / 1000;
+
+export function pdf(pages: Art[][]): Uint8Array {
+  const mm = 72 / 25.4;
+  const f = (value: number) => Number(value.toFixed(3));
+  const colour = (hex: string) => [1, 3, 5].map((i) => f(parseInt(hex.slice(i, i + 2), 16) / 255)).join(' ');
+  const flip = ([x, y]: Point) => `${f(x * mm)} ${f((PAGE.h - y) * mm)}`;
+  const paint = (fill?: string, stroke?: string, open?: boolean) => (fill && stroke ? (open ? 'B' : 'b') : fill ? 'f' : open ? 'S' : 's');
+  const draw = (item: Art) => {
+    if (item.k === 'text') {
+      const plain = item.s.replace(/[^\x20-\x7e]/g, '').replace(/[\\()]/g, '\\$&');
+      const shift = (item.anchor === 'middle' ? 0.5 : item.anchor === 'end' ? 1 : 0) * lengthOf(item.s, item.size) * (item.bold ? 1.06 : 1);
+      const at = item.turn ? `0 1 -1 0 ${flip([item.x, item.y + shift])}` : `1 0 0 1 ${flip([item.x - shift, item.y])}`;
+      return `BT ${colour(item.fill ?? ink.line)} rg /${item.bold ? 'B' : 'R'} ${f(item.size * mm)} Tf ${at} Tm (${plain}) Tj ET`;
+    }
+    const set = `${item.fill ? `${colour(item.fill)} rg ` : ''}${item.stroke ? `${colour(item.stroke)} RG ${f((item.w ?? 0.2) * mm)} w ` : ''}`;
+    if (item.k === 'circle') {
+      const { x, y, r } = item;
+      const c = r * 0.5523;
+      const curve = (a: Point, b: Point, d: Point) => `${flip(a)} ${flip(b)} ${flip(d)} c`;
+      return `${set}[] 0 d ${flip([x + r, y])} m ${curve([x + r, y + c], [x + c, y + r], [x, y + r])} ${curve([x - c, y + r], [x - r, y + c], [x - r, y])} ${curve([x - r, y - c], [x - c, y - r], [x, y - r])} ${curve([x + c, y - r], [x + r, y - c], [x + r, y])} ${paint(item.fill, item.stroke)}`;
+    }
+    return `${set}[${item.dash ? '5 3' : ''}] 0 d ${item.pts.map((point, i) => `${flip(point)} ${i ? 'l' : 'm'}`).join(' ')} ${paint(item.fill, item.stroke, item.open)}`;
+  };
+  const objects: string[] = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    `<< /Type /Pages /Count ${pages.length} /Kids [${pages.map((_, i) => `${5 + i * 2} 0 R`).join(' ')}] >>`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>',
+  ];
+  pages.forEach((art, i) => {
+    const content = `1 j 1 J\n${art.map(draw).join('\n')}`;
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(PAGE.w * mm)} ${f(PAGE.h * mm)}] /Resources << /Font << /R 3 0 R /B 4 0 R >> >> /Contents ${6 + i * 2} 0 R >>`);
+    objects.push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+  });
+  let file = '%PDF-1.4\n';
+  const starts = objects.map((body, i) => { const at = file.length; file += `${i + 1} 0 obj\n${body}\nendobj\n`; return at; });
+  const table = file.length;
+  file += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${starts.map((at) => `${String(at).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${table}\n%%EOF`;
+  return new TextEncoder().encode(file);
+}
