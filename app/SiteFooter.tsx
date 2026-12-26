@@ -14,6 +14,7 @@ export default function SiteFooter({ brands }: { brands: NavBrand[] }) {
         </div>
         <nav className="footer-column" aria-label="Make">
           <h2>Make</h2>
+          <Link href="/draw">Draw it</Link>
           <Link href="/materials/steel">Steel to size</Link>
           <Link href="/materials/steel/made">Steel from a drawing</Link>
           <Link href="/materials/wood">Wood</Link>

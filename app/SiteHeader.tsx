@@ -42,6 +42,7 @@ export default function SiteHeader({ departments, brands }: { departments: NavDe
       <Link className="brand" href="/" aria-label="Qutlas home" onClick={close}><img src="/icon_logo.png" alt="Qutlas" /></Link>
 
       <nav className="desktop-nav" aria-label="Main navigation">
+        <Link href="/draw" onClick={close}>Draw it</Link>
         <Link href="/materials/steel" onClick={close}>Steel</Link>
         <Link href="/materials/wood" onClick={close}>Wood</Link>
         <Link href="/materials/granite" onClick={close}>Granite</Link>
@@ -75,6 +76,7 @@ export default function SiteHeader({ departments, brands }: { departments: NavDe
       {openMenu === 'mobile' && (
         <nav className="mobile-navigation" id="mobile-navigation" aria-label="Mobile navigation">
           <SearchForm id="mobile-search" className="mobile-search" buttonLabel="Search" />
+          <Link href="/draw" onClick={close}>Draw it</Link>
           <Link href="/materials/steel" onClick={close}>Steel</Link>
           <Link href="/materials/wood" onClick={close}>Wood</Link>
           <Link href="/materials/granite" onClick={close}>Granite</Link>
