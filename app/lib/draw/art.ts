@@ -1,31 +1,173 @@
 // Turns a drawing into lines, shapes and words. The screen and the PDF draw the same list, so they always match.
-import { cornersOf, type Drawing, type Flat, type Hole, type Solid, type Vec } from './models.ts';
+import earcut from 'earcut';
+import { cornersOf, ways, type Drawing, type Flat, type Solid, type Vec, type View } from './models.ts';
+
+export type { View };
 
 export type Point = [number, number];
 export type Art =
   | { k: 'poly'; pts: Point[]; fill?: string; stroke?: string; w?: number; open?: boolean; dash?: boolean }
+  | { k: 'path'; loops: Point[][]; fill?: string; stroke?: string; w?: number }
   | { k: 'circle'; x: number; y: number; r: number; fill?: string; stroke?: string; w?: number }
   | { k: 'text'; x: number; y: number; s: string; size: number; anchor?: 'start' | 'middle' | 'end'; turn?: boolean; bold?: boolean; fill?: string };
-export type View = 'front' | 'side' | 'top';
 export type Box = { x: number; y: number; w: number; h: number };
 
 export const ink = { line: '#14152e', dim: '#2a2a72', quiet: '#4f5667' };
-const tones = { steel: ['#eef2f5', '#c3ccd5', '#93a0ad'], wood: ['#f0dcbc', '#dcbd90', '#bf9a68'] } as const;
+const tones = { steel: ['#eef2f5', '#c3ccd5', '#93a0ad'], wood: ['#f0dcbc', '#dcbd90', '#bf9a68'], panel: ['#3b3f8f', '#2a2a72', '#1d1d57'] } as const;
 
-type Block = { solid: Solid; min: Vec; max: Vec };
-const blockOf = (solid: Solid): Block => {
-  const corners = cornersOf(solid);
-  return { solid, min: [0, 1, 2].map((i) => Math.min(...corners.map((c) => c[i]))) as Vec, max: [0, 1, 2].map((i) => Math.max(...corners.map((c) => c[i]))) as Vec };
-};
-const boundsOf = (blocks: Block[]) => ({ min: [0, 1, 2].map((i) => Math.min(...blocks.map((b) => b.min[i]))) as Vec, max: [0, 1, 2].map((i) => Math.max(...blocks.map((b) => b.max[i]))) as Vec });
+const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const unit = (a: Vec): Vec => { const n = Math.hypot(...a) || 1; return [a[0] / n, a[1] / n, a[2] / n]; };
+const mix = (a: Vec, b: Vec, t: number): Vec => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
-// Where a hole's centre is in space, on the near or far face of its part.
-const holeAt = ({ at, u, v, w }: Solid, hole: Hole, far: boolean): Vec => {
-  const lu = Math.hypot(...u);
-  const lv = Math.hypot(...v);
-  return [0, 1, 2].map((i) => at[i] + (u[i] / lu) * hole.x + (v[i] / lv) * hole.y + (far ? w[i] : 0)) as Vec;
+// One flat side of a part. `real` marks the edges to draw: cuts made only to sort the sides out are never drawn.
+type Side = { face: object; pts: Vec[]; real: boolean[]; normal: Vec; off: number; fill: string; hole?: boolean };
+type Camera = { eye: Vec; right: Vec; up: Vec };
+const cameras: Record<View | 'picture', Camera> = {
+  front: { eye: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] },
+  side: { eye: [1, 0, 0], right: [0, 0, 1], up: [0, 1, 0] },
+  top: { eye: [0, 1, 0], right: [1, 0, 0], up: [0, 0, 1] },
+  picture: { eye: unit([1, 1, -1]), right: [Math.cos(Math.PI / 6), 0, Math.cos(Math.PI / 6)], up: [-0.5, 1, 0.5] },
 };
-const facing = (w: Vec) => w.findIndex((n) => Math.abs(n) > 0.001);
+
+// The sides of a part that can be seen from the camera.
+function sidesOf(solid: Solid, { eye }: Camera, flatView: boolean): Side[] {
+  const { at, u, v, w } = solid;
+  const U = unit(u);
+  const V = unit(v);
+  const W = unit(w);
+  const outer: Point[] = solid.face ?? [[0, 0], [Math.hypot(...u), 0], [Math.hypot(...u), Math.hypot(...v)], [0, Math.hypot(...v)]];
+  const place = ([x, y]: Point, far: boolean): Vec => [0, 1, 2].map((i) => at[i] + U[i] * x + V[i] * y + (far ? w[i] : 0)) as Vec;
+  const [light, mid, dark] = tones[solid.material];
+  const shade = (n: Vec) => (flatView ? (solid.material === 'panel' ? mid : light) : n[1] > 0.6 ? light : n[0] > -n[2] ? dark : mid);
+  const out: Side[] = [];
+  for (const far of [false, true]) {
+    const normal: Vec = far ? W : [-W[0], -W[1], -W[2]];
+    if (dot(normal, eye) < 0.001) continue;
+    const off = dot(normal, place([0, 0], far));
+    const fill = shade(normal);
+    const face = {};
+    for (const { pts, real } of plainPieces(outer, solid.inner ?? [])) out.push({ face, pts: pts.map((p) => place(p, far)), real: solid.seam ? real.map((_, i) => i % 2 === 1) : real, normal, off, fill });
+    for (const hole of solid.holes ?? []) {
+      const pts = Array.from({ length: 24 }, (_, i) => place([hole.x + (hole.d / 2) * Math.cos((i * Math.PI) / 12), hole.y + (hole.d / 2) * Math.sin((i * Math.PI) / 12)], far));
+      out.push({ face: {}, pts, real: pts.map(() => true), normal, off, fill: flatView ? '#ffffff' : '#4f5667', hole: true });
+    }
+  }
+  for (const loop of [outer, ...(solid.inner ?? [])]) loop.forEach((a, i) => {
+    if (solid.seam && i % 2 === 0) return; // between two slices of the same bend
+    const b = loop[(i + 1) % loop.length];
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const normal = unit([0, 1, 2].map((k) => U[k] * dy - V[k] * dx) as Vec);
+    if (dot(normal, eye) < 0.001) return;
+    // A line down each corner, but not down the many small steps of a curve.
+    const sharp = (p: Point, q: Point, r: Point) => { const t = Math.atan2(r[1] - q[1], r[0] - q[0]) - Math.atan2(q[1] - p[1], q[0] - p[0]); return !solid.seam && Math.abs(Math.atan2(Math.sin(t), Math.cos(t))) > 0.35; };
+    const before = loop[(i - 1 + loop.length) % loop.length];
+    const after = loop[(i + 2) % loop.length];
+    out.push({ face: {}, pts: [place(a, false), place(b, false), place(b, true), place(a, true)], real: [true, sharp(a, b, after), true, sharp(before, a, b)], normal, off: dot(normal, place(a, false)), fill: shade(normal) });
+  });
+  return out;
+}
+
+// A face as pieces with no dents or openings, which is what the painting below needs. Only edges of the real shape are drawn.
+function plainPieces(outer: Point[], inner: Point[][]): { pts: Point[]; real: boolean[] }[] {
+  const turns = outer.map((p, i) => { const q = outer[(i + 1) % outer.length]; const r = outer[(i + 2) % outer.length]; return (q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0]); });
+  if (!inner.length && turns.every((turn) => turn > -1e-6)) return [{ pts: outer, real: outer.map(() => true) }];
+  const all = [outer, ...inner];
+  const points = all.flat();
+  const starts = all.reduce<number[]>((list, loop) => [...list, list[list.length - 1] + loop.length], [0]);
+  const edges = new Set(all.flatMap((loop, n) => loop.map((_, i) => [starts[n] + i, starts[n] + ((i + 1) % loop.length)].sort((a, b) => a - b).join())));
+  const cut = earcut(points.flat(), starts.slice(1, -1));
+  return Array.from({ length: cut.length / 3 }, (_, i) => { const ids = [cut[i * 3], cut[i * 3 + 1], cut[i * 3 + 2]]; return { pts: ids.map((id) => points[id]), real: ids.map((id, k) => edges.has([id, ids[(k + 1) % 3]].sort((a, b) => a - b).join())) }; });
+}
+
+// Puts the sides in painting order, cutting any that pass through each other (a binary space partition).
+function inOrder(sides: Side[]): Side[] {
+  const done: Side[] = [];
+  // Work through a list instead of calling itself, so long railings cannot run out of stack.
+  const work: (Side[] | Side)[] = [sides];
+  while (work.length) {
+    const next = work.pop()!;
+    if (!Array.isArray(next)) { done.push(next); continue; }
+    if (!next.length) continue;
+    const root = pickRoot(next);
+    const front: Side[] = [];
+    const back: Side[] = [];
+    const level: Side[] = [];
+    for (const side of next) {
+      const [f, b, l] = split(side, root);
+      if (l) level.push(l);
+      if (f) front.push(f);
+      if (b) back.push(b);
+    }
+    // Every side here looks at the camera, so what is behind is painted first.
+    work.push(front, ...level.reverse(), back);
+  }
+  return done;
+}
+
+const reach = 0.05; // mm
+function split(side: Side, root: Side): [Side | null, Side | null, Side | null] {
+  if (side === root) return [null, null, side];
+  const d = side.pts.map((p) => dot(root.normal, p) - root.off);
+  const ahead = d.some((n) => n > reach);
+  const behind = d.some((n) => n < -reach);
+  if (!ahead && !behind) return [null, null, side];
+  if (!behind) return [side, null, null];
+  if (!ahead) return [null, side, null];
+  const parts = [1, -1].map((way) => {
+    const pts: Vec[] = [];
+    const real: boolean[] = [];
+    side.pts.forEach((p, i) => {
+      const j = (i + 1) % side.pts.length;
+      const a = d[i] * way;
+      const b = d[j] * way;
+      if (a >= 0) { pts.push(p); real.push(b >= 0 ? side.real[i] : side.real[i]); }
+      if ((a > 0 && b < 0) || (a < 0 && b > 0)) { pts.push(mix(p, side.pts[j], a / (a - b))); real.push(a > 0 ? false : side.real[i]); }
+    });
+    return pts.length > 2 ? { ...side, pts, real } : null;
+  });
+  return [parts[0], parts[1], null];
+}
+
+function pickRoot(sides: Side[]) {
+  if (sides.length < 4) return sides[0];
+  let best = sides[0];
+  let least = Infinity;
+  for (let n = 0; n < 6; n += 1) {
+    const side = sides[Math.floor(((n + 0.5) * sides.length) / 6)];
+    let front = 0;
+    let back = 0;
+    let cut = 0;
+    for (const other of sides) {
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (const p of other.pts) { const d = dot(side.normal, p) - side.off; lo = Math.min(lo, d); hi = Math.max(hi, d); }
+      if (hi > reach && lo < -reach) cut += 1; else if (hi > reach) front += 1; else if (lo < -reach) back += 1;
+    }
+    const cost = cut * 8 + Math.abs(front - back);
+    if (cost < least) { least = cost; best = side; }
+  }
+  return best;
+}
+
+function paint(drawing: Drawing, view: View | 'picture', place: (p: Vec) => Point, line: number): Art[] {
+  const camera = cameras[view];
+  const art: Art[] = [];
+  // A face in several pieces gets its lines last, so no piece paints over them.
+  let face: object | null = null;
+  let edges: Art[] = [];
+  for (const side of inOrder(drawing.solids.flatMap((solid) => sidesOf(solid, camera, view !== 'picture')))) {
+    if (side.face !== face) { art.push(...edges); edges = []; face = side.face; }
+    const pts = side.pts.map(place);
+    if (side.real.every(Boolean)) { art.push({ k: 'poly', pts, fill: side.fill, stroke: ink.line, w: line }); continue; }
+    art.push({ k: 'poly', pts, fill: side.fill, stroke: side.fill, w: line * 0.6 });
+    side.real.forEach((real, i) => { if (real) edges.push({ k: 'poly', open: true, pts: [pts[i], pts[(i + 1) % pts.length]], stroke: ink.line, w: line }); });
+  }
+  art.push(...edges);
+  return art;
+}
+
+const flatten = ({ right, up }: Camera) => (p: Vec): Point => [dot(right, p), -dot(up, p)];
+const boundsOf = (drawing: Drawing) => { const all = drawing.solids.flatMap(cornersOf); if (!all.length) return { min: [0, 0, 0] as Vec, max: [0, 0, 0] as Vec }; return { min: [0, 1, 2].map((i) => Math.min(...all.map((c) => c[i]))) as Vec, max: [0, 1, 2].map((i) => Math.max(...all.map((c) => c[i]))) as Vec }; };
 
 export const say = (value: number) => String(Math.round(value));
 
@@ -46,18 +188,20 @@ function upright(x: number, y1: number, y2: number, label: string, size: number)
   ];
 }
 
-// The largest scale any set of views can share, in drawing units per millimetre.
+// A view in real millimetres, up being negative, for the editor to zoom and pan over.
+export const plainView = (drawing: Drawing, view: View) => paint(drawing, view, flatten(cameras[view]), 1);
+
 export function viewSize(drawing: Drawing, view: View): Point {
   const [x, y, z] = drawing.span;
   return view === 'front' ? [x, y] : view === 'side' ? [z, y] : [x, z];
 }
 
 // One flat view, to scale, with its overall sizes and, from the front, the height of each level.
-export function viewArt(drawing: Drawing, view: View, box: Box, size: number, fixed?: number): Art[] {
-  const blocks = drawing.solids.map(blockOf);
-  const { min, max } = boundsOf(blocks);
+export function viewArt(drawing: Drawing, view: View, box: Box, size: number, fixed?: number, tags: { x: number; y: number; n: number }[] = []): Art[] {
+  if (!drawing.solids.length) return [];
+  const { min, max } = boundsOf(drawing);
   const [realW, realH] = viewSize(drawing, view);
-  const levels = view === 'front' ? levelsOf(blocks, min[1], realH) : [];
+  const levels = view === 'front' ? levelsOf(drawing, min[1], realH) : [];
   const left = size * 2.2;
   const top = size * 2.4;
   const right = levels.length ? size * 3.4 : size * 0.5;
@@ -65,30 +209,17 @@ export function viewArt(drawing: Drawing, view: View, box: Box, size: number, fi
   // On a sheet the views share a scale and line up. On screen each one is centred.
   const x0 = box.x + left + (fixed ? 0 : (box.w - left - right - realW * scale) / 2);
   const y0 = box.y + top + (fixed ? 0 : (box.h - top - size * 0.5 - realH * scale) / 2);
-  const h = view === 'side' ? 2 : 0;
-  const v = view === 'top' ? 2 : 1;
-  const depth = view === 'front' ? 2 : view === 'side' ? 0 : 1;
-  const X = (p: Vec) => x0 + (p[h] - min[h]) * scale;
-  // From above, the front of the part is at the bottom of the drawing.
-  const Y = (p: Vec) => y0 + (max[v] - p[v]) * scale;
-  const flip = view === 'top';
-  const nearLow = view === 'front';
-  const sorted = [...blocks].sort((a, b) => (nearLow ? b.min[depth] - a.min[depth] : a.max[depth] - b.max[depth]));
-  const art: Art[] = [];
-  const thin = size * 0.06;
-  for (const { solid, min: lo, max: hi } of sorted) {
-    const tone = tones[solid.material];
-    const place = (p: Vec): Point => [X(p), flip ? y0 + (max[2] - p[2]) * scale : Y(p)];
-    const [ax, ay] = place(lo);
-    const [bx, by] = place(hi);
-    art.push({ k: 'poly', pts: [[ax, ay], [bx, ay], [bx, by], [ax, by]], fill: tone[0], stroke: ink.line, w: thin });
-    if (solid.holes && facing(solid.w) === depth) for (const hole of solid.holes) {
-      const [x, y] = place(holeAt(solid, hole, false));
-      art.push({ k: 'circle', x, y, r: (hole.d / 2) * scale, fill: '#ffffff', stroke: ink.line, w: thin });
-    }
-  }
+  const flat = flatten(cameras[view]);
+  const [ox] = flat(min);
+  const [, oy] = flat(max);
+  const art = paint(drawing, view, (p) => { const [x, y] = flat(p); return [x0 + (x - ox) * scale, y0 + (y - oy) * scale]; }, size * 0.06);
   art.push(...across(x0, x0 + realW * scale, y0 - size * 0.9, say(realW), size));
   art.push(...upright(x0 - size * 0.9, y0, y0 + realH * scale, say(realH), size));
+  const { across: h, up: v } = ways[view];
+  for (const tag of tags) {
+    const [x, y] = [x0 + (tag.x - min[h]) * scale, y0 + (max[v] - tag.y) * scale];
+    art.push({ k: 'circle', x, y, r: size * 0.72, fill: ink.dim }, { k: 'text', x, y: y + size * 0.3, s: String(tag.n), size: size * 0.8, anchor: 'middle', bold: true, fill: '#ffffff' });
+  }
   for (const level of levels) {
     const y = y0 + (realH - level) * scale;
     const x = x0 + realW * scale;
@@ -99,19 +230,18 @@ export function viewArt(drawing: Drawing, view: View, box: Box, size: number, fi
 }
 
 // Heights from the floor to the top of each rail or shelf, leaving out any too close together to read.
-function levelsOf(blocks: Block[], floor: number, height: number) {
-  const tops = blocks.filter(({ solid }) => /shelf$|rail$|bottom/i.test(solid.label)).map((block) => block.max[1] - floor);
+function levelsOf(drawing: Drawing, floor: number, height: number) {
+  const tops = drawing.solids.filter((solid) => /shelf$|rail$|bottom/i.test(solid.label)).map((solid) => Math.max(...cornersOf(solid).map((c) => c[1])) - floor);
   const kept: number[] = [];
   for (const level of [...new Set(tops.map((n) => Math.round(n * 10) / 10))].sort((a, b) => a - b)) if (level < height * 0.94 && level > height * 0.02 && (!kept.length || level - kept[kept.length - 1] > height * 0.06)) kept.push(level);
   return kept;
 }
 
-// The part seen from the front right and above. Parts are painted back to front.
+// The part seen from the front right and above.
 export function pictureArt(drawing: Drawing, box: Box, line = 0.25): Art[] {
-  const blocks = drawing.solids.map(blockOf);
-  const C = Math.cos(Math.PI / 6);
-  const flat = ([x, y, z]: Vec): Point => [(x + z) * C, (x - z) * 0.5 - y];
-  const all = blocks.flatMap(({ solid }) => cornersOf(solid).map(flat));
+  if (!drawing.solids.length) return [];
+  const flat = flatten(cameras.picture);
+  const all = drawing.solids.flatMap((solid) => cornersOf(solid).map(flat));
   const xs = all.map((p) => p[0]);
   const ys = all.map((p) => p[1]);
   const w = Math.max(...xs) - Math.min(...xs);
@@ -119,62 +249,23 @@ export function pictureArt(drawing: Drawing, box: Box, line = 0.25): Art[] {
   const scale = Math.min(box.w / w, box.h / h);
   const ox = box.x + (box.w - w * scale) / 2 - Math.min(...xs) * scale;
   const oy = box.y + (box.h - h * scale) / 2 - Math.min(...ys) * scale;
-  const P = (p: Vec): Point => { const [x, y] = flat(p); return [ox + x * scale, oy + y * scale]; };
-  const art: Art[] = [];
-  for (const { solid, min: a, max: b } of inOrder(blocks)) {
-    const [light, mid, dark] = tones[solid.material];
-    const faces: [Vec[], string, number][] = [
-      [[[a[0], a[1], a[2]], [b[0], a[1], a[2]], [b[0], b[1], a[2]], [a[0], b[1], a[2]]], mid, 2],
-      [[[b[0], a[1], a[2]], [b[0], a[1], b[2]], [b[0], b[1], b[2]], [b[0], b[1], a[2]]], dark, 0],
-      [[[a[0], b[1], a[2]], [b[0], b[1], a[2]], [b[0], b[1], b[2]], [a[0], b[1], b[2]]], light, 1],
-    ];
-    for (const [corners, fill, axis] of faces) {
-      art.push({ k: 'poly', pts: corners.map(P), fill, stroke: ink.line, w: line });
-      if (solid.holes && facing(solid.w) === axis) for (const hole of solid.holes) {
-        const near = axis === 2 ? solid.w[2] < 0 : solid.w[axis] > 0;
-        const centre = holeAt(solid, hole, near);
-        const [p, q] = [0, 1, 2].filter((i) => i !== axis);
-        const ring = Array.from({ length: 24 }, (_, i) => { const at = [...centre] as Vec; at[p] += (hole.d / 2) * Math.cos((i * Math.PI) / 12); at[q] += (hole.d / 2) * Math.sin((i * Math.PI) / 12); return P(at); });
-        art.push({ k: 'poly', pts: ring, fill: '#4f5667', stroke: ink.line, w: line });
-      }
-    }
-  }
-  return art;
+  return paint(drawing, 'picture', (p) => { const [x, y] = flat(p); return [ox + x * scale, oy + y * scale]; }, line);
 }
 
-function inOrder(blocks: Block[]) {
-  const e = 0.01;
-  const covers = (a: Block, b: Block) => a.min[0] + a.min[2] < b.max[0] + b.max[2] - e && b.min[0] + b.min[2] < a.max[0] + a.max[2] - e
-    && a.min[1] - a.max[0] < b.max[1] - b.min[0] - e && b.min[1] - b.max[0] < a.max[1] - a.min[0] - e
-    && a.min[1] + a.min[2] < b.max[1] + b.max[2] - e && b.min[1] + b.min[2] < a.max[1] + a.max[2] - e;
-  const behind = (a: Block, b: Block) => a.max[0] <= b.min[0] + e || a.max[1] <= b.min[1] + e || a.min[2] >= b.max[2] - e;
-  const after = blocks.map(() => [] as number[]);
-  const waits = blocks.map(() => 0);
-  for (let i = 0; i < blocks.length; i += 1) for (let j = i + 1; j < blocks.length; j += 1) {
-    if (!covers(blocks[i], blocks[j])) continue;
-    if (behind(blocks[i], blocks[j])) { after[i].push(j); waits[j] += 1; } else if (behind(blocks[j], blocks[i])) { after[j].push(i); waits[i] += 1; }
-  }
-  const left = new Set(blocks.keys());
-  const out: Block[] = [];
-  while (left.size) {
-    const next = [...left].find((i) => waits[i] <= 0) ?? [...left][0];
-    left.delete(next);
-    out.push(blocks[next]);
-    for (const j of after[next]) waits[j] -= 1;
-  }
-  return out;
+// Where a flat part lands in its box, so the hole editor can turn a tap back into millimetres.
+export function flatPlace(flat: Flat, box: Box, size: number) {
+  const left = size * 2.2;
+  const top = size * 2.4;
+  const scale = Math.min((box.w - left - size) / flat.width, (box.h - top - size) / flat.height);
+  return { scale, x0: box.x + left + (box.w - left - size - flat.width * scale) / 2, y0: box.y + top + (box.h - top - size - flat.height * scale) / 2 };
 }
 
 // A flat part the way it is cut, with where to bend it.
 export function flatArt(flat: Flat, box: Box, size: number): Art[] {
-  const left = size * 2.2;
-  const top = size * 2.4;
-  const scale = Math.min((box.w - left - size) / flat.width, (box.h - top - size) / flat.height);
-  const x0 = box.x + left + (box.w - left - size - flat.width * scale) / 2;
-  const y0 = box.y + top + (box.h - top - size - flat.height * scale) / 2;
+  const { scale, x0, y0 } = flatPlace(flat, box, size);
   const P = (x: number, y: number): Point => [x0 + x * scale, y0 + (flat.height - y) * scale];
   return [
-    { k: 'poly', pts: flat.outline.map(([x, y]) => P(x, y)), fill: '#f1f4f6', stroke: ink.line, w: size * 0.09 },
+    { k: 'path', loops: (flat.loops ?? [flat.outline]).map((loop) => loop.map(([x, y]) => P(x, y))), fill: '#f1f4f6', stroke: ink.line, w: size * 0.09 },
     ...flat.bends.map(([x1, y1, x2, y2]): Art => ({ k: 'poly', open: true, dash: true, pts: [P(x1, y1), P(x2, y2)], stroke: ink.dim, w: size * 0.09 })),
     ...flat.holes.map((hole): Art => { const [x, y] = P(hole.x, hole.y); return { k: 'circle', x, y, r: (hole.d / 2) * scale, fill: '#ffffff', stroke: ink.line, w: size * 0.09 }; }),
     ...across(x0, x0 + flat.width * scale, y0 - size * 0.9, say(flat.width), size),

@@ -1,24 +1,51 @@
 // Reads a request in plain words and turns it into a part and its sizes. No AI and no network, so it is instant and free.
-import { findModel, models, settle, startSizes, type Model, type Param, type Sizes } from './models.ts';
+import type { Approval, Note } from './review.ts';
+import { type ShapeName } from './shapes.ts';
+import { holds, strongEnough } from './strength.ts';
+import { addThing, hasEdits, partRects, remove, resize, setItem, stretch, wholeRect } from './edit.ts';
+import { draw, findModel, models, settle, startSizes, type Model, type Edits, type Hole, type Param, type Sizes } from './models.ts';
 
-export type Spec = { model: string; sizes: Sizes; units: number };
+export type Spec = { model: string; sizes: Sizes; units: number; load?: number; holes?: Hole[]; edits?: Edits; name?: string; id?: string; notes?: Note[]; locked?: string[]; ok?: Approval }; // load in kg; holes only when placed by hand
 export type Reading =
   | { kind: 'drawn'; spec: Spec; limited: string[]; notes: string[] } // limited: sizes brought back to what can be made
   | { kind: 'unclear' } // a change with nothing we recognise in it
   | { kind: 'unknown' }; // not something we draw yet
 
-const numberWords: Record<string, string> = { one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10', eleven: '11', twelve: '12', twenty: '20', half: '0.5' };
+const ones: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const spoken = Object.keys(ones).sort((a, b) => b.length - a.length).join('|');
+// "two hundred and fifty" is 250, "two and a half" is 2.5.
+const numbers = (text: string) => text
+  .replace(new RegExp(`\\b(?:${spoken})(?:(?:[ -]| and )(?:${spoken}|hundred|thousand))*\\b`, 'g'), (words) => {
+    let sum = 0;
+    let run = 0;
+    for (const word of words.split(/[ -]/)) { if (word === 'hundred') run = (run || 1) * 100; else if (word === 'thousand') { sum += (run || 1) * 1000; run = 0; } else if (word !== 'and') { if (run % 10 && ones[word] < 100 && run < 20) return words.replace(new RegExp(`\\b(${spoken})\\b`, 'g'), (one) => String(ones[one])); run += ones[word]; } }
+    return String(sum + run);
+  })
+  .replace(/\ba hundred\b/g, '100').replace(/\ba thousand\b/g, '1000')
+  .replace(/\b(\d+) and (?:a )?half\b/g, (_, whole) => `${whole}.5`).replace(/\b(?:a )?half (?:an? )?(?=met|foot|feet|inch)/g, '0.5 ').replace(/\b3 quarters? (?:of an? )?(?=inch)/g, '0.75 ').replace(/\b(?:a )?quarter (?:of an? )?(?=inch)/g, '0.25 ').replace(/\bhalf\b/g, '0.5')
+  .replace(/(?<!\d\s*)\b(\d)\/(\d)(?=\s*(?:"|”|in\b|inch))/g, (_, a, b) => String(Number(a) / Number(b)));
 const unitScale: Record<string, number> = { mm: 1, cm: 10, m: 1000, ft: 304.8, in: 25.4 };
 const NUM = '(\\d+(?:\\.\\d+)?)';
 const UNIT = '(mm|cm|m|ft|in)?';
 
+// Words worth correcting when they are one letter out: "railling", "tabel", "braket".
+const known = ['bracket', 'brackets', 'table', 'tables', 'railing', 'railings', 'cabinet', 'cabinets', 'wardrobe', 'wardrobes', 'cupboard', 'window', 'guard', 'burglary', 'shelf', 'shelves', 'plate', 'plates', 'channel', 'bench', 'stool', 'stools', 'frame', 'frames', 'solar', 'panel', 'panels', 'height', 'width', 'length', 'thick', 'holes', 'balcony', 'handrail', 'bookshelf', 'headboard', 'workbench', 'stand', 'litres'];
+const fine = new Set([...known, 'these', 'there', 'three', 'light', 'tall', 'think', 'glass', 'hold', 'holds', 'cable', 'able', 'plane', 'plain', 'place', 'polar', 'shell', 'shelve', 'guards', 'windows', 'widths', 'heights', 'lengths', 'channels', 'cages', 'paint', 'planes', 'grate', 'planter', 'tanks', 'tablet', 'tablets', 'stands', 'litre', 'weight', 'eight', 'tight', 'right', 'stable', 'later', 'latest', 'bookshelves']);
+function near(a: string, b: string) { // one letter added, dropped or changed, or two swapped
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i += 1;
+  const ends = (x: string, y: string) => x === y;
+  return ends(a.slice(i + 1), b.slice(i + 1)) || ends(a.slice(i), b.slice(i + 1)) || ends(a.slice(i + 1), b.slice(i)) || (a[i] === b[i + 1] && a[i + 1] === b[i] && ends(a.slice(i + 2), b.slice(i + 2)));
+}
+const spell = (word: string) => (fine.has(word) ? word : known.find((right) => near(word, right)) ?? word);
+
 function tidy(text: string) {
-  return ` ${text.toLowerCase()} `
-    .replace(/[×✕]/g, 'x').replace(/(\d),(\d{3})\b/g, '$1$2')
+  return numbers(` ${text.slice(0, 600).toLowerCase()} `.replace(/[a-z]{5,}/g, spell))
+    .replace(/[×✕]/g, 'x').replace(/(\d),(\d{3})(?!\d)/g, '$1$2')
     .replace(/\b(\d+)\s+(\d)\/(\d)/g, (_, a, b, c) => String(Number(a) + Number(b) / Number(c)))
     .replace(/(\d)\s*(millimet(?:er|re)s?|mils?)\b/g, '$1mm').replace(/(\d)\s*centimet(?:er|re)s?\b/g, '$1cm').replace(/(\d)\s*(met(?:er|re)s?|mtrs?)\b/g, '$1m')
     .replace(/(\d)\s*(feet|foot|ft|')(?=\W|\d|x)/g, '$1ft').replace(/(\d)\s*(inches|inch|ins|"|”)(?=\W|x)/g, '$1in').replace(/(\d)\s+(mm|cm|m|in)\b(?! (?:the|a|my|steel|wood|black|white)\b)/g, '$1$2')
-    .replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|half)\b/g, (word) => numberWords[word])
     .replace(/(\d+(?:\.\d+)?)ft\s*(\d+(?:\.\d+)?)in/g, (_, a, b) => `${Math.round(Number(a) * 304.8 + Number(b) * 25.4)}mm`)
     .replace(/(\d(?:mm|cm|m|ft|in)?)\s*(?:by|x|\*)\s*(?=\d)/g, '$1x');
 }
@@ -59,9 +86,26 @@ function readSizes(model: Model, source: string, from: Sizes, fresh: boolean) {
       || take(/(\d+)\s*(?:shel(?:f|ves)|levels?|tiers?|layers?|steps?)/, (m) => { got.shelves = Number(m[1]); });
   }
   if (has('doors')) take(/(?:no|without)(?: any)? doors?|open front/, () => { got.doors = 0; }) || take(/(\d)\s*doors?/, (m) => { got.doors = Number(m[1]); }) || take(/with (?:a )?(doors?)/, (m) => { got.doors = m[1] === 'doors' ? 2 : 1; });
-  if (has('leaves')) take(/([12])\s*(?:leaf|leaves|panels?|sided?|swing)/, (m) => { got.leaves = Number(m[1]); }) || take(/double|twin/, () => { got.leaves = 2; }) || take(/single/, () => { got.leaves = 1; });
+  if (has('leaves')) take(/([12])\s*(?:leaf|leaves|panels?|sided?|swing)/, (m) => { got.leaves = Number(m[1]); }) || take(/double|twin/, () => { got.leaves = 2; }) || take(/single|sliding|slide/, () => { got.leaves = 1; });
   if (has('gap')) take(new RegExp(`(?:gaps?|spac(?:ing|ed)|centres?)\\s*(?:of|at|between bars|to|is)?\\s*${NUM}${UNIT}`), (m) => { got.gap = Number(m[1]) * (m[2] ? unitScale[m[2]] : 1); }) || take(new RegExp(`${NUM}${UNIT}\\s*(?:apart|gaps?|spacing|between)`), (m) => { got.gap = Number(m[1]) * (m[2] ? unitScale[m[2]] : 1); });
-  if (has('thickness')) take(new RegExp(`${NUM}mm\\s*(?:thick(?:ness)?|gauge|plate|sheet|ply(?:wood)?|board|mdf|hdf|(?:mild )?steel|metal)`), (m) => { got.thickness = Number(m[1]); }) || take(new RegExp(`thick(?:ness)?\\s*(?:of|is|to)?\\s*${NUM}(?:mm)?`), (m) => { got.thickness = Number(m[1]); });
+  if (has('thickness')) take(/(0\.\d+|1)in\s*(?:thick|gauge|plate|sheet|ply|steel)/, (m) => { got.thickness = Number(m[1]) * 25.4; }) || take(new RegExp(`${NUM}mm\\s*(?:thick(?:ness)?|gauge|plate|sheet|ply(?:wood)?|board|mdf|hdf|(?:mild )?steel|metal)`), (m) => { got.thickness = Number(m[1]); }) || take(new RegExp(`thick(?:ness)?\\s*(?:of|is|to)?\\s*${NUM}(?:mm)?`), (m) => { got.thickness = Number(m[1]); });
+  if (has('litres')) take(/(\d+(?:\.\d+)?)\s*(?:l|lt?rs?|litres?|liters?)\b/, (m) => { got.litres = Number(m[1]); });
+  if (has('panels')) take(/(\d+)\s*(?:solar |pv )?(?:panels?|modules?)/, (m) => { got.panels = Number(m[1]); }) || take(/(\d+)\s+(?=solar)/, (m) => { got.panels = Number(m[1]); });
+  if (has('tilt')) take(/(\d+)\s*(?:degrees?|deg|°)/, (m) => { got.tilt = Number(m[1]); });
+  if (has('across')) {
+    take(/(\d+)\s*(?:bars?|rails?)?\s*(?:across|horizontal(?:ly)?)(?: bars?| rails?)?/, (m) => { got.across = Number(m[1]); });
+    take(/(\d+)\s*(?:bars?|uprights?)?\s*(?:down|vertical(?:ly)?|upright)s?(?: bars?)?/, (m) => { got.down = Number(m[1]); });
+  }
+  if (has('head')) take(/(?:no|without)(?: a)? head ?board/, () => { got.head = 0; }) || take(/with (?:a )?head ?board/, () => { got.head = from.head || 1000; });
+  if (has('shape')) {
+    if (/\b(round|circular|circle|discs?|disks?|flanges?|diameter)\b/.test(text)) got.shape = 1;
+    else if (/\b(square|rectang\w+)\b/.test(text) && from.shape) got.shape = 0;
+    take(/(?:rounded corners?|corners? rounded|radius)\s*(?:of|at)?\s*(\d+)(?:mm)?/, (m) => { got.corner = Number(m[1]); }) || take(/(\d+)mm\s*(?:corner )?radius/, (m) => { got.corner = Number(m[1]); }) || take(/rounded corners?|round corners?/, () => { got.corner = 10; if (got.shape === 1) delete got.shape; });
+    take(new RegExp(`${NUM}${UNIT}\\s*(?:in )?(?:diameter|dia|across|round)`), (m) => { got.length = Number(m[1]) * (m[2] ? unitScale[m[2]] : 1); });
+  }
+  if (has('rails')) take(/(\d+)\s*(?:cross|middle|support) (?:rails?|bars?|supports?)/, (m) => { got.rails = Number(m[1]); });
+  if (has('joint')) { if (/mitred?|mitered?|45 ?(?:degrees?)? corners?/.test(text)) got.joint = 1; else if (/square corners?|butt/.test(text)) got.joint = 0; }
+  if (has('corner') && !has('shape')) take(/(?:rounded corners?|corners? rounded|radius)\s*(?:of|at|to)?\s*(\d+)(?:mm)?/, (m) => { got.corner = Number(m[1]); }) || take(/(\d+)mm\s*(?:corner |rounded )?(?:radius|corners?)/, (m) => { got.corner = Number(m[1]); }) || take(/round(?:ed)? (?:the )?corners?/, () => { got.corner = 50; });
   if (has('top')) {
     if (/frame only|no top|without (?:a )?top|just the frame/.test(text)) got.top = 0;
     else if (/(steel|metal|sheet)\s*top|top (?:in|of) (?:steel|metal)/.test(text)) got.top = 2;
@@ -89,7 +133,7 @@ function readSizes(model: Model, source: string, from: Sizes, fresh: boolean) {
     const param = model.params.find((item) => item.axis === axis) ?? (axis === 'width' || axis === 'length' ? onAxis(axis) : undefined);
     if (!param || param.key in got) continue;
     const keep = (m: RegExpMatchArray) => { got[param.key] = toMm(m[1], m[2]); };
-    take(new RegExp(`(?<![\\dx.])${NUM}${UNIT}\\s*(?:in )?(?:${names})\\b`), keep) || take(new RegExp(`\\b(?:${names})\\s*(?:of|is|to|at|=|:)?\\s*${NUM}${UNIT}(?![\\dx.])`), keep);
+    take(new RegExp(`(?<![\\dx.])${NUM}${UNIT}\\s*(?:in )?(?:${names})\\b`), keep) || take(new RegExp(`(?<!\\d(?:mm|cm|m|ft|in)?\\s*)\\b(?:${names})\\s*(?:of|is|to|at|=|:)?\\s*${NUM}${UNIT}(?![\\dx.])`), keep);
   }
 
   // "1200 x 600 x 750": in the order people say them for this part, skipping sizes already named.
@@ -100,7 +144,8 @@ function readSizes(model: Model, source: string, from: Sizes, fresh: boolean) {
     const shared = [...group].reverse().find(([, unit]) => unit)?.[1];
     const small = !shared && group.every(([value]) => Number(value) <= 12);
     group.forEach(([value, unit], index) => {
-      const size = Number(value) * unitScale[unit ?? (shared && !(shared === 'mm' && Number(value) < 5) ? shared : small ? 'm' : 'mm')];
+      const feet = ['bed', 'guard'].includes(model.id) && small; // "a 6 by 6 bed" and "a 4 by 4 window" are in feet
+      const size = Number(value) * unitScale[unit ?? (feet ? 'ft' : shared && !(shared === 'mm' && Number(value) < 5) && !(shared === 'm' && Number(value) > 12) ? shared : small ? 'm' : 'mm')];
       const key = open[index];
       // A small last number on a plate or bracket is its thickness.
       if (has('thickness') && size <= 25 && index === group.length - 1 && !('thickness' in got)) got.thickness = size;
@@ -109,11 +154,14 @@ function readSizes(model: Model, source: string, from: Sizes, fresh: boolean) {
   });
 
   // A small size on its own next to a plate or bracket is its thickness: "200 x 150, 6mm".
-  if (has('thickness') && !('thickness' in got)) take(new RegExp(`(?<![\\dx.])${NUM}mm\\b`), (m) => { if (Number(m[1]) <= 25) got.thickness = Number(m[1]); });
+  if (has('thickness') && !('thickness' in got)) take(new RegExp(`(?<![\\dx.])(\\d(?:\\.\\d+)?|1\\d|2[0-5])mm\\b`), (m) => { got.thickness = Number(m[1]); });
 
-  // One size on its own: "a 3m gate".
+  // One size on its own: "a 3m gate". A square thing is that size both ways.
   const first = model.order.find((key) => !(key in got));
-  if (first && (fresh || !Object.keys(got).length)) take(new RegExp(`(?<![\\dx.])${NUM}(mm|cm|m|ft|in)\\b`), (m) => { got[first] = toMm(m[1], m[2]); });
+  if (first && (fresh || !Object.keys(got).length)) take(new RegExp(`(?<![\\dx.])${NUM}(mm|cm|m|ft|in)\\b`), (m) => { got[first] = toMm(m[1], m[2]); })
+    || take(/(?<![\dx.-])(\d{3,5})(?=\s*(?:[;,.!?]|please|pls|$))/, (m) => { got[first] = Number(m[1]); }); // "gate 3000"
+  const [one, two] = model.order;
+  if (/\bsquare\b(?! ?(?:tube|pipe|corner|hollow|bar|section))/.test(source) && two && one in got && !(two in got)) got[two] = got[one];
   return got;
 }
 
@@ -123,7 +171,7 @@ function readUnits(model: Model, text: string): number | null {
     ?? text.match(new RegExp(`(?<![\\dx.])(\\d+)\\s+(?:(?!\\d|holes?|shel|doors?)[a-z-]+\\s+){0,3}?${noun}`));
   // "5 shelves" is how many shelves it has, not how many of it.
   const value = match && !/shel(f|ves)$/.test(match[0].replace(/book ?shel(f|ves)$/, '')) ? Number(match[1]) : NaN;
-  return Number.isInteger(value) && value >= 1 && value <= 500 ? value : null;
+  return Number.isInteger(value) && value >= 1 ? value : null;
 }
 
 const says = {
@@ -140,6 +188,8 @@ function madeOf(model: Model, clean: string) {
   return says.steel.test(clean) || !says.wood.test(parts);
 }
 
+const loadIn = (clean: string) => { const m = clean.match(/(\d+(?:\.\d+)?)\s*(kg|kilos?|kilograms?|tonnes?|tons?)\b/); return m ? Number(m[1]) * (/^t/.test(m[2]) ? 1000 : 1) : null; };
+
 export function nameModel(text: string): Model | undefined {
   const clean = tidy(text);
   const model = findNamed(clean);
@@ -151,17 +201,75 @@ function findNamed(clean: string): Model | undefined {
   if (/bracket/.test(clean)) return findModel('bracket');
   if (/\b(steel|metal|iron)\b/.test(clean) && /\bshel(f|ves|ving)\b/.test(clean) && !/\b(wood|ply|book)/.test(clean)) return findModel('rack');
   const found = models.map((model) => ({ model, at: clean.search(model.words) })).filter((item) => item.at >= 0);
+  if (!found.length && /\bwindows?\b/.test(clean)) return findModel('guard');
   const best = found.sort((a, b) => a.at - b.at)[0]?.model;
-  // Holes and thickness are said with "plate" and "sheet", so another part named later still wins over those.
-  return best?.id === 'plate' && found.length > 1 ? found[1].model : best;
+  // "Plate", "sheet" and "frame" are said about other things too, so anything else named wins over those.
+  return found.find(({ model }) => model.id !== 'plate' && model.id !== 'frame')?.model ?? best;
 }
 
 // Words that belong to the drawing we already have, not to a new part.
-const partOfDrawing: Record<string, string[]> = { cabinet: ['cabinet', 'plate'], rack: ['cabinet', 'rack', 'plate'], table: ['cabinet', 'plate'], gate: ['guard', 'plate'], guard: ['plate'], railing: ['guard', 'plate'], bracket: ['cabinet', 'plate'], box: ['plate'], plate: [] };
+const partOfDrawing: Record<string, string[]> = { cabinet: ['plate', 'frame'], rack: ['cabinet', 'plate', 'frame'], table: ['cabinet', 'plate', 'frame'], gate: ['guard', 'plate', 'frame'], guard: ['plate', 'frame'], railing: ['guard', 'plate', 'frame'], bracket: ['cabinet', 'plate'], box: ['plate'], plate: [], channel: ['plate'], bed: ['plate', 'frame'], tank: ['plate', 'frame', 'table'], solar: ['plate', 'frame'], frame: ['plate'] };
+
+// "with 3 diamonds", "add a star at the top", "cut a circle 60mm in the middle"
+type Extra = { shape: ShapeName; count: number; cut: boolean; upright?: boolean; bar?: boolean; size?: number; place: string };
+const shapeWords: [RegExp, ShapeName][] = [[/circles?|rings?/, 'circle'], [/diamonds?|lozenges?/, 'diamond'], [/triangles?/, 'triangle'], [/hexagons?/, 'hexagon'], [/stars?/, 'star'], [/hearts?/, 'heart'], [/crosses|cross(?! ?(?:rails?|bars?))/, 'cross'], [/arch(?:es)?/, 'arch'], [/moons?|crescents?/, 'moon'], [/leaf|leaves/, 'leaf'], [/flowers?/, 'flower'], [/c[- ]?scrolls?/, 'curl'], [/s?[- ]?scrolls?/, 'scroll'], [/waves?/, 'wave'], [/spears?|spikes?/, 'spear'], [/squares?|rectangles?|slots?/, 'square']];
+function takeExtras(clean: string, current: Spec | null): { rest: string; extras: Extra[]; drop: string | null } {
+  let rest = clean;
+  const extras: Extra[] = [];
+  let drop: string | null = null;
+  rest = rest.replace(/(?:remove|delete|take (?:out|off|away))\s+(?:the |all (?:the )?)?((?:[a-z]+ ){0,2}?(?:rails?|stretchers?|bars?|legs?|posts?|braces?|top|back|doors?|slats?|uprights?|frame sides?|sides?))\b/, (_, name) => { if (/shel/.test(name)) return _; drop = name.trim(); return ' '; });
+  for (const [word, shape] of shapeWords) {
+    const leaf = shape === 'leaf' ? '(?<!(?:2|1|single|double|two|one) )' : '';
+    rest = rest.replace(new RegExp(`((?:add|with|put|plus|and|cut(?: out)?|draw)\\s+)(?:(an?|\\d+)\\s+)?(?:(\\d+(?:\\.\\d+)?)(mm|cm|m|in)?\\s+)?${leaf}(?:${word.source})(?: shapes?)?(?:\\s+(?:of )?(\\d+(?:\\.\\d+)?)(mm|cm|m|in)?(?: (?:wide|big|across))?)?((?: cut)? ?(?:out )?(?:(?:in|at|on|to|near) (?:the )?)?(top|middle|centre|center|bottom|left|right)?)`), (whole, verb, many, a, au, b, bu, _tail, place) => {
+      if (shape === 'square' && !/cut|add/.test(verb)) return whole;
+      // "with scrolls 4m wide" is about the gate, not the scrolls.
+      const long = !a && b && Number(b) * (bu ? unitScale[bu] : Number(b) <= 12 ? 1000 : 1) > 600;
+      const value = a ?? (long ? undefined : b);
+      extras.push({ shape, count: Math.min(20, Number(many) || 1), cut: /cut/.test(whole), size: value ? Number(value) * unitScale[(a ? au : bu) ?? 'mm'] : undefined, place: place ?? '' });
+      return long ? ` ${b}${bu ?? ''} wide ` : ' ';
+    });
+  }
+  // More bars, once there is something to put them in.
+  if (current) rest = rest.replace(/add\s+(?:(an?|\d+)\s+)?(?:more |another |extra )?(upright|vertical|cross|horizontal)\s*(?:bars?|rails?|tubes?)?/, (_, many, way) => { extras.push({ shape: 'square', bar: true, upright: /up|vert/.test(way), count: Math.min(20, Number(many) || 1), cut: false, place: '' }); return ' '; });
+  return { rest, extras, drop };
+}
+
+function applyExtras(spec: Spec, extras: Extra[], drop: string | null): Spec {
+  const model = findModel(spec.model)!;
+  let edits = spec.edits ?? {};
+  const show = () => draw(model, spec.sizes, 1, spec.holes, edits);
+  if (drop) {
+    const name = drop.replace(/s$/, '');
+    edits = remove(edits, show().parts.filter((part) => part.label.toLowerCase().includes(name)).map((part) => part.id));
+  }
+  for (const extra of extras) {
+    const drawing = show();
+    const view = ['table', 'plate'].includes(model.id) ? 'top' : 'front';
+    const whole = wholeRect(drawing, view);
+    for (let n = 0; n < extra.count; n += 1) {
+      const along = (n + 1) / (extra.count + 1);
+      const x = whole.x + whole.w * (extra.count === 1 ? { left: 0.25, right: 0.75 }[extra.place] ?? 0.5 : along);
+      const y = whole.y + whole.h * ({ top: 0.8, bottom: 0.2 }[extra.place] ?? 0.5);
+      const cut = extra.cut || ['plate', 'cabinet'].includes(model.id) || (model.id === 'table' && !extra.bar);
+      const spot = extra.bar && !extra.upright ? { x: whole.x + whole.w / 2, y: whole.y + whole.h * along } : { x, y };
+      const added = addThing(edits, show(), view, extra.bar ? { type: 'bar', upright: Boolean(extra.upright) } : { type: 'shape', shape: extra.shape, cut }, spot);
+      edits = added.edits;
+      const made = edits.items!.find((item) => item.id === added.ids[0])!;
+      if (extra.size && made.type === 'shape') edits = setItem(edits, made.id, { w: extra.size, h: Math.round((extra.size * made.h) / made.w) });
+    }
+  }
+  return hasEdits(edits) ? { ...spec, edits } : spec;
+}
 
 export function readRequest(text: string, current: Spec | null = null): Reading {
-  const clean = tidy(text);
-  const named = nameModel(text);
+  let { rest: clean } = takeExtras(tidy(text), current);
+  const { extras, drop } = takeExtras(tidy(text), current);
+  // A drawing made by hand has no sizes of its own to set, so width and height stretch it.
+  const to: { w?: number; h?: number } = {};
+  if (current?.model === 'own') for (const [key, words] of [['w', 'wide|width|long|length|across'], ['h', 'high|height|tall']] as const) {
+    clean = clean.replace(new RegExp(`${NUM}${UNIT}\\s*(?:${words})\\b|\\b(?:${words})\\s*(?:of|is|to|=)?\\s*${NUM}${UNIT}`), (_, a, au, b, bu) => { to[key] = toMm(a ?? b, au ?? bu); return ' '; });
+  }
+  const named = nameModel(clean);
   // A new thing we do not draw, or not in that material, is never forced into the drawing on screen.
   if (current && !named && (says.other.test(clean) || (findNamed(clean) && findNamed(clean)!.id !== current.model && !partOfDrawing[current.model]?.includes(findNamed(clean)!.id)))) return { kind: 'unknown' };
   const same = current && (!named || named.id === current.model || partOfDrawing[current.model]?.includes(named.id));
@@ -170,7 +278,8 @@ export function readRequest(text: string, current: Spec | null = null): Reading 
   const from = same ? current.sizes : startSizes(model);
   // Common furniture has its own usual sizes.
   if (!same && model.id === 'table') {
-    if (/\bstools?\b/.test(clean)) Object.assign(from, { length: 350, width: 350, height: 450, tube: 25 });
+    if (/\b(coffee|centre|center)\b/.test(clean)) Object.assign(from, { length: 1000, width: 500, height: 450 });
+    else if (/\bstools?\b/.test(clean)) Object.assign(from, { length: 350, width: 350, height: 450, tube: 25 });
     else if (/\bbench(es)?\b/.test(clean) && !/work ?bench/.test(clean)) Object.assign(from, { length: 1500, width: 350, height: 450 });
     else if (/work ?bench|counter/.test(clean)) Object.assign(from, { length: 1500, width: 600, height: 900, tube: 50 });
   }
@@ -179,22 +288,52 @@ export function readRequest(text: string, current: Spec | null = null): Reading 
     else if (/tv /.test(clean)) Object.assign(from, { width: 1500, height: 450, depth: 400, shelves: 1, doors: 0 });
     else if (/cabinet|cupboard/.test(clean)) Object.assign(from, { width: 800, height: 900, depth: 450, shelves: 1, doors: 2 });
   }
-  const units = readUnits(model, clean);
+  if (!same && model.id === 'bed') {
+    const mattress: [RegExp, number, number][] = [[/super ?king/, 1830, 2000], [/king/, 1830, 1900], [/queen/, 1520, 1900], [/double/, 1370, 1900], [/single|student|bunk/, 920, 1900]];
+    const [, width, length] = mattress.find(([word]) => word.test(clean)) ?? [];
+    if (width && length) Object.assign(from, { width, length });
+  }
+  if (!same && model.id === 'table') {
+    const people = Number(clean.match(/(\d+)[- ]?(?:people|persons?|seaters?|seats?|chairs|guests)/)?.[1] ?? 0);
+    if (people) Object.assign(from, { length: Math.min(3000, Math.max(800, Math.ceil(people / 2) * 600)), width: people > 2 ? 900 : 700 });
+  }
+  if (!same && model.id === 'table' && /dining|dinner/.test(clean)) {
+    const people = Number(clean.match(/for (\d{1,2})(?!\d|\s*(?:mm|cm|m|ft|in|kg|x)\b)/)?.[1] ?? 0);
+    if (people) Object.assign(from, { length: Math.min(3000, Math.max(800, Math.ceil(people / 2) * 600)), width: people > 2 ? 900 : 700 });
+  }
+  if (!same && model.id === 'gate' && /pedestrian|walk|foot|side gate|small/.test(clean)) Object.assign(from, { width: 1000, leaves: 1 });
+  const wanted = readUnits(model, clean.replace(/\d+(?=\s*(?:x|solar|panel))/g, ' '));
   const got = readSizes(model, clean, from, !same);
-  if (same && !Object.keys(got).length && units === null) return { kind: 'unclear' };
-  const sizes = settle(model, { ...from, ...got });
+  if (model.id === 'tank' && 'litres' in got && !('side' in got)) got.side = got.litres <= 500 ? 1000 : got.litres <= 1000 ? 1300 : got.litres <= 2000 ? 1600 : 1800;
+  const units = wanted === null ? null : Math.min(500, wanted);
+  if (!same && model.id === 'gate' && !('leaves' in got) && (got.width ?? from.width) <= 1500) got.leaves = 1;
+  const asked = loadIn(clean);
+  const notes = notesOn(clean, model);
+  if (same && !Object.keys(got).length && units === null && asked === null && !extras.length && !drop && !to.w && !to.h && !notes.length) return { kind: 'unclear' };
+  let sizes = settle(model, { ...from, ...got });
+  // Asked to hold a weight, it picks the steel for it.
+  const load = asked ?? (same ? current.load : undefined);
+  if (load && holds(model, sizes)) sizes = strongEnough(model.id, sizes, load);
   const limited = Object.entries(got).filter(([key, value]) => Math.abs(sizes[key] - value) > 0.6).map(([key]) => model.params.find((item) => item.key === key)!.label);
-  return { kind: 'drawn', spec: { model: model.id, sizes, units: units ?? (same ? current.units : 1) }, limited, notes: notesOn(clean, model) };
+  if (wanted !== null && wanted > 500) limited.push('How many');
+  const before = same && current.edits ? stretch(current.edits, draw(model, current.sizes, 1), draw(model, sizes, 1)) : undefined;
+  const spec: Spec = { model: model.id, sizes, units: units ?? (same ? current.units : 1), ...(load ? { load } : {}), ...(same && current.holes && !Object.keys(got).length ? { holes: current.holes } : {}), ...(before ? { edits: before } : {}) };
+  if (same && current.name) spec.name = current.name;
+  if ((to.w || to.h) && spec.edits) spec.edits = resize(spec.edits, draw(model, spec.sizes, 1, undefined, spec.edits), (spec.edits.items ?? []).map((item) => item.id), 'front', to);
+  return { kind: 'drawn', spec: applyExtras(spec, extras, drop), limited, notes };
 }
 
 // What was asked for but is not in the drawing. Said out loud, so nobody orders thinking it was included.
+const single = ['gate', 'guard', 'railing', 'table', 'box', 'rack', 'bed', 'tank', 'solar'];
 function notesOn(clean: string, model: Model) {
   const notes: string[] = [];
-  const load = clean.match(/(\d+(?:\.\d+)?)\s*(kg|kilos?|kilograms?|tonnes?|tons?)\b/);
-  if (load) notes.push(`Not yet checked for ${load[1]}${/^k/.test(load[2]) ? 'kg' : load[1] === '1' ? ' tonne' : ' tonnes'}. Ask us to check it.`);
   const metal = clean.match(/\b(stainless|alumini?um|galvani[sz]ed|brass|copper)\b/);
   if (metal) notes.push(`Drawn in plain steel, not ${metal[1]}. Ask us for that.`);
-  const others = models.filter((item) => item.id !== model.id && ['gate', 'guard', 'railing', 'table', 'box', 'rack'].includes(item.id) && item.words.test(clean));
-  if (others.length && ['gate', 'guard', 'railing', 'table', 'box', 'rack'].includes(model.id)) notes.push(`One thing at a time. This is the ${model.name.toLowerCase()}.`);
+  const colour = clean.match(/\b(red|blue|green|yellow|orange|brown|gold|silver|gr[ae]y|white|pink|purple|cream|black(?! (?:steel|pipe|tube|metal|iron)))\b/);
+  if (colour) notes.push(`Drawn without colour. Ask us for ${colour[1]}.`);
+  if (/\b(round|oval|circular)\b/.test(clean) && model.id === 'table') notes.push('Drawn with a straight-sided top. Ask us for a round one.');
+  if (/\bslid(?:ing|e)\b/.test(clean) && model.id === 'gate') notes.push('The track and rollers are not included.');
+  const others = models.filter((item) => item.id !== model.id && single.includes(item.id) && !(model.id === 'solar' && ['rack', 'table'].includes(item.id)) && item.words.test(clean));
+  if (others.length && single.includes(model.id)) notes.push(`One thing at a time. This is the ${model.name.toLowerCase()}.`);
   return notes;
 }
