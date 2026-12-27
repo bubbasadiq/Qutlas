@@ -1,3 +1,5 @@
+# TypeScript
+*.tsbuildinfo
 # Dependencies
 /node_modules
 /.pnp
@@ -34,6 +36,3 @@ yarn-error.log*
 .idea
 *.swp
 *.swo
-
-# TypeScript
-*.tsbuildinfo
