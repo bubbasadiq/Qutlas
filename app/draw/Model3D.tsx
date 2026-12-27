@@ -18,12 +18,12 @@ export type HandMode = 'move' | 'turn' | 'stretch';
 export type Moved = { how: 'move'; by: Vec } | { how: 'turn'; turn: [Vec, Vec, Vec] } | { how: 'stretch'; by: Vec }; // turn: where the three directions of the drawing go
 export type Swinging = { ids: string[]; at: Vec; axis: 0 | 1 | 2; deg: number };
 export type View3 = { zoom: (by: number) => void; fit: () => void; photo: () => string };
-type Look = { drawing: Drawing; shape: string; picked: string[]; apart: boolean; slice: Slice | null; kernel?: boolean; plain?: boolean; hand?: HandMode | null; basis?: [Vec, Vec, Vec] | null; swing?: Swinging[] }; // plain: colours only, no patterns. hand: how the chosen piece is moved by hand, along basis // kernel: here to cut shapes through bars
+type Look = { drawing: Drawing; shape: string; picked: string[]; apart: boolean; slice: Slice | null; kernel?: boolean; plain?: boolean; hand?: HandMode | null; basis?: [Vec, Vec, Vec] | null; swing?: Swinging[]; heat?: Record<string, number> | null }; // plain: colours only, no patterns. hand: how the chosen piece is moved by hand, along basis // kernel: here to cut shapes through bars
 type Stage = { show: (look: Look) => void; hold: (axis: number, event: PointerEvent, value: number, change: (value: number) => void, done: () => void) => void; view: View3; stop: () => void };
 
 // The thing in 3D. Drag it to turn it, pull a size to change it, tap a piece to see what it is.
 // three.js is only fetched when this first appears. Until then, or where a device cannot show 3D, the drawn picture stays up.
-export default function Model3D({ drawing, name, shape, picked, apart, slice, plain, hand, basis, swing, view3, handles, onPick, onEdit, onMenu, onMoved, onPull, onPulled, children }: Look & {
+export default function Model3D({ drawing, name, shape, picked, apart, slice, plain, hand, basis, swing, heat, view3, handles, onPick, onEdit, onMenu, onMoved, onPull, onPulled, children }: Look & {
   view3?: React.RefObject<View3 | null>; onEdit: (piece: string) => void; onMenu: (touch: Touch) => void; onMoved: (moved: Moved) => void;
   name: string; handles: Handle[]; onPick: (piece: string | null, more: boolean) => void; onPull: (key: string, value: number) => void; onPulled: () => void; children?: () => React.ReactNode; // children: what to show until 3D is there
 }) {
@@ -47,7 +47,7 @@ export default function Model3D({ drawing, name, shape, picked, apart, slice, pl
     return () => { gone = true; stage.current?.stop(); stage.current = null; if (view3) view3.current = null; };
   }, [view3]);
 
-  useEffect(() => { if (ready) stage.current?.show({ drawing, shape, picked, apart, slice, kernel, plain, hand, basis, swing }); }, [ready, drawing, shape, picked, apart, slice, kernel, plain, hand, basis, swing]);
+  useEffect(() => { if (ready) stage.current?.show({ drawing, shape, picked, apart, slice, kernel, plain, hand, basis, swing, heat }); }, [ready, drawing, shape, picked, apart, slice, kernel, plain, hand, basis, swing, heat]);
 
   return (
     <div className={pulling >= 0 ? 'draw-3d is-pulling' : 'draw-3d'}>
@@ -373,9 +373,12 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
         camera.far = radius * 60;
       }
       for (const child of model.children) if (child instanceof THREE.Mesh && !child.userData.inside) looks.of(child.userData.solid as Solid, look.picked.includes(child.userData.piece as string), Boolean(look.plain)); // made before the knife is set on them
+      // Coloured by how hard each piece works, once a load is on it.
+      const warmth = (child: Three.Object3D) => (look.heat ? looks.heat(look.heat[child.userData.piece as string] ?? null) : null);
+      for (const child of model.children) if (look.heat && child instanceof THREE.Mesh && !child.userData.inside) warmth(child);
       const planes = look.slice ? [knife] : null;
       for (const one of [...looks.all(), edge, strong]) if ((one.clippingPlanes?.length ?? 0) !== (planes?.length ?? 0)) { one.clippingPlanes = planes; one.needsUpdate = true; }
-      for (const child of model.children) if (child.userData.inside) child.visible = Boolean(look.slice); else if (child instanceof THREE.Mesh) child.material = looks.of(child.userData.solid as Solid, look.picked.includes(child.userData.piece as string), Boolean(look.plain)); else if (child instanceof THREE.LineSegments) child.material = look.picked.includes(child.userData.piece as string) ? strong : edge;
+      for (const child of model.children) if (child.userData.inside) child.visible = Boolean(look.slice); else if (child instanceof THREE.Mesh) child.material = warmth(child) ?? looks.of(child.userData.solid as Solid, look.picked.includes(child.userData.piece as string), Boolean(look.plain)); else if (child instanceof THREE.LineSegments) child.material = look.picked.includes(child.userData.piece as string) ? strong : edge;
       place();
       grips();
       if (!held) { fit(); if (first) camera.position.setLength(distance); }

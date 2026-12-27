@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { partRects } from '../lib/draw/edit';
 import type { Drawing, Edits } from '../lib/draw/models';
 import { newKeyIn, put, type Swing } from '../lib/draw/more';
-import { fieldNames, splitKey, valueOf, type Field as RuleField } from '../lib/draw/rules';
+import { fieldName, splitKey, valueOf } from '../lib/draw/rules';
 import { shownIn } from '../lib/draw/sums';
 import { Field } from '../request/parts';
 import type { About } from '../lib/draw/kernel';
@@ -37,7 +37,7 @@ export function Names({ edits, sizes, change, onClose }: Omit<Work, 'drawing'> &
 
 export function Rules({ drawing, edits, change, broken, onClose }: Work & { broken: string[] }) {
   const rules = Object.entries(edits.more?.rules ?? {});
-  return <Dialog title="Rules" onClose={onClose}>{rules.length ? <ul className="draw-rules">{rules.map(([key, words]) => { const [id, field] = splitKey(key); return <li key={key}><span><strong>{labelIn(drawing, id)}</strong> {fieldNames[field as RuleField]?.toLowerCase()} = {sayRule(words, drawing, edits)}{broken.includes(key) ? <em> Does not add up</em> : null}</span><button type="button" className="text-button" onClick={() => change(put(edits, 'rules', key, undefined), 'Took a rule off')}>Let go</button></li>; })}</ul> : <p>No rules yet. Choose two pieces, then press R R.</p>}</Dialog>;
+  return <Dialog title="Rules" onClose={onClose}>{rules.length ? <ul className="draw-rules">{rules.map(([key, words]) => { const [id, field] = splitKey(key); return <li key={key}><span><strong>{labelIn(drawing, id)}</strong> {fieldName(field).toLowerCase()} = {sayRule(words, drawing, edits)}{broken.includes(key) ? <em> Does not add up</em> : null}</span><button type="button" className="text-button" onClick={() => change(put(edits, 'rules', key, undefined), 'Took a rule off')}>Let go</button></li>; })}</ul> : <p>No rules yet. Choose two pieces, then press R R.</p>}</Dialog>;
 }
 
 const blocks: [string, string][] = [['client', 'For'], ['number', 'Drawing number'], ['revision', 'Revision'], ['by', 'Drawn by']];

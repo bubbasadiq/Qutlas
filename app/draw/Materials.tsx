@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { draw, type Edits, type Model, type Sizes } from '../lib/draw/models';
 import { choices, stuff, type Group, type Stuff } from '../lib/draw/stuff';
 import Dialog from './Dialog';
+import { MaterialRules } from './Ready';
 
 export const weightOf = (kg: number) => (kg >= 1000 ? `${(kg / 1000).toFixed(1)} tonnes` : kg >= 20 ? `${Math.round(kg)}kg` : kg >= 1 ? `${kg.toFixed(1)}kg` : `${Math.round(kg * 1000)}g`);
 
@@ -26,7 +27,7 @@ export default function Materials({ model, sizes, edits, groups, onUse, onClose 
                 <span className="draw-swatch" style={{ background: `linear-gradient(135deg, ${facts.tones[0]} 0 38%, ${facts.tones[1]} 38% 68%, ${facts.tones[2]} 68%)` }} aria-hidden="true" />
                 <span><strong>{facts.name}</strong>{facts.use}<i>{facts.can.join(', ')}</i></span>
                 <b>{weightOf(kg)}<i>{id === 'steel' ? 'Priced now' : 'We price it'}</i></b>
-              </button></li>
+              </button>{on && <MaterialRules id={id} />}</li>
             );
           })}</ul>
         </section>

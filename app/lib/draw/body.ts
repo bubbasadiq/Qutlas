@@ -1,5 +1,6 @@
 // What a formed piece is: bent bar, rolled or folded sheet, a taper, a turned part or something bought in. Its solids, about its own middle, and what to say on the cut list.
 import { along, bits, blend, coneFlat, flatRoll, folded, formNames, handlePath, rolled, round, spin, wound, volumeOf, type FormName, type Made, type Params, type Side } from './forms.ts';
+import { trayOf, type Face } from './tray.ts';
 import { profileOf, spun, type Profile } from './section.ts';
 import { areaOf, boxOf, type Loop } from './shapes.ts';
 import type { Vec } from './vec.ts';
@@ -7,8 +8,8 @@ import type { Vec } from './vec.ts';
 export type FormShape = { form: FormName; section?: string; roll?: number; p: Params; line?: [number, number][]; runs?: number[]; turns?: number[]; loops?: Loop[]; t: number };
 // Either a skin, or an outline pushed along: U and V are the way its two directions run, W the push.
 type Bit = { made: Made } | { loops: Loop[]; at: Vec; U: Vec; V: Vec; W: Vec };
-export type FlatOf = { width: number; height: number; loops?: Loop[]; bends: [number, number, number, number][]; angles?: number[]; sides?: Side[] };
-export type Body = { bits: Bit[]; middle: Vec; span: Vec; mm3: number; words: string; checks: string[]; flat?: FlatOf; thick?: number; length?: number; profile?: Profile; name: string; holds?: string };
+export type FlatOf = { width: number; height: number; loops?: Loop[]; bends: [number, number, number, number][]; angles?: number[]; sides?: Side[]; faces?: Face[] }; // sides: along a sheet folded one way. faces: every flat part of one folded more than one way
+export type Body = { bits: Bit[]; middle: Vec; span: Vec; mm3: number; words: string; checks: string[]; flat?: FlatOf; thick?: number; length?: number; profile?: Profile; name: string; whole?: boolean }; // whole: its solids are one piece of metal
 
 const mm = (n: number) => String(Math.round(n * 10) / 10);
 const list = (all: number[]) => { const said = [...new Set(all.map((n) => String(Math.round(n))))]; return said.length > 1 ? `${said.slice(0, -1).join(', ')} and ${said[said.length - 1]}` : said[0]; };
@@ -17,6 +18,10 @@ const pointsOf = (bit: Bit): Vec[] => ('made' in bit ? Array.from({ length: bit.
 const across = (loops: Loop[]) => Math.abs(areaOf(loops[0])) - loops.slice(1).reduce((sum, loop) => sum + Math.abs(areaOf(loop)), 0);
 // Fewer steps round a bent pipe than round a straight one, to keep the drawing quick.
 const coarse = (profile: Profile, roll = 0): Loop[] => spun(profile, roll).map((loop) => (profile.round ? loop.filter((_, i) => i % 2 === 0) : loop));
+
+// A hem is pressed flat with a tool of its own, so it can be short.
+export const hems = (turn = 0) => Math.abs(turn) > 165;
+export const isFold = (turn = 0) => Math.abs(turn) > 0;
 
 const known = new Map<string, Body>();
 export function bodyOf(item: FormShape): Body {
@@ -60,9 +65,14 @@ function build({ form, section, roll, p, line, runs, turns, loops }: FormShape):
   if (form === 'fold') {
     const [lengths, ways] = [runs?.length ? runs : [50, 100, 50], turns ?? [90, 90]];
     const { loop, flat, folds, sides } = folded(lengths, ways, p.t);
-    const small = lengths.some((run, i) => run < p.t * (Math.abs(ways[i] ?? 0) > 0 || Math.abs(ways[i - 1] ?? 0) > 0 ? 6 : 0));
+    const small = lengths.some((run, i) => run < p.t * (isFold(ways[i]) || isFold(ways[i - 1]) ? 6 : 0) && !hems(ways[i]) && !hems(ways[i - 1]));
     return { bits: [{ loops: [loop], at: [0, 0, 0], U: X, V: Y, W: [0, 0, p.long] }], mm3: Math.abs(areaOf(loop)) * p.long, thick: p.t, words: '', checks: small ? ['A side next to a fold is under 6 times the thickness, too short for most benders to hold.'] : [],
       flat: { width: flat, height: p.long, bends: folds.map(({ at }) => [at, 0, at, p.long]), angles: folds.map(({ angle }) => angle), sides } };
+  }
+  if (form === 'tray') {
+    const { solids, faces, loops: cut, bends, width, height, mm3, walls } = trayOf(p);
+    const up = [walls.front, walls.back, walls.left, walls.right].filter((n) => n > 0);
+    return { bits: solids, whole: true, mm3, thick: p.t, words: `${up.length} ${up.length === 1 ? 'side' : 'sides'} up${up.length ? ` ${list(up)}mm` : ''}${walls.lip ? `, ${mm(walls.lip)}mm lip turned in` : ''}`, checks: [], flat: { width, height, loops: cut, bends, angles: bends.map(() => 90), faces } };
   }
   if (form === 'blend') {
     const made = blend(p);

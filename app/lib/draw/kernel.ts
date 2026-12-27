@@ -117,6 +117,14 @@ export function aboutOf({ drawing, ids }: { drawing: Drawing; ids: string[] }): 
   return mass ? { cm3: Math.abs(mm3) / 1000, m2: mm2 / 1e6, at: [sum[0] / mass, sum[1] / mass, -sum[2] / mass] } : null;
 }
 
+// Every piece as its own closed skin, for the 3D files that keep them apart.
+export type Skin = Mesh & { label: string; part: string; material: Stuff; colour: string };
+export function skinsOf(drawing: Drawing): Skin[] | null {
+  if (!engine) return null;
+  const labels = new Map(drawing.parts.map((part) => [part.id, part.label]));
+  return [...realOf(drawing), ...(drawing.fixed ?? [])].flatMap((solid) => { const mesh = carved(solid); const material = solid.material as Stuff; return mesh ? [{ ...mesh, label: labels.get(solid.part ?? '') ?? solid.label, part: solid.part ?? '', material, colour: solid.look?.c ?? stuff[material].look.color }] : []; });
+}
+
 // The whole drawing as one closed skin, with nothing hidden inside it.
 export function joined(drawing: Drawing): Mesh | null {
   if (!engine) return null;

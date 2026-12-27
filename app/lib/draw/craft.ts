@@ -57,6 +57,15 @@ export function swap(edits: Edits, id: string, item: NewItem): Done {
   if (itemOf(edits, id)) return { edits: { ...edits, items: edits.items!.map((one) => (one.id === id ? ({ ...item, id } as Item) : one)) }, ids: [id] };
   return putDown({ ...edits, gone: [...(edits.gone ?? []), id] }, [item]);
 }
+// A bar in another section, or as it is but free to be turned.
+export function asSection(edits: Edits, drawing: Drawing, id: string, section?: string): Edits {
+  const part = drawing.parts.find((one) => one.id === id);
+  const now = itemOf(edits, id) ?? (part && asItem(part));
+  if (now?.type !== 'bar') return edits;
+  const to = section ?? sectionOf(now as BarItem);
+  const profile = profileOf(to)!;
+  return swap(edits, id, { ...now, section: to, size: profile.h, roll: section ? undefined : (now as BarItem).roll } as NewItem).edits;
+}
 // The bar a piece is, whether the drawing made it or a hand did.
 function barAt(edits: Edits, drawing: Drawing, id: string): BarItem | null {
   const part = drawing.parts.find((one) => one.id === id);

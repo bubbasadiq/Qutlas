@@ -41,7 +41,9 @@ function pattern(kind: Kind): HTMLCanvasElement {
   return canvas;
 }
 
-export type Looks = { of: (solid: Solid, lit: boolean, plain: boolean) => Three.Material; all: () => Three.Material[]; stop: () => void };
+// From calm to working too hard. Blue through amber to red, so it reads without telling red from green.
+const heats: [number, string][] = [[0, '#dfe6ee'], [0.25, '#9db8d9'], [0.5, '#6f86c4'], [0.75, '#f2c14e'], [1, '#e8871e'], [1.2, '#b3261e']];
+export type Looks = { heat: (use: number | null) => Three.Material; of: (solid: Solid, lit: boolean, plain: boolean) => Three.Material; all: () => Three.Material[]; stop: () => void };
 // Materials made once for each look and kept.
 export function looksFor(THREE: typeof Three): Looks {
   const made = new Map<string, Three.Material>();
@@ -69,6 +71,18 @@ export function looksFor(THREE: typeof Three): Looks {
   };
     return {
     of: (solid, chosen, plain) => { const key = JSON.stringify([solid.material, solid.look, plain, chosen]); let one = made.get(key); if (!one) { one = build(solid.material, solid.look, plain); if (chosen) { const glow = one as Three.MeshStandardMaterial; glow.emissive = new THREE.Color('#ffa400'); glow.emissiveIntensity = 0.32; } made.set(key, one); } return one; },
+    heat: (use) => {
+      const step = use === null ? -1 : Math.round(Math.max(0, Math.min(1.2, use)) * 20) / 20;
+      const key = `heat${step}`;
+      let one = made.get(key);
+      if (!one) {
+        const at = heats.findIndex(([n]) => n >= step);
+        const [[a, from], [b, to]] = at < 1 ? [heats[0], heats[0]] : [heats[at - 1], heats[at]];
+        one = new THREE.MeshStandardMaterial({ color: step < 0 ? '#eef0f3' : new THREE.Color(from).lerp(new THREE.Color(to), b > a ? (step - a) / (b - a) : 0), metalness: 0, roughness: 0.75 });
+        made.set(key, one);
+      }
+      return one;
+    },
     all: () => [...made.values()],
     stop: () => { for (const one of [...made.values(), ...tiles.values()]) one.dispose(); },
   };
