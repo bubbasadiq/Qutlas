@@ -1,0 +1,18 @@
+# qutlas.com on Cloudflare: the static site in out/, plus a small worker that keeps the shop fresh.
+# The order server is separate, see server/wrangler.toml.
+name = "qutlas"
+main = "hosting/worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = true
+
+[assets]
+directory = "./out"
+binding = "ASSETS"
+html_handling = "auto-trailing-slash"
+not_found_handling = "404-page"
+
+# Every 6 hours, rebuild to pick up new products, prices and stock from Shopify.
+# Needs the secret DEPLOY_HOOK_URL, set in the Cloudflare dashboard. Never write it here.
+[triggers]
+crons = ["17 */6 * * *"]
