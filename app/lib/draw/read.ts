@@ -1,6 +1,6 @@
 // Reads a request in plain words and turns it into a part and its sizes. No AI and no network, so it is instant and free.
 import type { Approval, Note } from './review.ts';
-import { choices, type Made } from './stuff.ts';
+import { choices, type Made, type Stuff } from './stuff.ts';
 import type { ShapeName } from './shapes.ts';
 import { holds, strongEnough } from './strength.ts';
 import { addThing, hasEdits, remove, resize, setItem, stretch, wholeRect } from './edit.ts';
@@ -195,15 +195,16 @@ function madeIn(model: Model, clean: string): Made {
   const made: Made = {};
   const framed = choices(model.id, 'steel');
   const boarded = ['table', 'rack', 'cabinet', 'bed'].includes(model.id);
-  const metal = /\bstainless\b/.test(clean) ? 'stainless' : /\balumini?um\b/.test(clean) ? 'aluminium' : null;
+  const metal = /\bstainless\b/.test(clean) ? 'stainless' : /\balumini?um\b/.test(clean) ? 'aluminium' : /\bbrass\b/.test(clean) ? 'brass' : /\bcopper\b/.test(clean) ? 'copper' : null;
+  const wood = (/\b(mahogany|iroko|teak|oak|walnut|ebony|pine|bamboo)\b/.exec(clean)?.[1] ?? 'hardwood') as Stuff;
   if (metal && framed.includes(metal) && model.id !== 'cabinet') made.steel = metal;
-  const board = /\bgranite\b/.test(clean) ? 'granite' : /\b(ply|plywood)\b/.test(clean) ? 'plywood' : /\b(hardwood|iroko|mahogany|teak|solid wood)\b/.test(clean) ? 'hardwood' : null;
+  const board = /\bgranite\b/.test(clean) ? 'granite' : /\b(ply|plywood)\b/.test(clean) ? 'plywood' : /\bmarble\b/.test(clean) ? 'marble' : /\bquartz\b/.test(clean) ? 'quartz' : /\bmdf\b/.test(clean) ? 'mdf' : /\bglass\b/.test(clean) ? 'glass' : /\b(acrylic|perspex)\b/.test(clean) ? 'acrylic' : wood !== 'hardwood' || /\b(hardwood|solid wood)\b/.test(clean) ? wood : null;
   if (board && boarded && choices(model.id, 'wood').includes(board)) made.wood = board;
   if (board && model.id === 'plate') made.steel = board;
-  if (!boarded && model.id !== 'plate' && /\b(hardwood|iroko|mahogany|teak|wood|wooden|timber)\b/.test(clean) && framed.includes('hardwood')) made.steel = 'hardwood';
+  if (!boarded && model.id !== 'plate' && (wood !== 'hardwood' || /\b(hardwood|wood|wooden|timber)\b/.test(clean)) && framed.includes(wood)) made.steel = wood;
   // A wooden table is wood all through. A table with a wooden top is not.
-  if (['table', 'bed'].includes(model.id) && /\b(wooden|timber|hardwood)\b(?! (?:top|shel|slat|board))/.test(clean) && !says.steel.test(clean)) { made.steel = 'hardwood'; made.wood = 'hardwood'; }
-  if (/\b(hardwood|wood|wooden|timber) (frame|legs?)\b/.test(clean) && framed.includes('hardwood')) made.steel = 'hardwood';
+  if (['table', 'bed'].includes(model.id) && /\b(wooden|timber|hardwood)\b(?! (?:top|shel|slat|board))/.test(clean) && !says.steel.test(clean)) { made.steel = wood; made.wood = wood; }
+  if (/\b(hardwood|wood|wooden|timber|mahogany|iroko|teak|oak|walnut|ebony|pine|bamboo) (frame|legs?)\b/.test(clean) && framed.includes(wood)) made.steel = wood;
   return made;
 }
 

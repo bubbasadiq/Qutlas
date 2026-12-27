@@ -1,11 +1,14 @@
 // Changing a drawing by hand. Every function takes the changes so far and gives back new ones, so undo is just going back.
-import { cornersOf, nameOf, tubes, ways, type BarItem, type Drawing, type Edits, type Item, type Move, type Part, type ShapeItem, type Vec, type View } from './models.ts';
+import { cornersOf, nameOf, tubes, ways, worldAt, type BarItem, type Drawing, type Edits, type FormItem, type Item, type Move, type Part, type ShapeItem, type Vec, type View } from './models.ts';
+import { grown } from './craft.ts';
+import { forget } from './more.ts';
 import { carried, endsOf, fromEnds } from './joints.ts';
 import { boxOf, lines, stripOf, turned, type Loop, type ShapeName } from './shapes.ts';
+import { profileOf, reachIn } from './section.ts';
 import type { Sketch } from './sketch.ts';
 
 export type Rect = { x: number; y: number; w: number; h: number; near: number; far: number }; // across, up, and how deep it goes, all in mm
-export type NewItem = Omit<BarItem, 'id'> | Omit<ShapeItem, 'id'>;
+export type NewItem = Omit<BarItem, 'id'> | Omit<ShapeItem, 'id'> | Omit<FormItem, 'id'>;
 const r1 = (n: number) => Math.round(n * 10) / 10;
 
 function rectOf(points: Vec[], view: View): Rect {
@@ -31,8 +34,9 @@ export function itemRect(item: Item, view: View): Rect {
   const { across, up, into } = ways[item.view];
   const w = item.type === 'bar' ? item.length : item.w;
   const h = item.type === 'bar' ? item.size : item.h;
-  const deep = item.type === 'bar' ? item.size : item.t;
-  const points = [[-w, -h], [w, -h], [w, h], [-w, h]].flatMap(([x, y]) => [-deep / 2, deep / 2].map((z) => { const [a, b] = turned([x / 2, y / 2], item.turn ?? 0); const p: Vec = [0, 0, 0]; p[across] = item.x + a; p[up] = item.y + b; p[into] = item.z + z; return p; }));
+  const own = item.type === 'bar' && item.section ? profileOf(item.section) : null;
+  const deep = own ? reachIn(own, item.type === 'bar' ? item.roll : 0).deep : item.type === 'bar' ? item.size : item.t;
+  const points = [[-w, -h], [w, -h], [w, h], [-w, h]].flatMap(([x, y]) => [-deep / 2, deep / 2].map((z) => { if (item.tilt?.some(Boolean)) return worldAt(item, x / 2, y / 2, z); const [a, b] = turned([x / 2, y / 2], item.turn ?? 0); const p: Vec = [0, 0, 0]; p[across] = item.x + a; p[up] = item.y + b; p[into] = item.z + z; return p; }));
   return rectOf(points, view);
 }
 
@@ -67,7 +71,11 @@ export function shift(edits: Edits, ids: string[], view: View, dx: number, dy: n
   }, start);
 }
 
-export const remove = (edits: Edits, ids: string[]): Edits => ({
+export const remove = (edits: Edits, ids: string[]): Edits => { // what was drawn on a piece goes with it
+  const all = [...ids, ...items(edits).filter((item) => item.type === 'shape' && item.on && ids.includes(item.on)).map((item) => item.id)];
+  return forget(taken(edits, all), all);
+};
+const taken = (edits: Edits, ids: string[]): Edits => ({
   ...edits,
   gone: [...(edits.gone ?? []), ...ids.filter((id) => !itemOf(edits, id))],
   moved: Object.fromEntries(Object.entries(edits.moved ?? {}).filter(([id]) => !ids.includes(id))),
@@ -91,6 +99,7 @@ export function asItem(part: Part): NewItem | null {
     const middle = part.from.map((n, i) => n + run[i] / 2);
     return { type: 'bar', view, x: r1(middle[across]), y: r1(middle[up]), z: r1(middle[into]), turn: r1((Math.atan2(run[up], run[across]) * 180) / Math.PI), length: Math.round(Math.hypot(...run)), size: part.size } as NewItem;
   }
+  if (part.kind !== 'board') return null;
   const flat = (v: Vec) => v.filter((n) => Math.abs(n) > 0.01).length === 1;
   if (!flat(part.u) || !flat(part.v)) return null;
   const into = [0, 1, 2].find((i) => Math.abs(part.u[i]) < 0.01 && Math.abs(part.v[i]) < 0.01)!;
@@ -243,6 +252,7 @@ export function resize(edits: Edits, drawing: Drawing, ids: string[], view: View
     if (!chosen.includes(item)) return item;
     if (item.type === 'bar') { const [a, b] = endsOf(item); return { ...item, ...fromEnds(place(a), place(b)) }; }
     const [x, y] = place([item.x, item.y]);
+    if (item.type === 'form') return { ...grown(item, item.w * by[0], item.h * by[1]), x: r1(x), y: r1(y) };
     const only = chosen.length === 1;
     return { ...item, x: r1(x), y: r1(y), ...(only || !(item.shape === 'circle') ? { w: Math.max(5, r1(item.w * by[0])), h: Math.max(5, r1(item.h * by[1])) } : {}) };
   }) };
@@ -314,11 +324,11 @@ export function stretch(edits: Edits, before: Drawing, after: Drawing): Edits {
     const { across, up, into } = ways[item.view];
     // A bar that ran right across still does.
     const along = item.type === 'bar' && (item.turn ?? 0) % 180 === 0 ? by[across] : item.type === 'bar' && Math.abs((item.turn ?? 0) % 180) === 90 ? by[up] : 1;
-    return { ...item, x: r1(item.x * by[across]), y: r1(item.y * by[up]), z: Math.abs(by[into] - 1) < 0.2 ? item.z : r1(item.z * by[into]), ...(item.type === 'bar' ? { length: Math.max(20, Math.min(6000, Math.round(item.length * along))) } : {}) } as Item;
+    return { ...item, ...(item.type === 'shape' && item.on ? {} : { x: r1(item.x * by[across]), y: r1(item.y * by[up]) }), z: Math.abs(by[into] - 1) < 0.2 ? item.z : r1(item.z * by[into]), ...(item.type === 'bar' ? { length: Math.max(20, Math.min(6000, Math.round(item.length * along))) } : {}) } as Item;
   }) };
 }
 
-export const hasEdits = (edits?: Edits) => Boolean(edits && (Object.keys(edits.made ?? {}).length || (edits.gone?.length ?? 0) || Object.keys(edits.moved ?? {}).length || (edits.items?.length ?? 0)));
+export const hasEdits = (edits?: Edits) => Boolean(edits && (Object.keys(edits.made ?? {}).length || (edits.gone?.length ?? 0) || Object.keys(edits.moved ?? {}).length || (edits.items?.length ?? 0) || Object.keys(edits.more ?? {}).length));
 // Moving or removing what the drawing worked out makes its strength estimate wrong. Adding to it does not.
 // Made of something other than plain steel and board, so sums done for those no longer hold.
 export const swapped = (edits?: Edits) => Boolean(edits && (edits.made?.steel || edits.made?.wood || edits.items?.some((item) => item.m) || Object.values(edits.moved ?? {}).some((move) => move.m || move.fill)));

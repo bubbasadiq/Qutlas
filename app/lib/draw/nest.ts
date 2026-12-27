@@ -1,5 +1,6 @@
 // How the pieces come out of full bars and full sheets, with the least left over.
-import { sections, sheetGauges } from '../steel.ts';
+import { sheetGauges } from '../steel.ts';
+import { profileOf } from './section.ts';
 import type { Piece } from './models.ts';
 import { isMetal, nameOfStuff } from './stuff.ts';
 
@@ -22,14 +23,14 @@ export function barPlans(pieces: Piece[]): BarPlan[] {
       bar.cuts.push(length);
       bar.left = Math.max(0, bar.left - length - SAW);
     }
-    return { name: `Tube ${sections.find((item) => item.id === id)!.label.replace(/ \(.*/, '')}`, bars };
+    return { name: profileOf(id)!.name, bars };
   });
 }
 
 // Parts laid in rows, tallest first, each turned whichever way fits best. Simple to cut, close to the least waste.
 export function sheetPlans(pieces: Piece[]): SheetPlan[] {
   const groups = new Map<string, { w: number; h: number }[]>();
-  for (const { flat, material, thickness, quantity } of pieces) if (flat && (isMetal(material) || material === 'wood' || material === 'plywood')) { // timber and stone do not come in one sheet size
+  for (const { flat, material, thickness, quantity } of pieces) if (flat && thickness && (material !== 'steel' || sheetGauges.some((gauge) => gauge.thickness === thickness)) && (isMetal(material) || material === 'wood' || material === 'plywood')) { // timber and stone do not come in one sheet size
     const name = material === 'steel' ? sheetGauges.find((gauge) => gauge.thickness === thickness)!.label : `${thickness}mm ${nameOfStuff(material)}`;
     groups.set(name, [...(groups.get(name) ?? []), ...Array<{ w: number; h: number }>(quantity).fill({ w: Math.max(flat.width, flat.height), h: Math.min(flat.width, flat.height) })]);
   }

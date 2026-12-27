@@ -3,7 +3,7 @@ import type { MultiPolygon } from 'polygon-clipping';
 import { combine } from './combine.ts';
 
 export type Loop = [number, number][];
-export const shapeList = ['circle', 'square', 'diamond', 'triangle', 'hexagon', 'star', 'heart', 'cross', 'arch', 'moon', 'leaf', 'flower', 'scroll', 'curl', 'wave', 'spear'] as const;
+export const shapeList = ['circle', 'square', 'diamond', 'triangle', 'hexagon', 'star', 'heart', 'cross', 'arch', 'moon', 'leaf', 'flower', 'scroll', 'curl', 'wave', 'spear', 'slot'] as const;
 export type ShapeName = (typeof shapeList)[number] | 'own';
 export const lines: ShapeName[] = ['scroll', 'curl', 'wave']; // drawn as a strip, so they always have a width
 
@@ -107,6 +107,7 @@ function plainOutline({ shape, w, h, band = 0, corner = 0, loops }: Outline): Mu
     const side = (way: number): Loop => line.map(([x, y], i) => { const [ax, ay] = line[Math.max(0, i - 1)]; const [bx, by] = line[Math.min(line.length - 1, i + 1)]; const n = Math.hypot(bx - ax, by - ay) || 1; return [x - (way * (by - ay) * wide) / 2 / n, y + (way * (bx - ax) * wide) / 2 / n]; });
     return combine('union', [[...side(-1), ...side(1).reverse()]]);
   }
+  if (shape === 'slot') return [[rounded(w, h, Math.min(w, h) / 2 - 0.001)]];
   if (shape === 'moon') {
     const disc = fitTo(closed.circle(), w, h);
     const bite = disc.map(([x, y]): [number, number] => [x * 0.86 + w * 0.36, y * 0.86 + h * 0.07]);

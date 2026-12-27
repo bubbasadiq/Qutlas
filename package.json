@@ -4,9 +4,9 @@
   "type": "module",
   "description": "Qutlas: Materials and Custom Manufacturing",
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "build:cloudflare": "node hosting/checks.mjs before && node --test tests/*.mjs && next build && node hosting/checks.mjs after",
+    "dev": "node hosting/occt.mjs && next dev",
+    "build": "node hosting/occt.mjs && next build",
+    "build:cloudflare": "node hosting/checks.mjs before && node --test tests/*.mjs && node hosting/occt.mjs && next build && node hosting/checks.mjs after",
     "start": "next start",
     "test": "node --test",
     "lint": "eslint app --ext .js,.jsx,.ts,.tsx"
@@ -17,6 +17,7 @@
     "fflate": "^0.8.4",
     "manifold-3d": "4.0.0",
     "next": "^16.0.0",
+    "occt-import-js": "0.0.23",
     "polygon-clipping": "^0.15.7",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

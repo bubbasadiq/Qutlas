@@ -4,6 +4,8 @@ import { plainLoop, stretches } from './arcs.ts';
 import { partRects, wholeRect } from './edit.ts';
 import { BAR, SHEET, barPlans, sheetPlans } from './nest.ts';
 import type { Drawing, Flat, Piece, View } from './models.ts';
+import type { Dim } from './more.ts';
+import { dimArt, PAGE, wrap } from './paper.ts';
 import { nameOfStuff } from './stuff.ts';
 
 const capital = (words: string) => words[0].toUpperCase() + words.slice(1);
@@ -48,8 +50,7 @@ export function cuttingFile(pieces: Piece[]) {
   return `${out.join('\r\n')}\r\n`;
 }
 
-export type Sheet = { title: string; about: string; date: string; places?: boolean }; // places: list where each piece goes, for anything changed by hand
-const PAGE = { w: 297, h: 210, edge: 12 };
+export type Sheet = { title: string; about: string; date: string; places?: boolean; block?: Record<string, string>; dims?: Dim[]; more?: Art[][] }; // places: list where each piece goes, for anything changed by hand. block: who it is for and its number. dims: sizes put on by hand. more: pages from elsewhere
 
 // The drawing as A4 pages: the views, the cut list, then each flat part that has holes, bends or corners cut out.
 export function drawingPages(drawing: Drawing, sheet: Sheet): Art[][] {
@@ -72,29 +73,32 @@ export function drawingPages(drawing: Drawing, sheet: Sheet): Art[][] {
   const front = { x: area.x, y: area.y, w: colA, h: rowA };
   const side = { x: area.x + colA, y: area.y, w: sw * scale + padX, h: rowA };
   const top = { x: area.x, y: area.y + rowA, w: colA, h: th * scale + padY };
+  const tags = tagsFor(drawing);
+  const on = (view: View) => (place: (p: Point) => Point) => (sheet.dims ?? []).filter((one) => one.view === view).flatMap((one) => dimArt(one, place, size * 0.9));
   const name = (box: { x: number; y: number }, s: string) => text(box.x, box.y - 1, s, 3.2, { bold: true });
   pages.push([
-    name(front, 'Front'), ...viewArt(drawing, 'front', front, size, scale, sheet.places ? tagsFor(drawing, 'front') : undefined),
-    name(side, 'Side'), ...viewArt(drawing, 'side', side, size, scale),
-    name(top, 'From above'), ...viewArt(drawing, 'top', top, size, scale, sheet.places ? tagsFor(drawing, 'top') : undefined),
+    name(front, 'Front'), ...viewArt(drawing, 'front', front, size, scale, tags.front, on('front')),
+    name(side, 'Side'), ...viewArt(drawing, 'side', side, size, scale, tags.side, on('side')),
+    name(top, 'From above'), ...viewArt(drawing, 'top', top, size, scale, tags.top, on('top')),
     ...pictureArt(drawing, { x: area.x + colA + 10, y: area.y + rowA + 6, w: area.w - colA - 14, h: area.h - rowA - 8 }, 0.12),
   ]);
 
   let page: Art[] = [];
   let y = 0;
   const begin = () => {
-    page = [text(edge, edge + 6, 'Cut list', 6, { bold: true }), text(edge, edge + 17, 'Part', 3.4, { bold: true }), text(edge + 85, edge + 17, 'Size', 3.4, { bold: true }), text(w - edge, edge + 17, 'How many', 3.4, { bold: true, anchor: 'end' })];
+    page = [text(edge, edge + 6, 'Cut list', 6, { bold: true }), text(edge + 9, edge + 17, 'Part', 3.4, { bold: true }), text(edge + 85, edge + 17, 'Size', 3.4, { bold: true }), text(w - edge, edge + 17, 'How many', 3.4, { bold: true, anchor: 'end' })];
     pages.push(page);
     y = edge + 20;
   };
   begin();
-  for (const piece of drawing.pieces) {
-    const label = wrap(piece.label, 44);
+  for (const [index, piece] of drawing.pieces.entries()) {
+    const label = wrap(piece.label, 40);
     const about = wrap(piece.material === 'steel' ? `${piece.size}, mild steel` : piece.size, 78);
     const tall = Math.max(label.length, about.length) * 4.8 + 3.6;
     if (y + tall > bottom) begin();
     page.push({ k: 'poly', open: true, pts: [[edge, y], [w - edge, y]], stroke: '#ccd4db', w: 0.2 });
-    label.forEach((line, i) => page.push(text(edge, y + 5.6 + i * 4.8, line, 3.6)));
+    label.forEach((line, i) => page.push(text(edge + 9, y + 5.6 + i * 4.8, line, 3.6)));
+    page.push(text(edge, y + 5.6, String(index + 1), 3.6, { bold: true, fill: ink.dim }));
     about.forEach((line, i) => page.push(text(edge + 85, y + 5.6 + i * 4.8, line, 3.6)));
     page.push(text(w - edge, y + 5.6, String(piece.quantity), 3.6, { anchor: 'end', bold: true }));
     y += tall;
@@ -110,7 +114,7 @@ export function drawingPages(drawing: Drawing, sheet: Sheet): Art[][] {
     const lines = [
       `${piece.thickness}mm ${nameOfStuff(piece.material)}, cut ${piece.quantity}`,
       ...(flat.loops ? ['Cut to shape. Use the DXF file.'] : []),
-      ...(flat.bends.length ? ['Shown flat. Dashed lines are bends.', ...flat.bends.map(([x1, y1, x2]) => (x1 === x2 ? `Bend ${one(x1)} from the left` : `Bend ${one(y1)} from the bottom`)), 'Each bend 90 degrees, inside radius = thickness.', 'Test one piece: bends vary by machine.'] : []),
+      ...(flat.bends.length ? ['Shown flat. Dashed lines are bends.', ...flat.bends.map(([x1, y1, x2], i) => `${flat.angles ? `${i + 1}. ` : ''}Bend ${x1 === x2 ? `${one(x1)} from the left` : `${one(y1)} from the bottom`}${flat.angles ? `, ${one(Math.abs(flat.angles[i]))} degrees ${flat.angles[i] > 0 ? 'up' : 'down'}` : ''}`), `${flat.angles ? 'I' : 'Each bend 90 degrees, i'}nside radius = thickness.`, 'Test one piece: bends vary by machine.'] : []),
       ...(flat.holes.length ? [`${flat.holes.length} ${flat.holes.length === 1 ? 'hole' : 'holes'}. From the left, then the bottom:`, ...flat.holes.slice(0, 22).map((hole) => `${one(hole.x)}, ${one(hole.y)}, ${one(hole.d)}mm across`), ...(flat.holes.length > 22 ? ['The rest are in the cutting file.'] : [])] : []),
     ];
     pages.push([
@@ -121,22 +125,32 @@ export function drawingPages(drawing: Drawing, sheet: Sheet): Art[][] {
   }
 
   if (sheet.places) pages.push(...placePages(drawing, bottom));
-  pages.push(...planPages(drawing.pieces, bottom));
+  pages.push(...planPages(drawing.pieces, bottom), ...(sheet.more ?? []));
+  const { client, number, revision, by } = sheet.block ?? {};
+  const block = [client && `For ${client}`, number && `No. ${number}`, revision && `Revision ${revision}`, by && `Drawn by ${by}`].filter(Boolean).join(', ');
 
   pages.forEach((art, index) => {
     const line = h - edge - 9;
     art.push({ k: 'poly', open: true, pts: [[edge, line], [w - edge, line]], stroke: ink.dim, w: 0.4 },
-      text(edge, h - edge - 2, 'Qutlas', 5, { bold: true, fill: ink.dim }), text(edge + 24, h - edge - 2, sheet.title, 3.6, { bold: true }), text(edge + 24, h - edge + 2.6, sheet.about, 3),
+      text(edge, h - edge - 2, 'Qutlas', 5, { bold: true, fill: ink.dim }), text(edge + 24, h - edge - 2, sheet.title, 3.6, { bold: true }), text(edge + 24, h - edge + 2.6, [block, sheet.about].filter(Boolean).join('. ').slice(0, 130), 3),
       text(w - edge, h - edge - 2, `Sheet ${index + 1} of ${pages.length}, ${sheet.date}`, 3, { anchor: 'end' }), text(w - edge, h - edge + 2.6, 'All sizes in millimetres. Check before cutting.', 3, { anchor: 'end' }));
   });
   return pages;
 }
 
-// The pieces worth a number: those placed by hand, in the view they were placed in.
+// The number each piece has on the cut list, put on one of them in the view that shows it best.
+const rowOf = (drawing: Drawing) => { const rows = new Map(drawing.pieces.map((piece, i) => [piece.key, i + 1])); return new Map(drawing.solids.flatMap((solid) => { const n = rows.get(solid.piece ?? ''); return solid.part && n ? [[solid.part, n] as const] : []; })); };
 const numbered = (drawing: Drawing) => drawing.parts.filter((part) => part.item);
-function tagsFor(drawing: Drawing, view: View) {
-  const rects = partRects(drawing, view);
-  return numbered(drawing).flatMap((part, i) => { const rect = rects.get(part.id); return rect && part.item!.view === view ? [{ x: rect.x + rect.w / 2, y: rect.y + rect.h / 2, n: i + 1 }] : []; });
+function tagsFor(drawing: Drawing): Record<View, { x: number; y: number; n: number }[] | undefined> {
+  const out: Record<View, { x: number; y: number; n: number }[]> = { front: [], side: [], top: [] };
+  if (drawing.pieces.length < 2) return { front: undefined, side: undefined, top: undefined };
+  const row = rowOf(drawing);
+  const views = Object.keys(out) as View[];
+  const rects = views.map((view) => partRects(drawing, view));
+  const best = new Map<number, { view: View; x: number; y: number; area: number }>();
+  for (const [id, n] of row) views.forEach((view, i) => { const rect = rects[i].get(id); if (!rect) return; const area = rect.w * rect.h * (view === 'front' ? 1.5 : 1); if (area > (best.get(n)?.area ?? 0) * 1.01) best.set(n, { view, x: rect.x + rect.w / 2, y: rect.y + rect.h / 2, area }); });
+  for (const [n, { view, x, y }] of best) out[view].push({ x, y, n });
+  return out;
 }
 
 // Every piece with its distance from the left and the floor, to its own edges.
@@ -150,7 +164,8 @@ function placePages(drawing: Drawing, bottom: number): Art[][] {
   const whole = { front: wholeRect(drawing, 'front'), top: wholeRect(drawing, 'top') };
   const rects = { front: partRects(drawing, 'front'), top: partRects(drawing, 'top') };
   const list = numbered(drawing);
-  const rows = [...list.map((part, i) => [String(i + 1), part] as const), ...drawing.parts.filter((part) => !part.item && !/\/(back|side|shelf)$/.test(part.id)).map((part) => ['', part] as const)];
+  const row = rowOf(drawing);
+  const rows = [...list.map((part) => [String(row.get(part.id) ?? ''), part] as const), ...drawing.parts.filter((part) => !part.item && !/\/(back|side|shelf)$/.test(part.id)).map((part) => [String(row.get(part.id) ?? ''), part] as const)];
   for (const [n, part] of rows) {
     if (y + 6 > bottom) { page = [{ k: 'text', x: edge, y: edge + 6, s: 'Where each piece goes', size: 6, bold: true }]; pages.push(page); y = edge + 12; line(['', 'Piece', 'Size', 'From left', 'From floor', 'From front'], true); y += 6; }
     const front = rects.front.get(part.id);
@@ -226,15 +241,6 @@ function planPages(pieces: Piece[], bottom: number): Art[][] {
 }
 
 const one = (value: number) => String(Math.round(value * 10) / 10);
-function wrap(text: string, most: number) {
-  const lines = [''];
-  for (const word of text.split(' ')) {
-    const last = lines[lines.length - 1];
-    if (last && last.length + word.length + 1 > most) lines.push(word);
-    else lines[lines.length - 1] = last ? `${last} ${word}` : word;
-  }
-  return lines;
-}
 
 // Letter widths of Helvetica, in thousandths of the type size, for the characters used here.
 const narrow: Record<string, number> = { ' ': 278, ',': 278, '.': 278, ':': 278, "'": 191, '/': 278, '-': 333, '(': 333, ')': 333, i: 222, j: 222, l: 222, t: 278, f: 278, r: 333, I: 278, m: 833, w: 722, M: 833, W: 944, s: 500, c: 500, k: 500, v: 500, x: 500, y: 500, z: 500 };

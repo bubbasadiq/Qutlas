@@ -39,3 +39,6 @@ yarn-error.log*
 
 # Cloudflare
 /.wrangler/
+
+# Copied in when the site is built
+/public/occt/

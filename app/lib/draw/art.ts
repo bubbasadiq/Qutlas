@@ -3,9 +3,11 @@ import earcut from 'earcut';
 import type { MultiPolygon } from 'polygon-clipping';
 import { combine } from './combine.ts';
 import { cornersOf, ways, type Drawing, type Flat, type Material, type Solid, type Vec, type View } from './models.ts';
-import { areaOf } from './shapes.ts';
-import { stuff } from './stuff.ts';
-import { dot } from './vec.ts';
+import { areaOf, hullOf } from './shapes.ts';
+import { carved, kernelReady } from './kernel.ts';
+import { finishes, type Finish, type Look } from './more.ts';
+import { isMetal, stuff } from './stuff.ts';
+import { cross, dot, minus } from './vec.ts';
 
 export type { View };
 
@@ -18,13 +20,16 @@ export type Art =
 export type Box = { x: number; y: number; w: number; h: number };
 
 export const ink = { line: '#14152e', dim: '#2a2a72', quiet: '#4f5667' };
-const tonesOf = (id: Material) => (id === 'panel' ? ['#3b3f8f', '#2a2a72', '#1d1d57'] : stuff[id].tones);
+// A colour made lighter, or darker below nothing.
+const toned = (hex: string, by: number) => `#${[1, 3, 5].map((i) => { const n = parseInt(hex.slice(i, i + 2), 16); return Math.round(by > 0 ? n + (255 - n) * by : n * (1 + by)).toString(16).padStart(2, '0'); }).join('')}`;
+const finished: Partial<Record<Finish, [string, string, string]>> = { galvanised: ['#e6ebee', '#c6ced3', '#9ea9b0'], rusted: ['#c07a4c', '#9c5630', '#6f3a1f'], polished: ['#ffffff', '#dfe5e9', '#a5b0b8'] };
+const tonesOf = (id: Material, look?: Look): readonly string[] => (id === 'panel' ? ['#3b3f8f', '#2a2a72', '#1d1d57'] : look?.c && finishes[look.f].colour ? [toned(look.c, 0.32), toned(look.c, 0.1), toned(look.c, -0.25)] : look && isMetal(id) && ['steel', 'chequer'].includes(id) && finished[look.f] ? finished[look.f]! : stuff[id].tones);
 
 const unit = (a: Vec): Vec => { const n = Math.hypot(...a) || 1; return [a[0] / n, a[1] / n, a[2] / n]; };
 const mix = (a: Vec, b: Vec, t: number): Vec => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
 // One flat side of a part. `real` marks the edges to draw: cuts made only to sort the sides out are never drawn.
-type Side = { face: object; pts: Vec[]; real: boolean[]; normal: Vec; off: number; fill: string; hole?: boolean };
+type Side = { face: object; pts: Vec[]; real: boolean[]; normal: Vec; off: number; fill: string; hole?: boolean; deep?: number }; // deep: part of a skin this thick, whose lines wait until nothing beside them can paint over them
 type Camera = { eye: Vec; right: Vec; up: Vec };
 const cameras: Record<View | 'picture', Camera> = {
   front: { eye: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] },
@@ -34,6 +39,73 @@ const cameras: Record<View | 'picture', Camera> = {
 };
 
 // The sides of a part that can be seen from the camera.
+// The skin of a piece that is not simply pushed, or has had others taken out of it, once the kernel is here to do that.
+const worked = new WeakMap<Solid, { points: number[]; faces: number[][] } | null>();
+function skinIn(solid: Solid) {
+  if (!solid.less?.length && !solid.only?.length && !solid.more?.length) return solid.made ?? null;
+  if (!kernelReady()) return solid.made ?? null;
+  if (!worked.has(solid)) { const mesh = carved(solid); worked.set(solid, mesh && { points: Array.from(mesh.points, (n, i) => (i % 3 === 2 ? -n : n)), faces: Array.from({ length: mesh.triangles.length / 3 }, (_, i) => [mesh.triangles[i * 3], mesh.triangles[i * 3 + 2], mesh.triangles[i * 3 + 1]]) }); }
+  return worked.get(solid) ?? solid.made ?? null;
+}
+// Its sides that can be seen, with lines only where it turns sharply or turns away.
+function skinSides({ points, faces }: { points: number[]; faces: number[][] }, eye: Vec, shade: (n: Vec) => string): Side[] {
+  const at = (i: number): Vec => [points[i * 3], points[i * 3 + 1], points[i * 3 + 2]];
+  // Normals in the drawing's own space, turned to look outwards whichever way the skin was wound.
+  let volume = 0;
+  const normals = faces.map(([a, b, c]) => { const [p, q, r] = [at(a), at(b), at(c)]; volume += dot(p, cross(q, r)); return cross(minus(q, p), minus(r, p)); });
+  const way = volume < 0 ? -1 : 1;
+  const units = normals.map((n) => { const long = Math.hypot(...n); return long > 1e-9 ? (n.map((one) => (one * way) / long) as Vec) : null; });
+  const beside = new Map<string, number>();
+  faces.forEach((face, i) => face.forEach((a, k) => beside.set(`${a},${face[(k + 1) % face.length]}`, i)));
+  const lined = (i: number, a: number, b: number) => { const other = units[beside.get(`${b},${a}`) ?? i]; const own = units[i]!; return other ? dot(own, other) < 0.94 || dot(other, eye) < 0.001 : false; };
+  const out: Side[] = [];
+  const whole = {};
+  const wide = [0, 1, 2].map((k) => { let [lo, hi] = [Infinity, -Infinity]; for (let i = k; i < points.length; i += 3) { lo = Math.min(lo, points[i]); hi = Math.max(hi, points[i]); } return hi - lo; });
+  const deep = Math.max(1, Math.min(...wide));
+  for (let i = 0; i < faces.length; i += 1) {
+    const normal = units[i];
+    if (!normal || dot(normal, eye) < 0.001) continue;
+    const [a, b, c] = faces[i];
+    const next = faces[i + 1];
+    const near = units[i + 1];
+    const four = next && near && next[0] === a && next[1] === c && dot(near, normal) > 0.99999; // two halves of one flat side
+    const ids = four ? [a, b, c, next[2]] : [a, b, c];
+    const real = four ? [lined(i, a, b), lined(i, b, c), lined(i + 1, c, next[2]), lined(i + 1, next[2], a)] : [lined(i, a, b), lined(i, b, c), lined(i, c, a)];
+    out.push({ face: whole, pts: ids.map(at), real, normal, off: dot(normal, at(a)), fill: shade(normal), deep });
+    if (four) i += 1;
+  }
+  return out;
+}
+
+// The two directions a flat view does not look along, and back again.
+const levelWith = (eye: Vec): [0 | 1 | 2, 0 | 1 | 2] => (Math.abs(eye[2]) > 0.5 ? [0, 1] : Math.abs(eye[0]) > 0.5 ? [2, 1] : [0, 2]);
+const liftTo = ([x, y]: Point, eye: Vec, deep: number): Vec => { const [a, b] = levelWith(eye); const p: Vec = [0, 0, 0]; const c = 3 - a - b; p[a] = x; p[b] = y; p[c] = deep * eye[c]; return p; };
+// What a round bar covers from here: a pipe, straight or bent. Null for anything that is not one shape carried along.
+const covered = new WeakMap<Solid, Map<string, Point[][][] | null>>();
+function outlineFrom(solid: Solid, eye: Vec): Point[][][] | null {
+  const views = covered.get(solid) ?? covered.set(solid, new Map()).get(solid)!;
+  const key = eye.join();
+  if (!views.has(key)) views.set(key, workOutline(solid, eye));
+  return views.get(key)!;
+}
+function workOutline(solid: Solid, eye: Vec): Point[][][] | null {
+  const [a, b] = levelWith(eye);
+  const flat = (p: Vec): Point => [p[a], p[b]];
+  // Anticlockwise as the eye sees it, which is what the painting below counts as facing you.
+  const side = cross(unitOf(a), unitOf(b));
+  const facing = (loop: Point[], way: number) => (areaOf(loop) * dot(side, eye) * way < 0 ? [...loop].reverse() : loop);
+  if (solid.face && solid.face.length > 20 && !solid.made && Math.abs(dot(unit(solid.w), eye)) < 0.001) return [[facing(hullOf(cornersOf(solid).map(flat)), 1)]];
+  const rings = solid.made?.rings;
+  if (!rings || rings[0] < 12) return null;
+  const [n, m] = rings;
+  const points = cornersOf(solid).slice(0, n * m).map(flat);
+  const closed = Math.abs(points.length / n - m) < 1e-9 && solid.made!.faces.some((face) => { const spots = face.map((i) => Math.floor(i / n)); return spots.includes(0) && spots.includes(m - 1) && m > 2; });
+  const hulls = Array.from({ length: closed ? m : m - 1 }, (_, i) => [hullOf([...points.slice(i * n, (i + 1) * n), ...points.slice(((i + 1) % m) * n, ((i + 1) % m) * n + n)])]);
+  const all = hulls.length > 1 ? combine('union', hulls[0], ...hulls.slice(1)) : [hulls[0]];
+  return all.map((polygon) => polygon.map((loop, i) => facing(loop.length > 1 && loop[0][0] === loop[loop.length - 1][0] && loop[0][1] === loop[loop.length - 1][1] ? (loop.slice(0, -1) as Point[]) : (loop as Point[]), i ? -1 : 1)));
+}
+const unitOf = (axis: number): Vec => [axis === 0 ? 1 : 0, axis === 1 ? 1 : 0, axis === 2 ? 1 : 0];
+
 function sidesOf(solid: Solid, { eye }: Camera, flatView: boolean): Side[] {
   const { at, u, v, w } = solid;
   const U = unit(u);
@@ -41,8 +113,13 @@ function sidesOf(solid: Solid, { eye }: Camera, flatView: boolean): Side[] {
   const W = unit(w);
   const outer: Point[] = solid.face ?? [[0, 0], [Math.hypot(...u), 0], [Math.hypot(...u), Math.hypot(...v)], [0, Math.hypot(...v)]];
   const place = ([x, y]: Point, far: boolean): Vec => [0, 1, 2].map((i) => at[i] + U[i] * x + V[i] * y + (far ? w[i] : 0)) as Vec;
-  const [light, mid, dark] = tonesOf(solid.material);
+  const [light, mid, dark] = tonesOf(solid.material, solid.look);
   const shade = (n: Vec) => (flatView ? (solid.material === 'panel' ? mid : light) : n[1] > 0.6 ? light : n[0] > -n[2] ? dark : mid);
+  // Seen square on, something round is one flat shape with a line round it. A pipe cut to sit on another goes behind it.
+  const plain = flatView && !solid.bites?.length && !solid.only?.length && !solid.more?.length && (!solid.less?.length || solid.coped) ? outlineFrom(solid, eye) : null;
+  if (plain) { const deep = Math.max(...cornersOf(solid).map((p) => dot(p, eye))) - (solid.coped ?? 0) * 0.5; const [tone] = tonesOf(solid.material, solid.look); return plain.flatMap(([outer_, ...inner_]) => { const face = {}; return plainPieces(outer_, inner_).map(({ pts, real }) => ({ face, pts: pts.map((p) => liftTo(p, eye, deep)), real, normal: eye, off: deep, fill: tone })); }); }
+  const skin = skinIn(solid);
+  if (skin) { const all = skinSides(skin, eye, shade); return solid.made && solid.bites?.length ? all.flatMap((side) => bitten(side, solid.bites!)) : all; }
   const out: Side[] = [];
   for (const far of [false, true]) {
     const normal: Vec = far ? W : [-W[0], -W[1], -W[2]];
@@ -56,7 +133,9 @@ function sidesOf(solid: Solid, { eye }: Camera, flatView: boolean): Side[] {
       out.push({ face: {}, pts, real: pts.map(() => true), normal, off, fill: flatView ? '#ffffff' : '#4f5667', hole: true });
     }
   }
-  for (const loop of [outer, ...(solid.inner ?? [])]) loop.forEach((a, i) => {
+  // Looking square on at a pipe, none of the inside of it can be seen.
+  const shut = (solid.face?.length ?? 0) > 20 && Math.abs(dot(W, eye)) < 0.001;
+  for (const loop of [outer, ...(shut ? [] : solid.inner ?? [])]) loop.forEach((a, i) => {
     if (solid.seam && i % 2 === 0) return; // between two slices of the same bend
     const b = loop[(i + 1) % loop.length];
     const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
@@ -66,8 +145,12 @@ function sidesOf(solid: Solid, { eye }: Camera, flatView: boolean): Side[] {
     const sharp = (p: Point, q: Point, r: Point) => { const t = Math.atan2(r[1] - q[1], r[0] - q[0]) - Math.atan2(q[1] - p[1], q[0] - p[0]); return !solid.seam && Math.abs(Math.atan2(Math.sin(t), Math.cos(t))) > 0.35; };
     const before = loop[(i - 1 + loop.length) % loop.length];
     const after = loop[(i + 2) % loop.length];
-    out.push({ face: {}, pts: [place(a, false), place(b, false), place(b, true), place(a, true)], real: [true, sharp(a, b, after), true, sharp(before, a, b)], normal, off: dot(normal, place(a, false)), fill: shade(normal) });
+    const away = (p: Point, q: Point) => !solid.seam && dot([0, 1, 2].map((k) => U[k] * (q[1] - p[1]) - V[k] * (q[0] - p[0])) as Vec, eye) < 0.001; // the edge of what can be seen of a round side
+    out.push({ face: {}, pts: [place(a, false), place(b, false), place(b, true), place(a, true)], real: [true, sharp(a, b, after) || away(b, after), true, sharp(before, a, b) || away(before, a)], normal, off: dot(normal, place(a, false)), fill: shade(normal) });
   });
+  // A round bar has many narrow sides, so its lines wait like those of any other skin.
+  const thin = Math.min(Math.hypot(...u), Math.hypot(...v));
+  if ((solid.face?.length ?? 0) > 20 && Math.hypot(...w) > thin) { const whole = {}; for (const side of out) if (!side.hole) { side.face = whole; side.deep = thin; } }
   return solid.bites?.length ? out.flatMap((side) => bitten(side, solid.bites!)) : out;
 }
 
@@ -186,14 +269,25 @@ function paint(drawing: Drawing, view: View | 'picture', place: (p: Vec) => Poin
   // A face in several pieces gets its lines last, so no piece paints over them.
   let face: object | null = null;
   let edges: Art[] = [];
+  let held: { art: Art; box: [number, number, number, number]; mid: Vec; face: object; deep: number }[] = [];
+  const boxed = (pts: Point[]): [number, number, number, number] => { const [xs, ys] = [pts.map((p) => p[0]), pts.map((p) => p[1])]; return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
   for (const side of inOrder(drawing.solids.flatMap((solid) => sidesOf(solid, camera, view !== 'picture')))) {
     if (side.face !== face) { art.push(...edges); edges = []; face = side.face; }
     const pts = side.pts.map(place);
+    if (held.length) { // lines this side is in front of go down first
+      const box = boxed(pts);
+      held = held.filter((one) => { if (one.box[0] > box[2] || one.box[2] < box[0] || one.box[1] > box[3] || one.box[3] < box[1] || (one.face === side.face && side.off - dot(side.normal, one.mid) <= one.deep * 0.25)) return true; art.push(one.art); return false; });
+    }
+    if (side.deep) {
+      art.push({ k: 'poly', pts, fill: side.fill, stroke: side.fill, w: line * 0.6 });
+      side.real.forEach((real, i) => { if (!real) return; const j = (i + 1) % pts.length; held.push({ art: { k: 'poly', open: true, pts: [pts[i], pts[j]], stroke: ink.line, w: line }, box: boxed([pts[i], pts[j]]), mid: mix(side.pts[i], side.pts[j], 0.5), face: side.face, deep: side.deep! }); });
+      continue;
+    }
     if (side.real.every(Boolean)) { art.push({ k: 'poly', pts, fill: side.fill, stroke: ink.line, w: line }); continue; }
     art.push({ k: 'poly', pts, fill: side.fill, stroke: side.fill, w: line * 0.6 });
     side.real.forEach((real, i) => { if (real) edges.push({ k: 'poly', open: true, pts: [pts[i], pts[(i + 1) % pts.length]], stroke: ink.line, w: line }); });
   }
-  art.push(...edges);
+  art.push(...edges, ...held.map((one) => one.art));
   return art;
 }
 
@@ -228,7 +322,7 @@ export function viewSize(drawing: Drawing, view: View): Point {
 }
 
 // One flat view, to scale, with its overall sizes and, from the front, the height of each level.
-export function viewArt(drawing: Drawing, view: View, box: Box, size: number, fixed?: number, tags: { x: number; y: number; n: number }[] = []): Art[] {
+export function viewArt(drawing: Drawing, view: View, box: Box, size: number, fixed?: number, tags: { x: number; y: number; n: number }[] = [], also?: (place: (p: Point) => Point) => Art[]): Art[] {
   if (!drawing.solids.length) return [];
   const { min, max } = boundsOf(drawing);
   const [realW, realH] = viewSize(drawing, view);
@@ -251,6 +345,7 @@ export function viewArt(drawing: Drawing, view: View, box: Box, size: number, fi
     const [x, y] = [x0 + (tag.x - min[h]) * scale, y0 + (max[v] - tag.y) * scale];
     art.push({ k: 'circle', x, y, r: size * 0.72, fill: ink.dim }, { k: 'text', x, y: y + size * 0.3, s: String(tag.n), size: size * 0.8, anchor: 'middle', bold: true, fill: '#ffffff' });
   }
+  if (also) art.push(...also(([x, y]) => [x0 + (x - min[h]) * scale, y0 + (max[v] - y) * scale]));
   for (const level of levels) {
     const y = y0 + (realH - level) * scale;
     const x = x0 + realW * scale;
