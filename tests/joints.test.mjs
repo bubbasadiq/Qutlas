@@ -1,8 +1,8 @@
 // Joining pieces: every joint, on every material it suits, leaves whole pieces that fit each other, and the cutting file agrees with the solid.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { putDown, remove } from '../app/lib/draw/edit.ts';
-import { fixings, waysToJoin, whyNot } from '../app/lib/draw/fixings.ts';
+import { remove } from '../app/lib/draw/edit.ts';
+import { fixings, waysToJoin } from '../app/lib/draw/fixings.ts';
 import { meetsOf, pairsIn } from '../app/lib/draw/joinery.ts';
 import { carved, fitOf, loadKernel } from '../app/lib/draw/kernel.ts';
 import { fromQuery, toQuery } from '../app/lib/draw/link.ts';
@@ -119,5 +119,4 @@ test('three pieces join where they touch, gaps are told, and links keep joints',
   const bad = { ...spec, edits: { items, more: { joints: { x: { a: '+1', b: '+1', how: 'fillet' }, y: { a: '+1', b: '+3', how: 'toString' }, z: { a: '+1', b: '+3', how: 'pop', n: -4 } } } } };
   assert.equal(fromQuery(new URLSearchParams(toQuery(bad))).edits.more, undefined);
   assert.equal(remove(put(spec.edits, 'joints', 'j2', { a: '+2', b: '+3', how: 'epoxy' }), ['+3']).more, undefined);
-  assert.ok(putDown && whyNot);
 });
