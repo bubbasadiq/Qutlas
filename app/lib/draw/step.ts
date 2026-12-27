@@ -2,9 +2,12 @@
 // The shapes come from the kernel, so it has to be loaded first.
 import type { Drawing } from './job.ts';
 import { carved, realOf } from './kernel.ts';
-import { cornersIn, curvesOf, skinOf, type Edge } from './skin.ts';
-import { bitesOf, standing, type Solid } from './solid.ts';
+import { curvesOf, skinOf, type Edge } from './skin.ts';
+import { bitesOf, cornersIn, standing, type Solid } from './solid.ts';
 import { cross, dot, minus, plus, scaled, size, type Vec } from './vec.ts';
+
+// The round walls of a piece and of everything taken out of it or joined to it.
+const roundsIn = (solid: Solid): ReturnType<typeof curvesOf> => [...(solid.made ? [] : [standing(solid)]), ...bitesOf(solid)].flatMap(curvesOf).concat([...(solid.less ?? []), ...(solid.more ?? []), ...(solid.only ?? [])].flatMap(roundsIn));
 
 export function stepFile(drawing: Drawing, name: string, date: Date) {
   const rows: string[] = [];
@@ -38,7 +41,7 @@ export function stepFile(drawing: Drawing, name: string, date: Date) {
       lines.set(`${from},${to},${curve ? via : ''}`, made);
       return put(`ORIENTED_EDGE('',*,*,${made},.T.)`);
     };
-    return skinOf(mesh, points, [standing(solid), ...bitesOf(solid)].flatMap(curvesOf)).map((faces) => {
+    return skinOf(mesh, points, roundsIn(solid)).map((faces) => {
       const shell = faces.map(({ edges, out, curve }) => {
         const bounds = edges.map((ring, i) => put(`${i ? 'FACE_BOUND' : 'FACE_OUTER_BOUND'}('',${put(`EDGE_LOOP('',(${ring.map(edge).join(',')}))`)},.T.)`)).join(',');
         const [{ from, via }] = edges[0];

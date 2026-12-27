@@ -3,6 +3,7 @@
 import type { Manifold, ManifoldToplevel } from 'manifold-3d';
 import type { Drawing } from './job.ts';
 import { easedMesh } from './ease.ts';
+import { volumeOf, type Made } from './forms.ts';
 import { mend, readStl } from './mend.ts';
 import { bitesOf, reachOf, standing, type Push, type Solid } from './solid.ts';
 import type { Vec } from './vec.ts';
@@ -37,16 +38,28 @@ const solidFrom = (keep: Keep, { points, triangles }: Mesh): Manifold => { const
 function solidOf(keep: Keep, solid: Solid): Manifold {
   const { ease, holes } = solid;
   // Rounding follows the outline and the shapes cut in it. Drilled holes stay sharp, so they are taken out after.
-  const eased = ease ? solidFrom(keep, easedMesh(standing({ ...solid, holes: undefined }), ease)) : null;
-  const whole = eased ? (holes?.length ? keep(eased.intersect(push(keep, standing({ ...solid, inner: undefined })))) : eased) : push(keep, standing(solid));
+  const eased = ease && !solid.made ? solidFrom(keep, easedMesh(standing({ ...solid, holes: undefined }), ease)) : null;
+  const whole = solid.made ? solidFrom(keep, meshFrom(solid.made)) : eased ? (holes?.length ? keep(eased.intersect(push(keep, standing({ ...solid, inner: undefined })))) : eased) : push(keep, standing(solid));
   const tools = bitesOf(solid).map((bite) => push(keep, bite));
-  return tools.length ? keep(whole.subtract(keep(engine!.Manifold.union(tools)))) : whole;
+  const group = (list: Solid[]) => keep(engine!.Manifold.union(list.map((one) => solidOf(keep, one))));
+  let one = tools.length ? keep(whole.subtract(keep(engine!.Manifold.union(tools)))) : whole;
+  if (solid.more?.length) one = keep(one.add(group(solid.more)));
+  if (solid.only?.length) one = keep(one.intersect(group(solid.only)));
+  if (solid.less?.length) one = keep(one.subtract(group(solid.less)));
+  if (solid.coped) { const lumps = one.decompose().map(keep); if (lumps.length > 1) one = lumps.reduce((big, lump) => (lump.volume() > big.volume() ? lump : big)); }
+  return one;
+}
+// A skin worked out by us, with depth turned to come towards you.
+function meshFrom({ points, faces }: Made): Mesh {
+  const stood = { points: points.map((n, i) => (i % 3 === 2 ? -n : n)), faces };
+  const way = volumeOf(stood) < 0 ? [0, 2, 1] : [0, 1, 2];
+  return { points: Float64Array.from(stood.points), triangles: Uint32Array.from(faces.flatMap((face) => way.map((i) => face[i]))) };
 }
 
 // Pieces and pairs worked out before, so changing one bar does not mean checking the whole gate again.
 const known = new Map<string, Manifold>();
 const pairs = new Map<string, number>();
-const nameFor = ({ at, u, v, w, hollow, face, inner, holes, bites, ease }: Solid) => JSON.stringify([at, u, v, w, hollow, face, inner, holes, bites, ease]);
+const nameFor = ({ at, u, v, w, hollow, face, inner, holes, bites, ease, made, less, more, only, coped }: Solid): string => JSON.stringify([coped, at, u, v, w, hollow, face, inner, holes, bites, ease, made?.points, ...[less, more, only].map((list) => list?.map(nameFor))]);
 function kept(solid: Solid, name = nameFor(solid)): Manifold {
   const found = known.get(name);
   if (found) { known.delete(name); known.set(name, found); return found; } // last used goes to the end
@@ -108,7 +121,7 @@ export function fitOf(drawing: Drawing): Fit | null {
     }
     const [apart, gone]: [Piece[], Piece[]] = [[], []];
     for (const { solid, name } of list) {
-      if (!solid.bites?.length) continue;
+      if (!solid.bites?.length && !solid.less?.length && !solid.only?.length) continue;
       const bits = using((keep) => kept(solid, name).decompose().map(keep).filter((bit) => bit.volume() > 50).length);
       if (bits !== 1) (bits ? apart : gone).push({ id: solid.part!, label: labels.get(solid.part!) ?? solid.label });
     }

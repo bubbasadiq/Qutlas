@@ -401,7 +401,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   // The steel page only knows square and 45 degree ends, and lists of up to 60 lines. Anything else is priced by the team from the drawing.
   const odd = drawing.parts.some((part) => part.kind === 'slant' && part.lean?.some((lean) => Math.abs(lean) > 0.01 && Math.abs(Math.abs(lean) - 1) > 0.03));
   const twice = doubled(drawing);
-  const long = drawing.parts.filter((part) => part.kind !== 'board' && (part.run ?? (part.kind === 'tube' ? part.length : Math.hypot(...part.to.map((n, i) => n - part.from[i])))) > 6000).map((part) => part.id);
+  const long = drawing.parts.filter((part) => part.kind !== 'board' && (part.run ?? (part.kind === 'tube' ? part.length : part.kind === 'form' ? 0 : Math.hypot(...part.to.map((n, i) => n - part.from[i])))) > 6000).map((part) => part.id);
   const tooLong = long.length > 0;
   const payable = !tooLong && !crammed && used.every((id) => id === 'steel' || id === 'wood') && lines.length > 0 && drawing.pieces.every((piece) => piece.material !== 'steel' || piece.line) && lines.length <= 60 && !odd && !twice.length && !shut.length && !drawing.engineer && !weak && canOrder(order, lines.length) && toQuery({ ...spec, notes: undefined, locked: undefined }).length < 1700; // a longer drawing goes to the team with its files
   const whole = drawing.pieces.length === 1; // one cut part, nothing to weld

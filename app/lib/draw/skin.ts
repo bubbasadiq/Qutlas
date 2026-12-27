@@ -16,7 +16,6 @@ export const curvesOf = ({ at, U, V, W, loops }: Push): Curve[] => loops.flatMap
 });
 
 // The faces of a solid, in one list for each separate lump of it.
-export const cornersIn = ({ points }: Mesh): Vec[] => Array.from({ length: points.length / 3 }, (_, i) => [points[i * 3], points[i * 3 + 1], points[i * 3 + 2]]);
 export function skinOf(mesh: Mesh, points: Vec[], curves: Curve[]): Face[][] {
   // Every triangle has three edges, numbered 3i to 3i + 2, and each is met by one going the other way.
   const corners = Array.from(mesh.triangles);

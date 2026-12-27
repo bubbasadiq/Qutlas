@@ -110,7 +110,7 @@ export function drawingPages(drawing: Drawing, sheet: Sheet): Art[][] {
     const lines = [
       `${piece.thickness}mm ${nameOfStuff(piece.material)}, cut ${piece.quantity}`,
       ...(flat.loops ? ['Cut to shape. Use the DXF file.'] : []),
-      ...(flat.bends.length ? ['Shown flat. Dashed lines are bends.', ...flat.bends.map(([x1, y1, x2]) => (x1 === x2 ? `Bend ${one(x1)} from the left` : `Bend ${one(y1)} from the bottom`)), 'Each bend 90 degrees, inside radius = thickness.', 'Test one piece: bends vary by machine.'] : []),
+      ...(flat.bends.length ? ['Shown flat. Dashed lines are bends.', ...flat.bends.map(([x1, y1, x2], i) => `${flat.angles ? `${i + 1}. ` : ''}Bend ${x1 === x2 ? `${one(x1)} from the left` : `${one(y1)} from the bottom`}${flat.angles ? `, ${one(Math.abs(flat.angles[i]))} degrees ${flat.angles[i] > 0 ? 'up' : 'down'}` : ''}`), `${flat.angles ? 'I' : 'Each bend 90 degrees, i'}nside radius = thickness.`, 'Test one piece: bends vary by machine.'] : []),
       ...(flat.holes.length ? [`${flat.holes.length} ${flat.holes.length === 1 ? 'hole' : 'holes'}. From the left, then the bottom:`, ...flat.holes.slice(0, 22).map((hole) => `${one(hole.x)}, ${one(hole.y)}, ${one(hole.d)}mm across`), ...(flat.holes.length > 22 ? ['The rest are in the cutting file.'] : [])] : []),
     ];
     pages.push([

@@ -1,9 +1,10 @@
 // How bars drawn by hand meet. People draw to the middle of things. Steel stops at the face, so ends are cut back or run over to make real joints.
 import type { BarItem, Part } from './job.ts';
+import { profileOf, reachIn } from './section.ts';
 import { ways, type View } from './solid.ts';
 
 type Point = [number, number];
-type Line = { id: string; a: Point; b: Point; size: number; z: number; fixed: boolean };
+type Line = { id: string; a: Point; b: Point; size: number; z: number; fixed: boolean; round?: boolean };
 export const endsOf = (item: BarItem): [Point, Point] => { const t = ((item.turn ?? 0) * Math.PI) / 180; const [dx, dy] = [(Math.cos(t) * item.length) / 2, (Math.sin(t) * item.length) / 2]; return [[item.x - dx, item.y - dy], [item.x + dx, item.y + dy]]; };
 const r1 = (n: number) => Math.round(n * 10) / 10;
 // A bar from one point to another. Square ones are kept exactly square.
@@ -26,12 +27,14 @@ export function partLines(parts: Part[], view: View): Line[] {
     return [{ id: part.id, a: [middle[across] - dx, middle[up] - dy] as Point, b: [middle[across] + dx, middle[up] + dy] as Point, size: part.size, z: middle[into], fixed: true }];
   });
 }
-export const barLine = (item: BarItem): Line => { const [a, b] = endsOf(item); return { id: item.id, a, b, size: item.size, z: item.z, fixed: false }; };
+// How tall it looks from the side it is drawn from.
+export const sizeIn = ({ section, size, roll }: BarItem) => { const own = section ? profileOf(section) : null; return own ? reachIn(own, roll).across : size; };
+export const barLine = (item: BarItem): Line => { const [a, b] = endsOf(item); return { id: item.id, a, b, size: sizeIn(item), z: item.z, fixed: false, round: Boolean(item.section && profileOf(item.section)?.round) }; };
 
 const touches = (p: Point, own: Line, other: Line) => Math.abs(own.z - other.z) < (own.size + other.size) / 2 && near(p, other) <= other.size / 2 + 3;
 
 // An end as it is cut: where its middle is, and how far it leans for each mm across the bar.
-export type End = { at: Point; lean: number };
+export type End = { at: Point; lean: number; on?: string }; // on: shaped to sit on this round bar, whose middle it is drawn to
 export type Joint = { x: number; y: number; size: number; id: string };
 
 // Where each end really stops, and every place two bars meet.
@@ -47,6 +50,7 @@ export function solveJoints(bars: BarItem[], fixed: (view: View) => Line[]) {
       const [dx, dy] = which ? [-ux, -uy] : [ux, uy]; // pointing in from this end
       let trim: number | null = null; // how far in the end moves
       let lean = 0;
+      let on: string | undefined;
       let cover = 0; // how far out it runs to close a corner
       for (const other of others) {
         if (!touches(end, own, other)) continue;
@@ -61,16 +65,16 @@ export function solveJoints(bars: BarItem[], fixed: (view: View) => Line[]) {
         const through = corner && (Math.abs(ux) > Math.abs(vx) + 0.01 || (Math.abs(Math.abs(ux) - Math.abs(vx)) <= 0.01 && own.id < other.id));
         // A line across the end, leaning this much along the bar for each mm across it.
         const leaning = ([lx, ly]: Point) => { const across = -lx * uy + ly * ux; return Math.abs(across) < 0.05 ? 0 : (lx * ux + ly * uy) / across; };
-        if (corner && Math.abs(sin) < 0.97) { // not square: both are cut down the middle of the angle
+        if (corner && (Math.abs(sin) < 0.97 || own.round || other.round)) { // not square: both are cut down the middle of the angle
           const [from, to] = Math.hypot(end[0] - other.a[0], end[1] - other.a[1]) < Math.hypot(end[0] - other.b[0], end[1] - other.b[1]) ? [other.a, other.b] : [other.b, other.a];
           const half: Point = [dx + (to[0] - from[0]) / long, dy + (to[1] - from[1]) / long];
-          if (Math.hypot(...half) > 0.1 && (trim === null || t > trim)) { trim = t; lean = leaning(half); }
+          if (Math.hypot(...half) > 0.1 && (trim === null || t > trim)) { trim = t; lean = leaning(half); on = undefined; }
         } else if (through) cover = Math.max(cover, Math.min(face, other.size) - t);
-        else if (trim === null || t + face > trim) { trim = t + face; lean = leaning([vx, vy]); }
+        else if (trim === null || t + face > trim) { [trim, on] = other.round ? [t, other.id] : [t + face, undefined]; lean = on ? 0 : leaning([vx, vy]); }
         joints.push({ x: end[0] + dx * t, y: end[1] + dy * t, size: Math.max(own.size, other.size), id: `${item.id}${which ? 'b' : 'a'}` });
       }
       const by = trim ?? -cover;
-      return { at: [end[0] + dx * by, end[1] + dy * by] as Point, lean: Math.abs(lean) < 0.01 ? 0 : lean };
+      return { at: [end[0] + dx * by, end[1] + dy * by] as Point, lean: Math.abs(lean) < 0.01 ? 0 : lean, ...(on ? { on } : {}) };
     }) as [End, End];
     if ((cut[1].at[0] - cut[0].at[0]) * ux + (cut[1].at[1] - cut[0].at[1]) * uy <= 5) continue;
     // Two bars cannot be in the same place. Where they cross, the flatter one runs on and this one is cut either side of it.
@@ -88,12 +92,12 @@ export function solveJoints(bars: BarItem[], fixed: (view: View) => Line[]) {
       if (runs) return [];
       const across = -vx * uy + vy * ux;
       const lean = Math.abs(across) < 0.05 ? 0 : (vx * ux + vy * uy) / across;
-      return [{ t, face: other.size / 2 / Math.abs(sin), lean: Math.abs(lean) < 0.01 ? 0 : lean }];
+      return [other.round ? { t, face: 0, lean: 0, on: other.id } : { t, face: other.size / 2 / Math.abs(sin), lean: Math.abs(lean) < 0.01 ? 0 : lean }];
     }).sort((a, b) => a.t - b.t);
     const spot = (t: number): Point => [own.a[0] + ux * t, own.a[1] + uy * t];
     const lengths: [End, End][] = [];
     let start = cut[0];
-    for (const gap of gaps) { lengths.push([start, { at: spot(gap.t - gap.face), lean: gap.lean }]); start = { at: spot(gap.t + gap.face), lean: gap.lean }; }
+    for (const gap of gaps) { lengths.push([start, { at: spot(gap.t - gap.face), lean: gap.lean, on: gap.on }]); start = { at: spot(gap.t + gap.face), lean: gap.lean, on: gap.on }; }
     lengths.push([start, cut[1]]);
     ends.set(item.id, lengths.filter(([a, b]) => along(b.at) - along(a.at) >= 20));
   }

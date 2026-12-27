@@ -11,6 +11,7 @@ import { recognise, straighten, type Sketch } from '../lib/draw/sketch';
 import { areaOf, boxOf, shapeList, shapeOutline, turned, type Loop } from '../lib/draw/shapes';
 import { type Note } from '../lib/draw/review';
 import { trace, type Trace } from '../lib/draw/trace';
+import { grown } from '../lib/draw/craft';
 import Icon, { type IconName } from './Icon';
 import type { Pin } from './Comments';
 import { Quick } from './Inspect';
@@ -731,7 +732,7 @@ function handlesFor(drawing: Drawing, edits: Edits, id: string, view: View, rect
     if (part.axis === into || part.mitre) return [];
     return part.axis === across ? [{ ...mid, name: '-1,0', x: rect.x }, { ...mid, name: '1,0', x: rect.x + rect.w }] : [{ ...mid, name: '0,-1', y: rect.y }, { ...mid, name: '0,1', y: rect.y + rect.h }];
   }
-  if (part.cut.disc || Math.abs(part.u[into]) > 0.01 || Math.abs(part.v[into]) > 0.01) return [];
+  if (part.kind !== 'board' || part.cut.disc || Math.abs(part.u[into]) > 0.01 || Math.abs(part.v[into]) > 0.01) return [];
   return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => ({ name: `${sx},${sy}`, x: sx < 0 ? rect.x : rect.x + rect.w, y: sy < 0 ? rect.y : rect.y + rect.h, ox: sx * 7, oy: -sy * 7 }));
 }
 
@@ -745,7 +746,8 @@ function stretched(base: Edits, drawing: Drawing, id: string, view: View, sx: nu
     let w = Math.max(20, Math.round((w0 + sx * lx) * 10) / 10);
     let h = item.type === 'bar' ? h0 : Math.max(20, Math.round((h0 + sy * ly) * 10) / 10);
     if (item.type === 'bar') w = Math.min(6000, w);
-    else if (keep || item.text || item.shape === 'own' || item.shape === 'circle') { const by = Math.max(w / w0, h / h0); w = Math.round(w0 * by); h = Math.round(h0 * by); }
+    else if (keep || (item.type === 'shape' && (item.text || (item.shape === 'own' && !item.path) || item.shape === 'circle'))) { const by = Math.max(w / w0, h / h0); w = Math.round(w0 * by); h = Math.round(h0 * by); }
+    if (item.type === 'form') { const next = grown(item, w, h); [w, h] = [next.w, next.h]; const [mx, my] = turned([(sx * (w - w0)) / 2, (sy * (h - h0)) / 2], item.turn ?? 0); return setItem(base, id, { ...next, x: Math.round((item.x + mx) * 10) / 10, y: Math.round((item.y + my) * 10) / 10 }); }
     const [mx, my] = turned([(sx * (w - w0)) / 2, (sy * (h - h0)) / 2], item.turn ?? 0);
     const spot = { x: Math.round((item.x + mx) * 10) / 10, y: Math.round((item.y + my) * 10) / 10 };
     return setItem(base, id, item.type === 'bar' ? { ...spot, length: w } : ({ ...spot, w, h } as Partial<Item>));
@@ -788,7 +790,8 @@ export function lengthTo(edits: Edits, drawing: Drawing, id: string, view: View,
     const loose = (p: [number, number]) => !partLines(drawing.parts, view).concat((edits.items ?? []).flatMap((other) => (other.type === 'bar' && other.id !== id && other.view === item.view ? [barLine(other)] : []))).some((line) => { const [dx, dy] = [line.b[0] - line.a[0], line.b[1] - line.a[1]]; const t = Math.max(0, Math.min(1, ((p[0] - line.a[0]) * dx + (p[1] - line.a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(p[0] - line.a[0] - t * dx, p[1] - line.a[1] - t * dy) < line.size / 2 + 3; });
     return long < 10 ? edits : setItem(edits, id, loose(a) && !loose(b) ? fromEnds([b[0] - (b[0] - a[0]) * by, b[1] - (b[1] - a[1]) * by], b) : fromEnds(a, [a[0] + (b[0] - a[0]) * by, a[1] + (b[1] - a[1]) * by]));
   }
-  if (item) return setItem(edits, id, item.shape === 'circle' || item.shape === 'own' ? { w: to, h: Math.round((to * item.h) / item.w) } : { w: to });
+  if (item?.type === 'form') return setItem(edits, id, grown(item, to, item.h));
+  if (item) return setItem(edits, id, item.shape === 'circle' || (item.shape === 'own' && !item.path) ? { w: to, h: Math.round((to * item.h) / item.w) } : { w: to });
   return part?.kind === 'tube' && !part.mitre ? setMove(edits, id, { run: to }) : edits;
 }
 

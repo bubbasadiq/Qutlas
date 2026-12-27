@@ -1,5 +1,6 @@
 // How the pieces come out of full bars and full sheets, with the least left over.
-import { sections, sheetGauges } from '../steel.ts';
+import { sheetGauges } from '../steel.ts';
+import { profileOf } from './section.ts';
 import type { Piece } from './models.ts';
 import { isMetal, nameOfStuff } from './stuff.ts';
 
@@ -22,7 +23,7 @@ export function barPlans(pieces: Piece[]): BarPlan[] {
       bar.cuts.push(length);
       bar.left = Math.max(0, bar.left - length - SAW);
     }
-    return { name: `Tube ${sections.find((item) => item.id === id)!.label.replace(/ \(.*/, '')}`, bars };
+    return { name: profileOf(id)!.name, bars };
   });
 }
 
