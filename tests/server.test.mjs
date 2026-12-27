@@ -229,6 +229,19 @@ test('forms arrive with their files attached and the customer gets a receipt', a
   assert.match(it.mails[1].text, /within one working day/);
 });
 
+test('what never became an order is deleted after two years, and paid orders stay', async () => {
+  const it = world();
+  const [a, b] = [await it.order(), await it.order({ ...customer, email: 'b@example.com' })];
+  await form(it, []);
+  it.pay(a.reference);
+  await it.hook(a.reference);
+  await it.settle();
+  it.now += 731 * 86400000;
+  await it.settle(3);
+  assert.deepEqual(it.book.list('all', '').map((one) => one.ref), [a.reference]);
+  assert.equal(it.book.one(b.reference), null);
+});
+
 test('forms refuse unsafe files and quietly drop bots', async () => {
   const it = world();
   assert.equal((await form(it, [new File(['x'], 'run.exe')])).status, 400);

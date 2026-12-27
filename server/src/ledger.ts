@@ -132,7 +132,13 @@ export class Ledger {
     const now = this.clock();
     if (now < this.rest) { this.store.wake(this.rest); return; }
     const today = String(Math.floor(now / (24 * hour)));
-    if (this.get('day') !== today) { this.set('day', today); this.set('used', 0); }
+    if (this.get('day') !== today) {
+      this.set('day', today);
+      this.set('used', 0);
+      // As the privacy page promises: what never became an order goes after two years.
+      this.store.all('DELETE FROM requests WHERE at < ?', now - 730 * 24 * hour);
+      this.store.all("DELETE FROM orders WHERE at < ? AND state IN ('waiting', 'unpaid')", now - 730 * 24 * hour);
+    }
     const most = Number(this.env.MAIL_A_DAY) || Infinity;
     const left = most - Number(this.get('used'));
     const ranks = left <= 0 ? -1 : left <= spare ? 0 : 2;
