@@ -1,5 +1,6 @@
 'use client';
 
+import { linksFor } from '../../lib/draw/basket';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Field } from '../../request/parts';
@@ -163,7 +164,7 @@ export default function SteelPricer() {
         Phone: customer.phone,
         Email: customer.email,
         'Delivery address': `${customer.address}, ${state}`,
-        Notes: customer.notes,
+        Notes: notes,
         'Cut list': summary,
         'Cost check': costCheck(order),
       },
@@ -187,6 +188,10 @@ export default function SteelPricer() {
     setOptions({ ...options, delivery: fixed ? 'abuja' : 'collect' });
   };
 
+  // Links to any drawings in the list go in the note, so the workshop sees where holes and shapes go.
+  const links = restored && atDetails ? linksFor(lines) : [];
+  const notes = links.length ? `${customer.notes.slice(0, 1980 - links.join(' ').length)}\nDrawing: ${links.join(' ')}`.trim() : customer.notes;
+
   const askForDelivery = async () => {
     const reference = makeReference('QD');
     const summary = describeOrder(quoteOrder(lines, { ...options, delivery: 'collect' }, now ?? new Date()), { ...options, delivery: 'collect' }, reference)
@@ -197,7 +202,7 @@ export default function SteelPricer() {
     try {
       await sendEmailForm({
         kind: 'project', reference, subject: `Steel delivery quote ${reference}, ${customer.name}`, replyTo: customer.email.trim(),
-        fields: { Request: 'Steel cut to size, delivery to be priced', Reference: reference, Name: customer.name, Phone: customer.phone, Email: customer.email, 'Delivery address': `${customer.address}, ${state}`, Notes: customer.notes, 'Cut list': summary, 'Cost check': costCheck(order) },
+        fields: { Request: 'Steel cut to size, delivery to be priced', Reference: reference, Name: customer.name, Phone: customer.phone, Email: customer.email, 'Delivery address': `${customer.address}, ${state}`, Notes: notes, 'Cut list': summary, 'Cost check': costCheck(order) },
       });
       setStage({ kind: 'done', reference, paid: false, quote: true, summary });
       setLines([]);
@@ -256,7 +261,7 @@ export default function SteelPricer() {
   // A retry with the same cut list and details reuses the order instead of creating a second one.
   const [placed, setPlaced] = useState<{ key: string; order: ServerOrder } | null>(null);
   const payThroughServer = async () => {
-    const payload = JSON.stringify({ lines, options, customer: { ...customer, address: `${customer.address.trim()}, ${state}` } });
+    const payload = JSON.stringify({ lines, options, customer: { ...customer, notes, address: `${customer.address.trim()}, ${state}` } });
     setStage({ kind: 'sending' });
     let current = placed?.key === payload ? placed.order : null;
     if (!current) {
@@ -333,6 +338,7 @@ export default function SteelPricer() {
             <Field label="State"><select autoComplete="address-level1" value={state} onChange={(event) => chooseState(event.target.value)} required><option value="">Choose</option>{states.map((item) => <option key={item}>{item}</option>)}</select></Field>
           </div>
           <Field label="Note for the workshop" optional><textarea rows={2} value={customer.notes} onChange={(event) => setCustomer({ ...customer, notes: event.target.value })} /></Field>
+          {links.length > 0 && <p className="steel-small">Your drawing goes with the order.</p>}
         </form>
       ) : (
         <div className="steel-main">

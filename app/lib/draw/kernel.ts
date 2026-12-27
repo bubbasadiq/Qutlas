@@ -1,0 +1,133 @@
+// Real solids: joining pieces into one, cutting shapes through them, and finding pieces that run into each other.
+// The work is done by Manifold (Apache 2.0), which runs on the visitor's own device. It is only fetched when a drawing needs it.
+import type { Manifold, ManifoldToplevel } from 'manifold-3d';
+import type { Drawing } from './job.ts';
+import { easedMesh } from './ease.ts';
+import { mend, readStl } from './mend.ts';
+import { bitesOf, reachOf, standing, type Push, type Solid } from './solid.ts';
+import type { Vec } from './vec.ts';
+
+// Corners as x, y, z one after another, and three corner numbers for each triangle. Depth comes towards you, as three.js and STEP have it.
+export type Mesh = { points: Float64Array; triangles: Uint32Array };
+type Clash = { ids: [string, string]; labels: [string, string]; cm3: number };
+type Piece = { id: string; label: string };
+export type Fit = { clashes: Clash[]; apart: Piece[]; gone: Piece[] }; // apart: a cut went right across, so the piece falls in two. gone: a cut took all of it
+
+let engine: ManifoldToplevel | null = null;
+let coming: Promise<boolean> | null = null;
+export const kernelReady = () => engine !== null;
+// Says whether it is there. Without it everything else still works, so a failure is only tried again next time.
+export function loadKernel(from?: string): Promise<boolean> { // from: where the kernel's file is, for work done away from the page
+  coming ??= import('manifold-3d').then(async ({ default: open }) => { const found = await open(from ? { locateFile: () => from } : undefined); found.setup(); engine = found; return true; }).catch(() => { coming = null; return false; });
+  return coming;
+}
+
+// Runs some work and hands back the memory the kernel used for it.
+function using<T>(work: (keep: <K extends { delete: () => void }>(one: K) => K) => T): T {
+  const all: { delete: () => void }[] = [];
+  try { return work((one) => { all.push(one); return one; }); } finally { for (const one of all) one.delete(); }
+}
+type Keep = Parameters<Parameters<typeof using>[0]>[0];
+
+function push(keep: Keep, { at, U, V, W, deep, loops }: Push): Manifold {
+  const { Manifold: M, CrossSection } = engine!;
+  return keep(keep(M.extrude(keep(CrossSection.evenOdd(loops)), deep)).transform([...U, 0, ...V, 0, ...W, 0, ...at, 1]));
+}
+const solidFrom = (keep: Keep, { points, triangles }: Mesh): Manifold => { const { Mesh64, Manifold: M } = engine!; return keep(new M(new Mesh64({ numProp: 3, vertProperties: points, triVerts: triangles }))); };
+function solidOf(keep: Keep, solid: Solid): Manifold {
+  const { ease, holes } = solid;
+  // Rounding follows the outline and the shapes cut in it. Drilled holes stay sharp, so they are taken out after.
+  const eased = ease ? solidFrom(keep, easedMesh(standing({ ...solid, holes: undefined }), ease)) : null;
+  const whole = eased ? (holes?.length ? keep(eased.intersect(push(keep, standing({ ...solid, inner: undefined })))) : eased) : push(keep, standing(solid));
+  const tools = bitesOf(solid).map((bite) => push(keep, bite));
+  return tools.length ? keep(whole.subtract(keep(engine!.Manifold.union(tools)))) : whole;
+}
+
+// Pieces and pairs worked out before, so changing one bar does not mean checking the whole gate again.
+const known = new Map<string, Manifold>();
+const pairs = new Map<string, number>();
+const nameFor = ({ at, u, v, w, hollow, face, inner, holes, bites, ease }: Solid) => JSON.stringify([at, u, v, w, hollow, face, inner, holes, bites, ease]);
+function kept(solid: Solid, name = nameFor(solid)): Manifold {
+  const found = known.get(name);
+  if (found) { known.delete(name); known.set(name, found); return found; } // last used goes to the end
+  const made = using((keep) => { const own = solidOf(keep, solid).translate([0, 0, 0]); own.numTri(); return own; }); // settled now, so it does not hang on to what it was made from
+  known.set(name, made);
+  return made;
+}
+function tidy() { // kept to what a busy drawing needs
+  for (const [name, one] of known) { if (known.size <= 600) break; one.delete(); known.delete(name); }
+  if (pairs.size > 40000) pairs.clear();
+}
+
+function meshOf(whole: Manifold): Mesh {
+  const mesh = whole.getMesh64();
+  const each = mesh.numProp;
+  const points = each === 3 ? Float64Array.from(mesh.vertProperties) : Float64Array.from({ length: mesh.numVert * 3 }, (_, i) => mesh.vertProperties[Math.floor(i / 3) * each + (i % 3)]);
+  // The kernel keeps some corners twice, once for each side they belong to.
+  const same = Uint32Array.from({ length: mesh.numVert }, (_, i) => i);
+  mesh.mergeFromVert.forEach((from, i) => { same[Number(from)] = Number(mesh.mergeToVert[i]); });
+  return { points, triangles: Uint32Array.from(mesh.triVerts, (i) => same[Number(i)]) };
+}
+
+// Everything we make. A solar panel is only there so the drawing makes sense.
+export const realOf = (drawing: Drawing) => drawing.solids.filter((solid) => solid.material !== 'panel');
+
+// One piece with its shapes cut through it. Null until the kernel is here.
+export function carved(solid: Solid): Mesh | null {
+  if (!engine) return null;
+  try { return using((keep) => { const one = solidOf(keep, solid); return one.isEmpty() ? null : meshOf(one); }); } catch { return null; }
+}
+
+// The whole drawing as one closed skin, with nothing hidden inside it.
+export function joined(drawing: Drawing): Mesh | null {
+  if (!engine) return null;
+  try { return using((keep) => { const one = keep(engine!.Manifold.union(realOf(drawing).map((solid) => kept(solid)))); return one.isEmpty() || one.status() !== 'NoError' ? null : meshOf(one); }); } catch { return null; }
+}
+
+// Pieces that take up the same space, and pieces a cut has gone right across.
+export function fitOf(drawing: Drawing): Fit | null {
+  if (!engine) return null;
+  const labels = new Map(drawing.parts.map((part) => [part.id, part.label]));
+  try {
+    tidy();
+    const list = realOf(drawing).filter((solid) => solid.part && !solid.seam).map((solid) => ({ solid, name: nameFor(solid), ...reachOf(solid) })).sort((a, b) => a.lo[0] - b.lo[0]);
+    const clashes: Clash[] = [];
+    for (let i = 0; i < list.length; i += 1) for (let j = i + 1; j < list.length && list[j].lo[0] < list[i].hi[0]; j += 1) {
+      const [a, b] = [list[i], list[j]];
+      if (a.solid.part === b.solid.part || [0, 1, 2].some((k) => Math.min(a.hi[k], b.hi[k]) - Math.max(a.lo[k], b.lo[k]) < 0.5)) continue;
+      const both = a.name < b.name ? `${a.name}${b.name}` : `${b.name}${a.name}`;
+      let cm3 = pairs.get(both);
+      if (cm3 === undefined) {
+        const [one, two] = [kept(a.solid, a.name), kept(b.solid, b.name)];
+        const shared = using((keep) => { const common = keep(one.intersect(two)); return common.isEmpty() ? 0 : common.volume() / 1000; });
+        // The tip of a brace in a corner is trimmed at the bench. More than that is a mistake in the drawing.
+        cm3 = shared > 0.2 && shared > Math.min(10, (Math.min(one.volume(), two.volume()) / 1000) * 0.015) ? shared : 0;
+        pairs.set(both, cm3);
+      }
+      if (cm3) clashes.push({ ids: [a.solid.part!, b.solid.part!], labels: [a.solid, b.solid].map((one) => labels.get(one.part!) ?? one.label) as [string, string], cm3 });
+    }
+    const [apart, gone]: [Piece[], Piece[]] = [[], []];
+    for (const { solid, name } of list) {
+      if (!solid.bites?.length) continue;
+      const bits = using((keep) => kept(solid, name).decompose().map(keep).filter((bit) => bit.volume() > 50).length);
+      if (bits !== 1) (bits ? apart : gone).push({ id: solid.part!, label: labels.get(solid.part!) ?? solid.label });
+    }
+    return { clashes: clashes.sort((a, b) => b.cm3 - a.cm3), apart, gone };
+  } catch { return null; }
+}
+
+// A 3D file from somewhere else (STL), closed up if it was broken, with its size and how much of it there is. Null if it is not a solid at all.
+export type Checked = { mesh: Mesh; span: Vec; cm3: number; gaps: number; turned: number };
+export function checkFile(bytes: ArrayBuffer): Checked | null {
+  if (!engine) return null;
+  const mended = mend(readStl(bytes));
+  if (!mended) return null;
+  try {
+    return using((keep) => {
+      const one = solidFrom(keep, mended);
+      if (one.status() !== 'NoError' || one.isEmpty()) return null;
+      const { min, max } = one.boundingBox();
+      return { mesh: meshOf(one), span: [max[0] - min[0], max[1] - min[1], max[2] - min[2]], cm3: one.volume() / 1000, gaps: mended.gaps, turned: mended.turned };
+    });
+  } catch { return null; }
+}

@@ -14,7 +14,7 @@ export type RequestRoute = {
 };
 
 // The last part of every request: who to reply to. Each page brings its own questions as children.
-export default function RequestForm({ route, problem, fields, files, company = false, place = 'Delivery address', children, aside }: {
+export default function RequestForm({ route, problem, fields, files, company = false, place = 'Delivery address', children, aside, onSent }: {
   route: RequestRoute;
   problem: string;
   fields: Record<string, string>;
@@ -23,6 +23,7 @@ export default function RequestForm({ route, problem, fields, files, company = f
   place?: string;
   children: ReactNode;
   aside?: ReactNode;
+  onSent?: (reference: string) => void;
 }) {
   const [person, setPerson] = useState({ name: '', email: '', phone: '', company: '', place: '' });
   const [error, setError] = useState('');
@@ -60,6 +61,7 @@ export default function RequestForm({ route, problem, fields, files, company = f
         },
         files: attach ? files : [],
       });
+      onSent?.(reference);
       setSent({ reference, filesLeft: files.length > 0 && !attach });
       top.current?.scrollIntoView({ block: 'center' });
     } catch (problemSending) {
