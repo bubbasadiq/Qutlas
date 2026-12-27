@@ -1,5 +1,7 @@
 'use client';
 
+import { Hands } from './Crew';
+import type { Live } from './live';
 import { ChangeEvent, PointerEvent, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { plainView } from '../lib/draw/art';
 import { addSketch, addThing, asItem, depthFor, gapsOf, itemOf, itemRect, joinRects, lift, mirror, partRects, putDown, remove, repeat, setItem, setMove, sheetRect, shift, wholeRect, type NewItem, type NewThing, type Pen, type Rect } from '../lib/draw/edit';
@@ -51,8 +53,8 @@ function shadow(solid: Solid, view: View): Loop[] {
   return [[...half(points), ...half([...points].reverse())]];
 }
 
-export default function Editor({ drawing, edits, view, setView, chosen, setChosen, onChange, mark, full, onFull, widest, tube, tool, setTool, underlay, setUnderlay, locked, setLocked, can, notes, openNote, onNote, pin, onPin, onKeys }: {
-  drawing: Drawing; edits: Edits; view: View; setView: (view: View) => void; chosen: string[]; setChosen: (ids: string[]) => void;
+export default function Editor({ drawing, edits, view, setView, chosen, setChosen, onChange, mark, full, onFull, widest, tube, tool, setTool, underlay, setUnderlay, locked, setLocked, can, notes, openNote, onNote, pin, onPin, onKeys, live }: {
+  live: Live | null; drawing: Drawing; edits: Edits; view: View; setView: (view: View) => void; chosen: string[]; setChosen: (ids: string[]) => void;
   onChange: (edits: Edits, remember?: boolean) => void; mark: () => void; full: boolean; onFull: () => void; widest: { d: number; x: number; y: number } | null;
   tube: number; tool: ToolName; setTool: (tool: ToolName) => void; locked: string[]; setLocked: (ids: string[]) => void; can: Can; notes: Note[]; openNote: string | null; onNote: (id: string) => void; pin: Pin | null; onPin: (spot: Pin) => void; onKeys: () => void; underlay: Underlay | null; setUnderlay: (underlay: Underlay | null) => void;
 }) {
@@ -441,7 +443,7 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
 
   return (
     <div className="draw-edit" onKeyDown={keys} onKeyUp={(event) => { if (event.key === ' ') setHolding(false); }} onBlur={() => setHolding(false)}>
-      <svg ref={svg} tabIndex={0} className={holding ? 'draw-canvas-2d is-hand' : sizing || tool !== 'select' ? 'draw-canvas-2d is-pen' : 'draw-canvas-2d'} onContextMenu={more} role="application" aria-label={can === 'change' ? 'Editor. Tap a piece to change it.' : 'The drawing.'} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+      <svg ref={svg} tabIndex={0} className={holding ? 'draw-canvas-2d is-hand' : sizing || tool !== 'select' ? 'draw-canvas-2d is-pen' : 'draw-canvas-2d'} onContextMenu={more} role="application" aria-label={can === 'change' ? 'Editor. Tap a piece to change it.' : 'The drawing.'} onPointerDown={down} onPointerMove={(event) => { move(event); if (live && look) { const [x, y] = at(event); live.point({ view, x: Math.round(x), y: Math.round(y), ids: chosen.slice(0, 30) }); } }} onPointerLeave={() => live?.point(null)} onPointerUp={up} onPointerCancel={up}>
         {look && (
           <>
             <Grid look={look} area={area} />
@@ -471,6 +473,7 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
             {pin?.view === view && <g className="draw-pin is-new" transform={`translate(${X(pin.x)} ${Y(pin.y)})`}><path d="M0 0L-6 -9A13 13 0 1 1 6 -9Z" /></g>}
             {typed && oneRect && <text className="draw-tag is-typed" x={X(oneRect.x + oneRect.w / 2)} y={Y(oneRect.y + oneRect.h) - 16}>{typed} mm</text>}
             <Scale k={k} area={area} />
+            {live && <Hands live={live} view={view} X={X} Y={Y} rectFor={rectFor} />}
             {drag?.kind === 'box' && <rect className="draw-marquee" x={X(Math.min(drag.from[0], drag.to[0]))} y={Y(Math.max(drag.from[1], drag.to[1]))} width={Math.abs(drag.to[0] - drag.from[0]) / k} height={Math.abs(drag.to[1] - drag.from[1]) / k} />}
             {handles.map((handle) => (
               <g key={handle.name} transform={`translate(${X(handle.x) + handle.ox} ${Y(handle.y) + handle.oy})`} className={handle.name === 'turn' ? 'draw-handle is-turn' : 'draw-handle'}>

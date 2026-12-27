@@ -6,13 +6,14 @@ import { FormEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore }
 import { keepWaiting, roomForLinks, waiting, without } from '../lib/draw/basket';
 import { pictureArt, viewArt, viewSize, type View } from '../lib/draw/art';
 import { mixing, choices, stuff, thickOf, type Group } from '../lib/draw/stuff';
-import { swapped, changedFrame, doubled, hasEdits, itemOf, itemRect, nameOf, resize, stretch } from '../lib/draw/edit';
+import { ownLane, swapped, changedFrame, doubled, hasEdits, itemOf, itemRect, nameOf, resize, stretch } from '../lib/draw/edit';
 import { cuttingFile, cutListCsv, drawingPages, flatPieces, pdf } from '../lib/draw/files';
 import { approved, designOf, fits, fromQuery, makeable, rounded, toQuery } from '../lib/draw/link';
+import { flatten, type Flat } from '../lib/draw/flat';
 import { crowded, draw, findModel, models, settle, startSizes, type Drawing, type Edits, type Item, type Model, type Param } from '../lib/draw/models';
 import { readRequest, type Spec } from '../lib/draw/read';
 import { mergeNotes, newKey, nowAt, printOf, whenWas, type Note } from '../lib/draw/review';
-import { find, fromFile, keep, keepVersion, restore, toFile, type Saved } from '../lib/draw/shelf';
+import { all, drop, find, fromFile, iAm, keep, keepVersion as keepHere, me, restore, toFile, type Saved } from '../lib/draw/shelf';
 import { hasStep, stepFile } from '../lib/draw/step';
 import { holds, strongEnough, type Holds } from '../lib/draw/strength';
 import { routeBrief } from '../lib/route-brief';
@@ -20,7 +21,9 @@ import { formatDay, formatNaira, lineErrors, quoteOrder, type CutLine, type Orde
 import { canOrder } from '../lib/steel-order';
 import RequestForm from '../request/RequestForm';
 import { Field } from '../request/parts';
+import { liveUrl, putOnline, refresh, specOf, titleOf, unsent, useAccount, type Listed } from './account';
 import Comments, { type Pin } from './Comments';
+import Crew from './Crew';
 import Dialog from './Dialog';
 import Editor, { type ToolName, type Underlay } from './Editor';
 import { pngOf, stlOf } from './exports';
@@ -30,6 +33,7 @@ import CheckFile from './CheckFile';
 import HoleEditor from './HoleEditor';
 import Icon from './Icon';
 import Inspect from './Inspect';
+import { Live } from './live';
 import Materials, { weightOf } from './Materials';
 import Menu from './Menu';
 import Model3D, { type Slice } from './Model3D';
@@ -49,7 +53,7 @@ const tabs = ['3D', 'Edit', 'Drawing', 'Cut list'] as const;
 const shelfOrder = ['table', 'gate', 'bed', 'cabinet', 'tank', 'bracket', 'rack', 'guard', 'solar', 'plate', 'railing', 'box', 'frame', 'channel'];
 const never = () => () => {};
 
-type State = { spec: Spec | null; notes: string[]; hint: string; asked: string }; // notes: asked for, but not in the drawing. hint: about the last change. asked: everything said, for the team
+type State = { spec: Spec | null; notes: string[]; hint: string; asked: string; turn?: number; mark?: number }; // notes: asked for, but not in the drawing. hint: about the last change. asked: everything said, for the team. turn, mark: where this stands beside what others are doing, see Together
 const empty: State = { spec: null, notes: [], hint: '', asked: '' };
 const drawn = (reading: Extract<ReturnType<typeof readRequest>, { kind: 'drawn' }>, before: State, said: string): State => {
   const same = before.spec?.model === reading.spec.model;
@@ -59,9 +63,16 @@ const drawn = (reading: Extract<ReturnType<typeof readRequest>, { kind: 'drawn' 
 };
 
 // What the address holds, met with what this device already has of the same drawing.
-type Arrival = { state: State; can: Can; old?: { name: string; link: string } };
+type Where = { room: string; key?: string; base: Flat | null }; // a drawing kept online
+type Arrival = { state: State; can: Can; old?: { name: string; link: string }; where?: Where };
+function whereOf(one: Saved | undefined, room: string, key?: string): Arrival {
+  const spec = one ? specOf(one.link) : null;
+  return { state: { ...empty, spec: spec && { ...spec, id: one!.id } }, can: one?.can === 'look' || one?.can === 'note' ? one.can : 'change', where: { room, key: key ?? one?.live?.key, base: spec && (one!.live?.base ?? flatten({ ...spec, id: one!.id })) } };
+}
 function arrive(text: string): Arrival {
   const query = new URLSearchParams(text);
+  const [room, key] = (query.get('live') ?? '').split('.');
+  if (liveUrl && /^[0-9a-f]{64}$/.test(room)) return whereOf(all().find((one) => one.live?.room === room), room, key || undefined);
   const spec = fromQuery(query);
   if (!spec) return { state: empty, can: 'change' };
   const from = (query.get('from') ?? '').replace(/[^\p{L}\p{N} .'-]/gu, '').slice(0, 40);
@@ -83,7 +94,7 @@ function arrive(text: string): Arrival {
     can, ...(!seen && !entry.can ? { old: { name: `Before ${from || 'it came back'}`, link: entry.link } } : {}),
   };
 }
-const addressNow = () => (typeof window === 'undefined' ? '' : (window.location.hash.includes('part=') ? window.location.hash : window.location.search).slice(1));
+const addressNow = () => (typeof window === 'undefined' ? '' : (/part=|live=/.test(window.location.hash) ? window.location.hash : window.location.search).slice(1));
 
 export default function DrawStudio() {
   const params = useSearchParams();
@@ -103,23 +114,77 @@ export default function DrawStudio() {
   const [checking, setChecking] = useState<File | null>(null);
   const stage = useRef<HTMLDivElement>(null);
   const { spec, notes, hint, asked } = state;
+  const account = useAccount();
+  const [where, setWhere] = useState<Where | undefined>(came.where);
+  const [live, setLive] = useState<Live | null>(null);
+  const [named, setNamed] = useState(() => Boolean(me()));
+  const nameless = Boolean(where?.key && !named && !account);
+  const latestId = useRef<string | undefined>(undefined);
+  useEffect(() => { latestId.current = spec?.id; });
+  useEffect(() => { void refresh(); }, []);
+  useEffect(() => {
+    if (!where || nameless) return;
+    ownLane();
+    const one = new Live(where.room, where.key, me(), where.base, {
+      change: (bring, turn, can) => { setState((now) => ({ ...now, spec: bring(now.spec), turn })); setCan(can); setKept(true); },
+      // Shut out, or deleted: what is on screen stays, as this person's own.
+      end: (why) => {
+        const old = all().find((entry) => entry.live?.room === where.room);
+        if (old) drop(old.id);
+        setWhere(undefined);
+        setCan('change');
+        setState((now) => (now.spec ? { ...now, spec: { ...now.spec, id: newKey() } } : now));
+        setWrong(latestId.current ? `${why === 'deleted' ? 'This drawing was deleted' : 'You are no longer on this drawing'}. What you see is your own copy.` : why === 'deleted' ? 'That drawing was deleted.' : 'That link does not work any more. Ask for a new one.');
+      },
+      refused: () => setState((now) => ({ ...now, hint: 'That change could not be saved.' })),
+      card: (now) => `${titleOf(now)}\n${toQuery({ ...now, notes: undefined, locked: undefined })}`,
+    });
+    setLive(one);
+    return () => { one.stop(); setLive(null); };
+  }, [where, nameless]);
+  useEffect(() => { if (live && spec) live.have(spec, state.turn ?? 0); }, [live, spec, state.turn]);
+  useEffect(() => {
+    if (!live) return;
+    const touch = () => live.with.touched();
+    window.addEventListener('pointerdown', touch, true);
+    window.addEventListener('keydown', touch, true);
+    return () => { window.removeEventListener('pointerdown', touch, true); window.removeEventListener('keydown', touch, true); };
+  }, [live]);
+  // Signed in, a drawing worth keeping goes online by itself.
+  const going = useRef('');
+  useEffect(() => {
+    if (!account || where || !kept || can !== 'change' || !spec?.id || (spec.model === 'own' && !spec.edits?.items?.length)) return;
+    const timer = window.setTimeout(() => {
+      if (going.current === spec.id) return;
+      going.current = spec.id!;
+      const id = spec.id;
+      putOnline(spec, toQuery(spec)).then(({ room, base }) => { if (latestId.current === id) setWhere({ room, base }); }, (error: Error) => { if (!error.message.startsWith('No connection')) setWrong(error.message); }).finally(() => { going.current = ''; });
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [account, where, kept, can, spec]);
 
-  useEffect(() => { if (came.old && came.state.spec?.id) keepVersion(came.state.spec.id, came.old.name, came.old.link); }, [came]);
+  useEffect(() => { if (came.old && came.state.spec?.id) keepHere(came.state.spec.id, came.old.name, came.old.link); }, [came]);
   // The address always describes what is on screen, so it can be copied, refreshed or sent. It sits after the #, which browsers keep to themselves however long it gets.
   const latest = useRef('');
   useEffect(() => {
     const save = () => {
       const link = spec ? toQuery(spec) : '';
-      latest.current = link ? `${link}${can === 'change' ? '' : `&can=${can}`}` : '';
+      latest.current = where ? `live=${where.room}${where.key ? `.${where.key}` : ''}` : link ? `${link}${can === 'change' ? '' : `&can=${can}`}` : '';
       if (addressNow() !== latest.current) try { window.history.replaceState(window.history.state, '', latest.current ? `${window.location.pathname}#${latest.current}` : window.location.pathname); } catch { /* the page works without it */ }
-      if (spec?.id && kept && (spec.model !== 'own' || spec.edits?.items?.length)) setFull(!keep(spec.id, link, can === 'change' ? undefined : can));
+      if (spec?.id && kept && (spec.model !== 'own' || spec.edits?.items?.length)) {
+        const old = find(spec.id);
+        if (where && old && old.live?.room !== where.room && old.link !== link) keepHere(spec.id, 'Before working together', old.link);
+        const base = live?.with.base ?? where?.base;
+        setFull(!keep(spec.id, link, can === 'change' ? undefined : can, where && { room: where.room, key: where.key, ...(base && unsent(spec, base) ? { base } : {}) }));
+      }
     };
     const timer = setTimeout(save, 250);
-    window.addEventListener('pagehide', save);
-    return () => { clearTimeout(timer); window.removeEventListener('pagehide', save); };
-  }, [spec, can, kept]);
+    const leave = () => { live?.flush(); save(); };
+    window.addEventListener('pagehide', leave);
+    return () => { clearTimeout(timer); window.removeEventListener('pagehide', leave); };
+  }, [spec, can, kept, where, live]);
 
-  const land = (next: Arrival) => { if (next.old && next.state.spec?.id) keepVersion(next.state.spec.id, next.old.name, next.old.link); setPast([]); setAhead([]); setState(next.state); setCan(next.can); setKept(Boolean(next.state.spec)); setText(''); setLost(''); setWrong(''); setOwn(false); };
+  const land = (next: Arrival) => { live?.flush(); setWhere(next.where); if (next.old && next.state.spec?.id) keepHere(next.state.spec.id, next.old.name, next.old.link); setPast([]); setAhead([]); setState(next.state); setCan(next.can); setKept(Boolean(next.state.spec)); setText(''); setLost(''); setWrong(''); setOwn(false); };
   // Another drawing's link pasted into this same tab.
   const landing = useRef(land);
   useEffect(() => { landing.current = land; });
@@ -128,7 +193,8 @@ export default function DrawStudio() {
   useEffect(() => { if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost') && document.querySelector('link[rel="manifest"]')) { navigator.serviceWorker.register('/draw-offline.js', { scope: '/draw/' }).catch(() => { /* online only */ }); void import('three').catch(() => {}); } }, []);
 
   const fresh = (next: Spec): Spec => ({ ...next, id: newKey(), notes: undefined, ok: undefined });
-  const openSaved = (one: Saved) => { const got = fromQuery(new URLSearchParams(one.link)); if (got) { land({ state: { ...empty, spec: { ...got, id: one.id } }, can: one.can === 'look' || one.can === 'note' ? one.can : 'change' }); show(); } };
+  const openSaved = (one: Saved) => { if (one.live && liveUrl) { land(whereOf(one, one.live.room)); show(); return; } const got = fromQuery(new URLSearchParams(one.link)); if (got) { land({ state: { ...empty, spec: { ...got, id: one.id } }, can: one.can === 'look' || one.can === 'note' ? one.can : 'change' }); show(); } };
+  const openOnline = (one: Listed) => { const here = all().find((entry) => entry.live?.room === one.room); const spec = specOf(one.link); land(whereOf(here ?? (spec?.id && one.link ? { id: spec.id, link: one.link, at: one.at, can: one.can === 'change' ? undefined : one.can } : undefined), one.room)); show(); };
   const copySpec = (one: Spec) => { land({ state: { ...empty, spec: fresh(one) }, can: 'change' }); show(); };
   const openFile = async (file: File) => {
     if (/\.stl$/i.test(file.name)) { setWrong(''); setChecking(file); return; }
@@ -141,18 +207,28 @@ export default function DrawStudio() {
     show();
   };
 
-  const mark = () => { setPast((list) => [...list.slice(-80), state]); setAhead([]); };
+  const marked = (one: State): State => ({ ...one, mark: live?.with.mark() });
+  const mark = () => { setPast((list) => [...list.slice(-80), marked(state)]); setAhead([]); };
   const change = (next: State, remember = true) => {
     const count = (one: State) => one.spec?.edits?.items?.length ?? 0;
-    if (count(next) > count(state) && !fits(next.spec?.edits)) { setState({ ...state, hint: 'That is as many pieces as one drawing can hold.' }); return; }
-    if (!makeable(next.spec?.edits)) { setState({ ...state, hint: 'That is bigger than we can make.' }); return; }
+    if (count(next) > count(state) && !fits(next.spec?.edits)) { setState((now) => ({ ...now, hint: 'That is as many pieces as one drawing can hold.' })); return; }
+    if (!makeable(next.spec?.edits)) { setState((now) => ({ ...now, hint: 'That is bigger than we can make.' })); return; }
     setKept(true);
-    if (remember) mark(); setState(next.spec?.edits ? { ...next, spec: { ...next.spec, edits: rounded(next.spec.edits) } } : next);
+    if (remember) mark();
+    const tidy = next.spec?.edits ? { ...next, spec: { ...next.spec, edits: rounded(next.spec.edits) } } : next;
+    if (live && spec && tidy.spec && tidy.spec.id === spec.id) { const [from, to] = [spec, tidy.spec]; setState((now) => ({ ...tidy, turn: now.turn, spec: now.spec === from ? to : live.with.put(now.spec ?? from, from, to) })); return; }
+    if (where) { live?.flush(); setWhere(undefined); }
+    setState(tidy);
+  };
+  const goBack = (to: State) => {
+    const next = carry(live && to.spec && spec && to.spec.id === spec.id ? { ...to, spec: live.with.caughtUp(to.spec, to.mark ?? 0) } : to);
+    if (where && next.spec?.id !== spec?.id) { live?.flush(); setWhere(undefined); }
+    setState((now) => ({ ...next, turn: now.turn, spec: live && next.spec && spec && now.spec && now.spec !== spec ? live.with.put(now.spec, spec, next.spec) : next.spec }));
   };
   // Going back changes the design. It never takes away what people have written.
   const carry = (to: State): State => (to.spec && spec && to.spec.id === spec.id ? { ...to, spec: { ...to.spec, notes: spec.notes, locked: spec.locked, ok: spec.ok } } : to);
-  const undo = () => { if (!past.length || can !== 'change') return; setAhead([state, ...ahead]); setState(carry(past[past.length - 1])); setPast(past.slice(0, -1)); };
-  const redo = () => { if (!ahead.length || can !== 'change') return; setPast([...past, state]); setState(carry(ahead[0])); setAhead(ahead.slice(1)); };
+  const undo = () => { if (!past.length || can !== 'change') return; setAhead([marked(state), ...ahead]); goBack(past[past.length - 1]); setPast(past.slice(0, -1)); };
+  const redo = () => { if (!ahead.length || can !== 'change') return; setPast([...past, marked(state)]); goBack(ahead[0]); setAhead(ahead.slice(1)); };
   const steps = useRef({ undo, redo });
   useEffect(() => { steps.current = { undo, redo }; });
   useEffect(() => {
@@ -175,7 +251,7 @@ export default function DrawStudio() {
       setText('');
       setLost('');
       show();
-    } else if (reading.kind === 'unclear') setState({ ...state, hint: 'Say what to change, like 200mm taller, or 4 of them.' });
+    } else if (reading.kind === 'unclear') setState((now) => ({ ...now, hint: 'Say what to change, like 200mm taller, or 4 of them.' }));
     else setLost(said);
   };
 
@@ -195,13 +271,19 @@ export default function DrawStudio() {
 
       <div ref={stage} className="draw-stage-top">
         {own ? <OwnShape onBack={() => setOwn(false)} /> : spec
-          ? <Net onBack={() => { if (past.length) undo(); else setState(empty); }}><Studio key={spec.id} spec={spec} notes={notes} hint={hint} asked={asked} can={can} full={full}
+          ? <Net onBack={() => { if (past.length) undo(); else setState(empty); }}><Studio key={spec.id} live={live} room={where?.room} onShare={() => setKept(true)} spec={spec} notes={notes} hint={hint} asked={asked} can={can} full={full}
               setSpec={(next, remember) => change({ ...state, spec: next, hint: '' }, remember)} mark={mark}
               undo={past.length ? undo : undefined} redo={ahead.length ? redo : undefined} /></Net>
-          : <><Yours onOpen={openSaved} onCopy={(one) => { const got = fromQuery(new URLSearchParams(one.link)); if (got) copySpec(got); }} onFile={openFile} onSave={(one) => { const got = fromQuery(new URLSearchParams(one.link)); save(fileName(got), toFile(one.link, one.versions), 'application/json'); }} /><Starts onBlank={() => { blank(); }} onPick={(model) => { setCan('change'); change({ ...empty, spec: { id: newKey(), model: model.id, sizes: startSizes(model), units: 1 } }); setKept(false); setText(''); setLost(''); show(); }} onOwn={() => { setOwn(true); setLost(''); show(); }} /></>}
+          : where && !wrong ? <div className="draw-studio"><div className="draw-nothing" role="status">{nameless ? <Join onDone={(name) => { iAm(name); setNamed(true); }} /> : <p>Opening the drawing</p>}</div></div>
+          : <><Yours account={account} onOnline={openOnline} onOpen={openSaved} onCopy={(one) => { const got = fromQuery(new URLSearchParams(one.link)); if (got) copySpec(got); }} onFile={openFile} onSave={(one) => { const got = fromQuery(new URLSearchParams(one.link)); save(fileName(got), toFile(one.link, one.versions), 'application/json'); }} /><Starts onBlank={() => { blank(); }} onPick={(model) => { setCan('change'); change({ ...empty, spec: { id: newKey(), model: model.id, sizes: startSizes(model), units: 1 } }); setKept(false); setText(''); setLost(''); show(); }} onOwn={() => { setOwn(true); setLost(''); show(); }} /></>}
       </div>
     </div>
   );
+}
+
+function Join({ onDone }: { onDone: (name: string) => void }) {
+  const [name, setName] = useState('');
+  return <form className="draw-join" onSubmit={(event) => { event.preventDefault(); if (name.trim()) onDone(name.trim()); }}><Field label="Your name"><input autoFocus maxLength={40} autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} /></Field><button type="submit" className="primary-button" disabled={!name.trim()}>Open the drawing</button></form>;
 }
 
 const fileName = (spec: Spec | null) => `Qutlas ${((spec?.name || (spec && findModel(spec.model)?.name)) ?? 'drawing').replace(/[^\p{L}\d ]/gu, '').trim() || 'drawing'}.qutlas`;
@@ -248,9 +330,10 @@ function Starts({ onBlank, onPick, onOwn }: { onBlank: () => void; onPick: (mode
 
 type Side = 'sizes' | 'pieces' | 'comments';
 type Alert = { words: string; ids?: string[] };
-function Studio({ spec, setSpec: put, mark, undo, redo, notes, hint, asked, can, full: noRoom }: { spec: Spec; setSpec: (spec: Spec, remember?: boolean) => void; mark: () => void; undo?: () => void; redo?: () => void; notes: string[]; hint: string; asked: string; can: Can; full: boolean }) {
+function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, notes, hint, asked, can, full: noRoom }: { live: Live | null; room?: string; onShare: () => void; spec: Spec; setSpec: (spec: Spec, remember?: boolean) => void; mark: () => void; undo?: () => void; redo?: () => void; notes: string[]; hint: string; asked: string; can: Can; full: boolean }) {
   // Someone who may only comment, or only look, changes nothing else.
   const setSpec = (next: Spec, remember?: boolean) => { if (can === 'change') put(next, remember); else if (can === 'note' && next.sizes === spec.sizes && next.edits === spec.edits && next.units === spec.units) put(next, false); };
+  const keepVersion = (id: string, name: string, link: string, sent?: string) => { live?.keep(name, link); return keepHere(id, name, link, sent); };
   const router = useRouter();
   const model = findModel(spec.model) ?? models[0];
   const drawing = useMemo(() => draw(model, spec.sizes, spec.units, spec.holes, spec.edits), [model, spec]);
@@ -373,6 +456,7 @@ function Studio({ spec, setSpec: put, mark, undo, redo, notes, hint, asked, can,
   const startEdit = () => {
     if (model.id !== 'plate' || !drawing.pieces[0]?.flat?.holes.length || (!spec.sizes.holes && !spec.holes)) return;
     const base = draw(model, spec.sizes, 1, spec.holes).pieces[0].flat!.holes;
+    // Numbered the same way on every screen, so two people opening the editor at once do not double them.
     const from = (spec.edits?.items ?? []).reduce((most, item) => Math.max(most, Number(item.id.slice(1))), 0);
     const holes = base.map((hole, i): Item => ({ id: `+${from + i + 1}`, type: 'shape', shape: 'circle', view: 'top', x: hole.y, y: hole.x, z: spec.sizes.thickness / 2, w: hole.d, h: hole.d, t: 5, cut: true }));
     setSpec({ ...spec, sizes: { ...spec.sizes, holes: 0 }, holes: undefined, edits: { ...spec.edits, items: [...(spec.edits?.items ?? []), ...holes] } });
@@ -415,6 +499,7 @@ function Studio({ spec, setSpec: put, mark, undo, redo, notes, hint, asked, can,
             {tabs.map((item) => <button key={item} type="button" aria-pressed={tab === item} onClick={() => { if (item === 'Edit') startEdit(); setTab(item); if (item !== 'Edit') setFull(false); }}>{item}</button>)}
           </div>
           <div className="draw-steps">
+            {live && <Crew live={live} />}
             {can === 'change' && <><button type="button" onClick={undo} disabled={!undo} aria-label="Undo" title="Undo, Ctrl Z"><Icon name="undo" /></button>
             <button type="button" onClick={redo} disabled={!redo} aria-label="Redo" title="Redo, Ctrl Shift Z"><Icon name="redo" /></button></>}
             {!nothing && !full && <button type="button" className="draw-wide" aria-pressed={wide} aria-label={wide ? 'Show the numbers' : 'Hide the numbers'} title={wide ? 'Show the numbers' : 'Hide the numbers'} onClick={() => setWide(!wide)}><Icon name="panel" /></button>}
@@ -429,7 +514,7 @@ function Studio({ spec, setSpec: put, mark, undo, redo, notes, hint, asked, can,
               <button type="button" onClick={async () => { const stl = await stlOf(drawing); if (stl) save(`${file}.stl`, stl, 'model/stl'); }}>3D print<i>STL</i></button>
               <button type="button" onClick={() => save(`${file} cut list.csv`, cutListCsv(drawing.pieces), 'text/csv')}>Cut list<i>CSV</i></button>
             </Menu>}
-{!nothing && can !== 'look' && <button type="button" className="draw-share" onClick={() => setWindow('share')} aria-label={can === 'note' ? 'Send it back' : 'Share'} title={can === 'note' ? 'Send it back' : 'Share'}><Icon name="share" /><span>{can === 'note' ? 'Send back' : 'Share'}</span></button>}
+            {!nothing && can !== 'look' && !(live && can === 'note') && <button type="button" className="draw-share" onClick={() => { onShare(); setWindow('share'); }} aria-label={can === 'note' ? 'Send it back' : 'Share'} title={can === 'note' ? 'Send it back' : 'Share'}><Icon name="share" /><span>{can === 'note' ? 'Send back' : 'Share'}</span></button>}
           </div>
         </div>
         <div className="draw-stage">
@@ -451,7 +536,7 @@ function Studio({ spec, setSpec: put, mark, undo, redo, notes, hint, asked, can,
           )}
           {tab === 'Edit' && (flat
             ? <HoleEditor flat={flat} thickness={spec.sizes.thickness} size={spec.sizes.hole ?? 10} onChange={(holes) => setSpec({ ...spec, holes: holes.map((hole) => ({ ...hole, x: Math.round(hole.x), y: Math.round(hole.y) })) })} />
-            : <Editor drawing={drawing} edits={spec.edits ?? {}} view={view} setView={setView} chosen={here} setChosen={pick} locked={locked} setLocked={(ids) => setSpec({ ...spec, locked: ids.length ? ids : undefined }, false)} can={can} notes={written} openNote={openNote} onNote={(id) => { setOpenNote(id); setSide('comments'); }} pin={pin} onPin={(spot) => { setPin(spot); setOpenNote(null); setSide('comments'); }} onKeys={() => setWindow('keys')} onChange={setEdits} mark={mark} full={full} onFull={() => setFull(!full)} widest={widest}
+            : <Editor live={live} drawing={drawing} edits={spec.edits ?? {}} view={view} setView={setView} chosen={here} setChosen={pick} locked={locked} setLocked={(ids) => setSpec({ ...spec, locked: ids.length ? ids : undefined }, false)} can={can} notes={written} openNote={openNote} onNote={(id) => { setOpenNote(id); setSide('comments'); }} pin={pin} onPin={(spot) => { setPin(spot); setOpenNote(null); setSide('comments'); }} onKeys={() => setWindow('keys')} onChange={setEdits} mark={mark} full={full} onFull={() => setFull(!full)} widest={widest}
                 tube={own ? spec.sizes.tube : Math.min(40, ...drawing.parts.flatMap((part) => (part.kind === 'tube' ? [part.size] : [])))} tool={tool} setTool={setTool} underlay={underlay} setUnderlay={setUnderlay} />)}
           {tab === 'Drawing' && !nothing && <div className="draw-views">{(['front', 'side', 'top'] as View[]).map((view) => <Sheet key={view} drawing={drawing} view={view} />)}</div>}
           {tab === 'Cut list' && !nothing && (
@@ -497,8 +582,8 @@ function Studio({ spec, setSpec: put, mark, undo, redo, notes, hint, asked, can,
         </div>
       </div>
 
-      {window_ === 'share' && <Share title={title} back={can === 'note'} linkFor={(allow, from) => linkOf(spec, { can: allow === 'change' ? '' : allow, from })} onSent={() => keepVersion(spec.id!, 'Shared', toQuery(spec))} onFile={saveFile} onClose={() => setWindow('')} />}
-      {window_ === 'versions' && <Versions id={spec.id!} now={toQuery(spec)} can={can === 'change'} onUse={(link) => { const got = fromQuery(new URLSearchParams(link)); if (!got) return; keepVersion(spec.id!, 'Before going back', toQuery(spec)); setPicked([]); setSpec({ ...got, id: spec.id, notes: spec.notes, locked: spec.locked, ok: got.ok ?? spec.ok }); setWindow(''); }} onClose={() => setWindow('')} />}
+      {window_ === 'share' && <Share live={live} room={room} title={title} back={can === 'note'} linkFor={(allow, from) => linkOf(spec, { can: allow === 'change' ? '' : allow, from })} onSent={() => keepVersion(spec.id!, 'Shared', toQuery(spec))} onFile={saveFile} onClose={() => setWindow('')} />}
+      {window_ === 'versions' && <Versions live={live} id={spec.id!} now={toQuery(spec)} can={can === 'change'} onUse={(link) => { const got = fromQuery(new URLSearchParams(link)); if (!got) return; keepVersion(spec.id!, 'Before going back', toQuery(spec)); setPicked([]); setSpec({ ...got, id: spec.id, notes: spec.notes, locked: spec.locked, ok: got.ok ?? spec.ok }); setWindow(''); }} onClose={() => setWindow('')} />}
       {window_ === 'stuff' && <Materials model={model} sizes={spec.sizes} edits={spec.edits ?? {}} groups={groups} onUse={use} onClose={() => setWindow('')} />}
       {window_ === 'keys' && <Shortcuts onClose={() => setWindow('')} />}
       {window_ === 'order' && <Dialog title="Before we cut" onClose={() => setWindow('')}>

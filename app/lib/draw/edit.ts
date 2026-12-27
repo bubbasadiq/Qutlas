@@ -38,7 +38,10 @@ export function itemRect(item: Item, view: View): Rect {
 
 const items = (edits: Edits) => edits.items ?? [];
 export const itemOf = (edits: Edits, id: string) => items(edits).find((item) => item.id === id);
-const newId = (edits: Edits) => `+${items(edits).reduce((most, item) => Math.max(most, Number(item.id.slice(1)) || 0), 0) + 1}`;
+// When people draw together, each page only hands out numbers that leave its own remainder, so two never give the same one.
+let [lane, lanes] = [0, 1];
+export const ownLane = () => { [lane, lanes] = [Math.floor(Math.random() * 9973), 9973]; };
+const newId = (edits: Edits) => { const next = items(edits).reduce((most, item) => Math.max(most, Number(item.id.slice(1)) || 0), 0) + 1; return `+${next + ((lane - (next % lanes) + lanes) % lanes)}`; };
 const add = (edits: Edits, ...more: NewItem[]): { edits: Edits; ids: string[] } => {
   let next = edits;
   const ids: string[] = [];

@@ -1,0 +1,35 @@
+# Accounts, saved drawings and drawing together, at live.qutlas.com. See README.md.
+name = "qutlas-live"
+main = "src/worker.ts"
+compatibility_date = "2026-12-01"
+workers_dev = false
+routes = [{ pattern = "live.qutlas.com", custom_domain = true }]
+
+[vars]
+FROM_EMAIL = "Qutlas <orders@qutlas.com>"
+ALLOWED_ORIGINS = "https://qutlas.com,https://www.qutlas.com"
+
+# Secret, never written here: RESEND_API_KEY
+
+[[durable_objects.bindings]]
+name = "PERSON"
+class_name = "Person"
+
+[[durable_objects.bindings]]
+name = "ROOM"
+class_name = "Room"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Person", "Room"]
+
+# Sign-in codes asked for from one internet connection. A whole class can share one, so it is not tight.
+[[ratelimits]]
+name = "CODE_LIMIT"
+namespace_id = "1002"
+simple = { limit = 60, period = 60 }
+
+[[ratelimits]]
+name = "MAKE_LIMIT"
+namespace_id = "1003"
+simple = { limit = 120, period = 60 }

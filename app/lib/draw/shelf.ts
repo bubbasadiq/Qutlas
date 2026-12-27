@@ -1,13 +1,16 @@
+import type { Flat } from './flat.ts';
+
 // Drawings kept on this device, one entry each, so two open tabs never overwrite one another's list.
 const START = 'qutlas-drawing-';
 const ME = 'qutlas-me';
 const mostVersions = 25;
 
 export type Version = { at: number; name: string; link: string };
-export type Saved = { id: string; link: string; at: number; can?: string; sent?: string; versions?: Version[] }; // link: the drawing itself. can: what the person who shared it allows. sent: what became of it
+export type Online = { room: string; key?: string; base?: Flat }; // key: came by a link. base: what the others have, kept only while this device holds work they have not got
+export type Saved = { id: string; link: string; at: number; live?: Online; can?: string; sent?: string; versions?: Version[] }; // link: the drawing itself. can: what the person who shared it allows. sent: what became of it
 
 const now = () => Math.floor(Date.now() / 1000);
-const good = (raw: unknown): raw is Saved => { const one = raw as Saved; return Boolean(one) && typeof one.id === 'string' && typeof one.link === 'string' && typeof one.at === 'number' && (one.versions === undefined || (Array.isArray(one.versions) && one.versions.every((item) => typeof item?.link === 'string' && typeof item.at === 'number' && typeof item.name === 'string'))); };
+const good = (raw: unknown): raw is Saved => { const one = raw as Saved; return Boolean(one) && typeof one.id === 'string' && typeof one.link === 'string' && typeof one.at === 'number' && (one.live === undefined || typeof one.live?.room === 'string') && (one.versions === undefined || (Array.isArray(one.versions) && one.versions.every((item) => typeof item?.link === 'string' && typeof item.at === 'number' && typeof item.name === 'string'))); };
 
 export function find(id: string | undefined): Saved | null {
   if (!id) return null;
@@ -22,7 +25,7 @@ function put(one: Saved): boolean {
     try { window.localStorage.setItem(START + one.id, JSON.stringify({ ...one, versions })); return true; } catch { if (!versions.length) return false; }
   }
 }
-export const keep = (id: string, link: string, can?: string) => { const old = find(id); return old?.link === link && old.can === can ? true : put({ ...old, id, link, at: now(), can }); };
+export const keep = (id: string, link: string, can?: string, live?: Online) => { const old = find(id); return old?.link === link && old.can === can && JSON.stringify(old.live) === JSON.stringify(live) ? true : put({ ...old, id, link, at: old?.link === link ? old.at : now(), can, live }); };
 export function keepVersion(id: string, name: string, link: string, sent?: string): boolean {
   const old = find(id) ?? { id, link, at: now() };
   const last = old.versions?.[old.versions.length - 1];
