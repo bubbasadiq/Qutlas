@@ -1,140 +1,275 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { handle } from '../server/src/app.ts';
+import { Ledger } from '../server/src/ledger.ts';
+import { fileOf, sendOn, takeIn } from '../server/src/parcel.ts';
 import { quoteOrder } from '../app/lib/steel.ts';
 
-const env = { PAYSTACK_SECRET_KEY: 'sk_test_secret', RESEND_API_KEY: 're_test', FROM_EMAIL: 'Qutlas <orders@qutlas.com>', OPS_EMAIL: 'ops@qutlas.com', ALLOWED_ORIGINS: 'https://qutlas.com', WHATSAPP_NUMBER: '2348144455025' };
 const lines = [{ type: 'sheet', thickness: 3, shape: 'rectangle', width: 500, length: 1000, holes: 4, holeDiameter: 12, bends: 0, quantity: 10 }];
 const options = { primer: false, delivery: 'abuja' };
 const customer = { name: 'Ada Obi', email: 'ada@example.com', phone: '08012345678', address: '12 Aminu Kano Crescent, Wuse 2', notes: '' };
+const total = quoteOrder(lines, options, new Date()).total;
 
-// Records every outgoing call and answers like Resend and Paystack would.
-function fakeNetwork({ verify } = {}) {
-  const calls = [];
-  globalThis.fetch = async (url, init = {}) => {
-    const body = init.body ? JSON.parse(init.body) : null;
-    calls.push({ url: String(url), method: init.method || 'GET', body });
-    if (String(url).startsWith('https://api.resend.com')) return Response.json({ id: 'email_1' });
-    if (String(url).endsWith('/transaction/initialize')) return Response.json({ status: true, data: { access_code: 'ac_123', reference: body.reference } });
-    if (String(url).includes('/transaction/verify/')) return Response.json({ status: true, data: verify });
-    return new Response('no', { status: 404 });
-  };
-  return calls;
-}
-
-const post = (path, body, headers = {}) => new Request(`https://orders.example${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://qutlas.com', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) });
-
-test('a steel order is recorded by email before Paystack starts, at the server price', async () => {
-  const calls = fakeNetwork();
-  const response = await handle(post('/api/steel/orders', { lines, options, customer, total: 1 }), env);
-  const result = await response.json();
-  assert.equal(response.status, 200);
-  assert.equal(result.paying, true);
-  assert.equal(result.accessCode, 'ac_123');
-  assert.match(result.reference, /^QS-\d{6}-[0-9A-Z]{4}$/);
-  assert.equal(calls[0].url, 'https://api.resend.com/emails');
-  assert.match(calls[0].body.subject, /^Awaiting payment: steel order QS-/);
-  assert.equal(calls[0].body.to[0], 'ops@qutlas.com');
-  assert.match(calls[0].body.text, /Cost check/);
-  const init = calls[1];
-  assert.match(init.url, /transaction\/initialize$/);
-  const expected = Math.round(quoteOrder(lines, options, new Date()).total * 100);
-  assert.equal(init.body.amount, String(expected));
-  assert.equal(init.body.metadata.expected_kobo, expected);
-  assert.equal(response.headers.get('Access-Control-Allow-Origin'), 'https://qutlas.com');
-});
-
-test('a broken or unpriceable order is refused without emails or payments', async () => {
-  const calls = fakeNetwork();
-  assert.equal((await handle(post('/api/steel/orders', { lines: [{ type: 'sheet', thickness: 'x' }], options, customer }), env)).status, 400);
-  assert.equal((await handle(post('/api/steel/orders', { lines, options, customer: { ...customer, email: 'nope' } }), env)).status, 400);
-  const tiny = [{ ...lines[0], width: 5000, length: 5000 }];
-  assert.equal((await handle(post('/api/steel/orders', { lines: tiny, options, customer }), env)).status, 422);
-  assert.equal(calls.length, 0);
-});
-
-test('without a Paystack key the order is emailed and the customer gets a receipt', async () => {
-  const calls = fakeNetwork();
-  const response = await handle(post('/api/steel/orders', { lines, options, customer }), { ...env, PAYSTACK_SECRET_KEY: '' });
-  const result = await response.json();
-  assert.equal(result.paying, false);
-  assert.deepEqual(calls.map((call) => call.body.to[0]), ['ops@qutlas.com', 'ada@example.com']);
-  assert.match(calls[1].body.text, /\+2348144455025/);
-});
-
-const signed = (payload, secret = env.PAYSTACK_SECRET_KEY) => {
-  const body = JSON.stringify(payload);
-  return post('/api/paystack/webhook', body, { 'x-paystack-signature': createHmac('sha512', secret).update(body).digest('hex') });
+const database = () => {
+  const db = new DatabaseSync(':memory:');
+  return { all: (query, ...values) => db.prepare(query).all(...values.map((one) => (one instanceof ArrayBuffer ? new Uint8Array(one) : one))).map((row) => ({ ...row })), atomic: (work) => { db.exec('BEGIN'); try { const done = work(); db.exec('COMMIT'); return done; } catch (error) { db.exec('ROLLBACK'); throw error; } } };
 };
 
-test('a webhook with a forged signature is rejected', async () => {
-  const calls = fakeNetwork();
-  const response = await handle(signed({ event: 'charge.success', data: { reference: 'QS-261215-ABCD' } }, 'wrong'), env);
-  assert.equal(response.status, 401);
-  assert.equal(calls.length, 0);
+// The server with its stores, and the outside world: Resend and Paystack as they answer.
+function world(settings = {}) {
+  const it = { now: Date.parse('2026-12-28T10:00:00Z'), mails: [], started: [], paid: {}, mail: () => Response.json({ id: 'email' }), wakes: [] };
+  globalThis.fetch = async (url, init = {}) => {
+    const text = init.body ? await new Response(init.body).text() : '';
+    const body = text ? JSON.parse(text) : null;
+    if (String(url).startsWith('https://api.resend.com')) { const answer = it.mail(body, init.headers['Idempotency-Key']); if (answer.ok) it.mails.push(body); return answer; }
+    if (String(url).endsWith('/transaction/initialize')) { it.started.push(body); return it.start?.(body) ?? Response.json({ status: true, data: { access_code: `ac_${it.started.length}`, reference: body.reference } }); }
+    const reference = String(url).split('/verify/')[1];
+    return Response.json({ status: true, data: it.paid[reference] ?? { status: 'abandoned', currency: 'NGN', amount: 0, metadata: {} } });
+  };
+  const env = { PAYSTACK_SECRET_KEY: 'sk_test_secret', RESEND_API_KEY: 're_test', FROM_EMAIL: 'Qutlas <orders@qutlas.com>', OPS_EMAIL: 'ops@qutlas.com', ALLOWED_ORIGINS: 'https://qutlas.com', WHATSAPP_NUMBER: '2348144455025', ...settings };
+  it.book = new Ledger({ ...database(), wake: (at) => { it.wakes.push(at); } }, env, () => it.now);
+  const parcels = new Map();
+  const remote = new Proxy({}, { get: (_, name) => async (...args) => structuredClone(await it.book[name](...structuredClone(args))) });
+  env.BOOK = { idFromName: () => 0, get: () => remote };
+  env.PARCEL = { newUniqueId: () => `p${parcels.size}`, idFromString: (id) => id, get: (id) => { if (!parcels.has(id)) parcels.set(id, { ...database(), id }); const shelf = parcels.get(id); return { fetch: (request) => takeIn(shelf, env, request), send: (mail) => sendOn(shelf, env, mail), file: async (n) => fileOf(shelf, n) }; } };
+  it.env = env;
+  it.ask = (path, body, headers = {}) => handle(new Request(`https://api.qutlas.com${path}`, body === undefined ? { headers } : { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://qutlas.com', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) }), env);
+  it.order = async (who = customer) => (await it.ask('/api/steel/orders', { lines, options, customer: who, total: 1 })).json();
+  it.pay = (reference, amount = Math.round(total * 100), more = {}) => { it.paid[reference] = { status: 'success', currency: 'NGN', amount, customer: { email: 'ada@example.com' }, metadata: { order: reference, expected_kobo: Math.round(total * 100), ...more } }; };
+  it.hook = (reference, secret = env.PAYSTACK_SECRET_KEY) => { const body = JSON.stringify({ event: 'charge.success', data: { reference } }); return it.ask('/api/paystack/webhook', body, { 'x-paystack-signature': createHmac('sha512', secret).update(body).digest('hex') }); };
+  it.settle = async (turns = 30) => { for (let i = 0; i < turns; i += 1) { await it.book.work(); it.now += 1000; } };
+  return it;
+}
+
+test('an order is in the book before payment, at the server price, and waits on no email', async () => {
+  const it = world();
+  it.mail = () => new Response('down', { status: 500 });
+  const result = await it.order();
+  assert.equal(result.paying, true);
+  assert.equal(result.accessCode, 'ac_1');
+  assert.match(result.reference, /^QS-\d{6}-[0-9A-Z]{6}$/);
+  assert.equal(it.started[0].amount, String(Math.round(total * 100)));
+  assert.ok(result.summary.includes(result.reference) && !result.summary.includes('{'));
+  const kept = it.book.one(result.reference);
+  assert.equal(kept.state, 'waiting');
+  assert.equal(kept.address, customer.address);
+  assert.match(kept.cost, /Steel to buy/);
+});
+
+test('a broken or unpriceable order is refused and leaves nothing behind', async () => {
+  const it = world();
+  const send = async (body) => (await it.ask('/api/steel/orders', body)).status;
+  assert.equal(await send({ lines: [{ type: 'sheet', thickness: 'x' }], options, customer }), 400);
+  assert.equal(await send({ lines, options, customer: { ...customer, email: 'nope' } }), 400);
+  assert.equal(await send('{{'), 400);
+  assert.equal(await send({ lines: [{ ...lines[0], width: 5000, length: 5000 }], options, customer }), 422);
+  assert.equal(it.book.list('all', '').length + it.started.length, 0);
+});
+
+test('1,000 orders at once: all recorded, all can pay, no number twice', async () => {
+  const it = world({ MAIL_A_DAY: '100' });
+  const all = await Promise.all(Array.from({ length: 1000 }, (_, i) => it.order({ ...customer, email: `c${i}@example.com` })));
+  assert.equal(new Set(all.map((one) => one.reference)).size, 1000);
+  assert.ok(all.every((one) => one.accessCode));
+  await it.settle();
+  assert.equal(it.mails.length, 0); // nothing is spent on an order nobody has paid for
+});
+
+test('pressing twice is one order', async () => {
+  const it = world();
+  const [a, b] = [await it.order(), await it.order()];
+  assert.equal(a.reference, b.reference);
+  assert.equal(it.started.length, 1);
+});
+
+test('Paystack being busy for a moment does not lose the order', async () => {
+  const it = world();
+  let turn = 0;
+  it.start = () => ((turn += 1) < 3 ? new Response('{}', { status: 429 }) : null);
+  assert.equal((await it.order()).accessCode, 'ac_3');
+});
+
+test('a full payment sends PAID with the whole cut list, then a receipt, once', async () => {
+  const it = world();
+  const { reference } = await it.order();
+  it.pay(reference);
+  for (let i = 0; i < 3; i += 1) assert.equal((await it.hook(reference)).status, 200);
+  assert.equal((await (await it.ask(`/api/steel/orders/${reference}/payment`)).json()).paid, true);
+  await it.settle();
+  assert.deepEqual(it.mails.map((mail) => mail.to[0]), ['ops@qutlas.com', 'ada@example.com']);
+  assert.match(it.mails[0].subject, new RegExp(`^PAID: steel order ${reference}, ₦`));
+  assert.match(it.mails[0].text, /Cost check/);
+  assert.match(it.mails[1].text, /on its way/);
+  assert.match(it.mails[1].text, /\+2348144455025/);
+  assert.equal(it.book.one(reference).state, 'paid');
 });
 
 test('a short payment is flagged and the customer is not told it is paid', async () => {
-  const calls = fakeNetwork({ verify: { status: 'success', currency: 'NGN', amount: 100000, customer: { email: 'ada@example.com' }, metadata: { order: 'QS-261215-ABCD', expected_kobo: 5000000, summary: 'Steel order QS-261215-ABCD' } } });
-  const response = await handle(signed({ event: 'charge.success', data: { reference: 'QS-261215-ABCD' } }), env);
-  assert.equal(response.status, 200);
-  const emails = calls.filter((call) => call.url.startsWith('https://api.resend.com'));
-  assert.equal(emails.length, 1);
-  assert.match(emails[0].body.subject, /^CHECK PAYMENT/);
+  const it = world();
+  const { reference } = await it.order();
+  it.pay(reference, 100000);
+  await it.hook(reference);
+  await it.settle();
+  assert.equal(it.mails.length, 1);
+  assert.match(it.mails[0].subject, /^CHECK PAYMENT/);
+  assert.equal(it.book.one(reference).state, 'check');
+  assert.equal((await (await it.ask(`/api/steel/orders/${reference}/payment`)).json()).paid, false);
 });
 
-test('a full payment sends PAID to the team and a receipt to the customer', async () => {
-  const calls = fakeNetwork({ verify: { status: 'success', currency: 'NGN', amount: 5000000, customer: { email: 'ada@example.com' }, metadata: JSON.stringify({ order: 'QS-261215-ABCD', expected_kobo: 5000000, name: 'Ada Obi', delivery: 'abuja', summary: 'Steel order QS-261215-ABCD' }) } });
-  await handle(signed({ event: 'charge.success', data: { reference: 'QS-261215-ABCD' } }), env);
-  const emails = calls.filter((call) => call.url.startsWith('https://api.resend.com'));
-  assert.deepEqual(emails.map((call) => call.body.to[0]), ['ops@qutlas.com', 'ada@example.com']);
-  assert.match(emails[0].body.subject, /^PAID: steel order QS-261215-ABCD, ₦50,000/);
-  assert.match(emails[1].body.text, /on its way/);
+test('a payment that claims a smaller price than the book is flagged', async () => {
+  const it = world();
+  const { reference } = await it.order();
+  it.pay(reference, 5000, { expected_kobo: 5000 });
+  await it.hook(reference);
+  assert.equal(it.book.one(reference).state, 'check');
 });
 
-test('the payment check only says paid when Paystack has the full amount', async () => {
-  fakeNetwork({ verify: { status: 'success', currency: 'NGN', amount: 4999900, metadata: { order: 'QS-261215-ABCD', expected_kobo: 5000000 } } });
-  const short = await (await handle(new Request('https://orders.example/api/steel/orders/QS-261215-ABCD/payment'), env)).json();
-  assert.equal(short.paid, false);
-  fakeNetwork({ verify: { status: 'success', currency: 'NGN', amount: 5000000, metadata: { order: 'QS-261215-ABCD', expected_kobo: 5000000 } } });
-  const full = await (await handle(new Request('https://orders.example/api/steel/orders/QS-261215-ABCD/payment'), env)).json();
-  assert.equal(full.paid, true);
+test('a forged message is refused', async () => {
+  const it = world();
+  const { reference } = await it.order();
+  it.pay(reference);
+  assert.equal((await it.hook(reference, 'wrong')).status, 401);
+  assert.equal(it.book.one(reference).state, 'waiting');
 });
 
-const formRequest = (files, extra = {}) => {
+test('a payment is found even if Paystack\'s message never comes', async () => {
+  const it = world();
+  const { reference } = await it.order();
+  it.pay(reference);
+  it.now += 11 * 60000;
+  await it.settle(3);
+  assert.equal(it.book.one(reference).state, 'paid');
+});
+
+test('an order placed before the book existed is still recorded when it is paid', async () => {
+  const it = world();
+  it.pay('QS-261215-ABCD', 5000000, { expected_kobo: 5000000, name: 'Ada Obi', delivery: 'collect', summary: 'Steel order QS-261215-ABCD' });
+  await it.hook('QS-261215-ABCD');
+  await it.settle();
+  assert.match(it.mails[0].subject, /^PAID: steel order QS-261215-ABCD, ₦50,000/);
+  assert.match(it.mails[1].text, /ready to collect/);
+});
+
+test('without a Paystack key the order is emailed and the customer gets a receipt', async () => {
+  const it = world({ PAYSTACK_SECRET_KEY: '' });
+  assert.equal((await it.order()).paying, false);
+  await it.settle();
+  assert.deepEqual(it.mails.map((mail) => mail.to[0]), ['ops@qutlas.com', 'ada@example.com']);
+});
+
+test('on the free email plan, payment emails always go first and the rest wait for tomorrow', async () => {
+  const it = world({ MAIL_A_DAY: '100' });
+  let used = 0;
+  it.mail = () => ((used += 1) > 100 ? Response.json({ name: 'daily_quota_exceeded' }, { status: 429 }) : Response.json({ id: 'x' }, { headers: { 'x-resend-daily-quota': String(used) } }));
+  for (let i = 0; i < 90; i += 1) it.book.addRequest({ reference: `QT-261228-A${String(i).padStart(3, '0')}`, kind: 'project', subject: `Request ${i}`, replyTo: `c${i}@example.com`, name: 'C', text: 'x', files: [], parcel: '' });
+  await it.settle(60);
+  assert.equal(it.mails.length, 80);
+  assert.ok(it.mails.every((mail) => mail.to[0] === 'ops@qutlas.com'));
+  const { reference } = await it.order();
+  it.pay(reference);
+  await it.hook(reference);
+  await it.settle(5);
+  assert.match(it.mails[80].subject, /^PAID/);
+  assert.equal(it.mails.length, 81);
+  it.now = Date.parse('2026-12-29T00:02:00Z');
+  used = 0;
+  await it.settle(60);
+  assert.equal(it.mails.length, 161);
+  assert.ok(it.mails.some((mail) => mail.to[0] === 'ada@example.com'));
+});
+
+test('no more than five emails a second, and a dropped line never loses one', async () => {
+  const it = world();
+  const times = [];
+  let turn = 0;
+  const keys = [];
+  it.mail = (_, key) => { times.push(it.now); keys.push(key); return (turn += 1) % 4 === 0 ? new Response('', { status: 502 }) : Response.json({ id: 'x' }); };
+  for (let i = 0; i < 40; i += 1) it.book.addRequest({ reference: `QT-261228-B${String(i).padStart(3, '0')}`, kind: 'lab', subject: 'x', replyTo: '', name: '', text: 'x', files: [], parcel: '' });
+  for (let i = 0; i < 400; i += 1) { await it.book.work(); it.now += 250; }
+  assert.equal(it.mails.length, 40);
+  assert.ok(times.every((at) => times.filter((other) => other >= at && other < at + 1000).length <= 5));
+  assert.equal(new Set(keys).size, 40);
+});
+
+test('an address that cannot exist is set aside and shown, and holds nothing up', async () => {
+  const it = world();
+  it.mail = (mail) => (mail.to[0].startsWith('bad') ? Response.json({ name: 'validation_error' }, { status: 422 }) : Response.json({ id: 'x' }));
+  const { reference } = await it.order({ ...customer, email: 'bad@x.y' });
+  it.pay(reference);
+  await it.hook(reference);
+  await it.settle();
+  assert.equal(it.mails.length, 1);
+  assert.equal(it.book.state().dead[0].to, 'bad@x.y');
+});
+
+const form = (it, files, extra = {}) => {
   const body = new FormData();
-  body.set('kind', 'project');
-  body.set('reference', 'QT-261215-WXYZ');
-  body.set('subject', 'Project request QT-261215-WXYZ: gate');
-  body.set('replyTo', 'ada@example.com');
-  body.set('fields', JSON.stringify({ Name: 'Ada Obi', Description: 'A steel gate' }));
-  for (const [key, value] of Object.entries(extra)) body.set(key, value);
+  for (const [key, value] of Object.entries({ kind: 'project', reference: 'QT-261215-WXYZ', subject: 'Project request QT-261215-WXYZ: gate', replyTo: 'ada@example.com', fields: JSON.stringify({ Name: 'Ada Obi', Description: 'A steel gate' }), ...extra })) body.set(key, value);
   for (const file of files) body.append('file', file, file.name);
-  return new Request('https://orders.example/api/forms', { method: 'POST', headers: { Origin: 'https://qutlas.com' }, body });
+  return handle(new Request('https://api.qutlas.com/api/forms', { method: 'POST', headers: { Origin: 'https://qutlas.com' }, body }), it.env);
 };
 
 test('forms arrive with their files attached and the customer gets a receipt', async () => {
-  const calls = fakeNetwork();
-  const response = await handle(formRequest([new File(['%PDF-1.4 gate'], 'gate.pdf'), new File([new Uint8Array([255, 216, 255])], 'site.heic')]), env);
+  const it = world();
+  const big = new Uint8Array(2500000).map((_, i) => i % 251);
+  const files = () => [new File(['%PDF-1.4 gate'], 'gate "1".pdf'), new File([big], 'site.heic')];
+  const response = await form(it, files());
   assert.equal(response.status, 200);
-  assert.equal(calls[0].body.to[0], 'ops@qutlas.com');
-  assert.equal(calls[0].body.reply_to, 'ada@example.com');
-  assert.deepEqual(calls[0].body.attachments.map((file) => file.filename), ['gate.pdf', 'site.heic']);
-  assert.equal(Buffer.from(calls[0].body.attachments[0].content, 'base64').toString(), '%PDF-1.4 gate');
-  assert.equal(calls[1].body.to[0], 'ada@example.com');
-  assert.match(calls[1].body.text, /within one working day/);
+  assert.equal(response.headers.get('Access-Control-Allow-Origin'), 'https://qutlas.com');
+  await form(it, files()); // sent again after a dropped line
+  await it.settle();
+  assert.equal(it.mails.length, 2);
+  it.mails.sort((a) => (a.attachments ? -1 : 1));
+  assert.equal(it.mails[0].reply_to, 'ada@example.com');
+  assert.deepEqual(it.mails[0].attachments.map((file) => file.filename), ['gate "1".pdf', 'site.heic']);
+  assert.equal(Buffer.from(it.mails[0].attachments[0].content, 'base64').toString(), '%PDF-1.4 gate');
+  assert.ok(Buffer.from(it.mails[0].attachments[1].content, 'base64').equals(Buffer.from(big)));
+  assert.match(it.mails[1].text, /within one working day/);
 });
 
 test('forms refuse unsafe files and quietly drop bots', async () => {
-  const calls = fakeNetwork();
-  assert.equal((await handle(formRequest([new File(['x'], 'run.exe')]), env)).status, 400);
-  assert.equal((await handle(formRequest([], { website: 'spam' }), env)).status, 200);
-  assert.equal(calls.length, 0);
+  const it = world();
+  assert.equal((await form(it, [new File(['x'], 'run.exe')])).status, 400);
+  assert.equal((await form(it, [], { website: 'spam' })).status, 200);
+  assert.equal(it.book.list('all', '').length, 0);
 });
 
 test('other websites cannot call the server from a browser', async () => {
-  fakeNetwork();
-  const response = await handle(new Request('https://orders.example/api/forms', { method: 'OPTIONS', headers: { Origin: 'https://evil.example' } }), env);
+  const it = world();
+  const response = await handle(new Request('https://api.qutlas.com/api/forms', { method: 'OPTIONS', headers: { Origin: 'https://evil.example' } }), it.env);
   assert.equal(response.headers.get('Access-Control-Allow-Origin'), null);
+});
+
+test('one connection sending too many orders is slowed down', async () => {
+  const it = world({ ORDER_LIMIT: { limit: async () => ({ success: false }) } });
+  assert.equal((await it.ask('/api/steel/orders', { lines, options, customer })).status, 429);
+});
+
+test('the orders page opens only with the code from the orders inbox', async () => {
+  const it = world();
+  const { reference } = await it.order({ ...customer, name: '<img src=x onerror=alert(1)>' });
+  await form(it, [new File(['%PDF'], 'gate.pdf')]);
+  const own = { Origin: 'https://api.qutlas.com', 'Content-Type': 'application/x-www-form-urlencoded' };
+  for (const path of ['/orders', `/orders/${reference}`, '/orders/list.csv', '/orders/QT-261215-WXYZ/file/0']) assert.ok(!(await (await it.ask(path)).text()).includes('Ada') && !(await (await it.ask(path)).text()).includes('onerror'));
+  assert.equal((await it.ask('/orders/code', 'x', { ...own, Origin: 'https://evil.example' })).status, 403);
+  assert.equal((await it.ask('/orders/code', 'x', own)).status, 303);
+  assert.equal((await it.ask('/orders/code', 'x', own)).status, 400); // one a minute
+  await it.settle();
+  const mail = it.mails.find((one) => one.subject.includes('opens the Qutlas orders'));
+  assert.equal(mail.to[0], 'ops@qutlas.com');
+  const code = mail.subject.slice(0, 6);
+  assert.equal((await it.ask('/orders/in', `code=${code === '000000' ? '111111' : '000000'}`, own)).status, 400);
+  const opened = await it.ask('/orders/in', `code=${code}`, own);
+  const Cookie = opened.headers.get('Set-Cookie').split(';')[0];
+  assert.equal((await it.ask('/orders/in', `code=${code}`, own)).status, 400); // works once
+  const list = await (await it.ask('/orders?show=all', undefined, { Cookie })).text();
+  assert.ok(list.includes(reference) && list.includes('Project request') && !list.includes('<img'));
+  assert.ok((await (await it.ask(`/orders/${reference}`, undefined, { Cookie })).text()).includes('Cost check'));
+  assert.equal(await (await it.ask('/orders/QT-261215-WXYZ/file/0', undefined, { Cookie })).text(), '%PDF');
+  assert.ok((await (await it.ask('/orders/list.csv', undefined, { Cookie })).text()).includes(reference));
+  await it.ask(`/orders/${reference}/done`, 'x', { ...own, Cookie });
+  assert.equal(it.book.one(reference).done, 1);
+  assert.ok(!(await (await it.ask('/orders?show=all', undefined, { Cookie: 'o='.padEnd(50, 'a') })).text()).includes(reference));
 });

@@ -1,14 +1,23 @@
 # Qutlas order server
 
-Prices steel orders itself, starts Paystack payments for that exact amount, records every order by email
-before payment, confirms payments with Paystack, and sends site forms with their files and customer receipts.
+Prices steel orders itself, writes each one in the order book, starts Paystack payments for that exact amount, confirms them
+with Paystack, and takes in the site's forms with their files. Nothing waits on an email: they queue and go out five a second.
+
+## See the orders
+
+Open `https://api.qutlas.com/orders`. It emails a code to the orders inbox, and stays open on that device for 60 days. Paid orders,
+unpaid ones, requests and their files are all there, even on a day when the email allowance runs out.
 
 ## Emails you will get
 
-- **Awaiting payment: steel order QS-…**: the full order and cost check, sent before the customer pays.
-- **PAID: steel order QS-…**: Paystack has confirmed the full amount. Only now buy steel and book machines.
-- **CHECK PAYMENT: … do not cut**: Paystack reported a payment that does not match the order.
+- **PAID: steel order QS-…**: Paystack has confirmed the full amount. The whole cut list and cost check are in it. Only now buy steel.
+- **CHECK PAYMENT: … do not cut**: the payment does not match the order.
 - **Project request QT-…** and **Qutters Lab …**: site forms, with drawings and photos attached.
+
+Orders nobody has paid for send no email. They are on the orders page under Waiting.
+
+`MAIL_A_DAY` in `wrangler.toml` is what the Resend plan allows: 100 on the free one. The last 20 are held for payments, and whatever does
+not fit goes out after midnight UTC, which is 1am in Nigeria. On a paid plan make it `"0"`.
 
 ## Set up (once)
 
@@ -25,9 +34,15 @@ before payment, confirms payments with Paystack, and sends site forms with their
 
 Until `API_URL` is set, the site keeps working the old way.
 
-## Running it elsewhere (for example Nobus)
+## Deploying without GitHub
 
-`node server/src/node.ts` on Node 22 or later, with the same settings as environment variables, behind HTTPS.
+If GitHub cannot run the workflow, Cloudflare can deploy it from the same repository. In the Cloudflare dashboard open the `qutlas-orders`
+Worker, Settings, Builds, connect the repository, and set:
+
+- Build command: `node --test tests/server.test.mjs tests/steel.test.mjs`
+- Deploy command: `npx wrangler deploy -c server/wrangler.toml`
+
+The keys already on the Worker stay as they are. After it deploys, `https://api.qutlas.com/orders` opens.
 
 ## Design assistant
 
