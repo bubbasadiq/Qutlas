@@ -5,7 +5,7 @@ import { cuttingFile, flatPieces } from './files.ts';
 import type { Drawing, FormItem, Piece } from './job.ts';
 import { profileOf } from './section.ts';
 import { cutBy } from './shop.ts';
-import { isMetal, nameOfStuff, type Stuff } from './stuff.ts';
+import { isMetal, isTimber, nameOfStuff, type Stuff } from './stuff.ts';
 
 const cell = (value: string | number) => (/[",\n]/.test(String(value)) ? `"${String(value).replace(/"/g, '""')}"` : String(value));
 const table = (rows: (string | number)[][]) => `${rows.map((row) => row.map(cell).join(',')).join('\r\n')}\r\n`;
@@ -18,7 +18,7 @@ export function stepsFor(piece: Piece, item?: FormItem): string[] {
   const m = piece.material as Stuff;
   const { flat } = piece;
   const out: string[] = [];
-  if (flat) out.push(cutBy(m, piece.thickness)); else if (item?.form === 'spin') out.push(isMetal(m) ? 'Turn on a lathe' : 'Turn'); else if (item?.form === 'blend') out.push(piece.thickness ? 'Develop, cut, roll and weld' : 'Mill'); else out.push('Saw to length');
+  if (flat) { if (isTimber(m) && Math.min(flat.width, flat.height) > 250) out.push('Glue up boards'); out.push(cutBy(m, piece.thickness)); } else if (item?.form === 'spin') out.push(isMetal(m) ? 'Turn on a lathe' : 'Turn'); else if (item?.form === 'blend') out.push(piece.thickness ? 'Develop, cut, roll and weld' : 'Mill'); else out.push('Saw to length');
   const tapped = flat?.holes.some((hole) => hole.kind === 'tapped');
   const sunk = flat?.holes.some((hole) => hole.kind === 'countersunk');
   if (tapped) out.push('Tap');

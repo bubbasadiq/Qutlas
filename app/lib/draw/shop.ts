@@ -36,7 +36,7 @@ export function rulesOf(id: Stuff): Rules {
   const own = known[id];
   if (own) return own;
   const [E, allow] = timber[id] ?? [9000, 8];
-  return { ...board('Dry, straight grain', E, allow), sheet: [2400, 300] };
+  return { ...board('Dry, straight grain', E, allow), sheet: [2400, 1220] }; // wide pieces are glued up from boards
 }
 export const foldsTo = (id: Stuff) => isMetal(id);
 // How it is worked, in the words a workshop uses.

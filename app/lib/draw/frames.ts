@@ -240,7 +240,7 @@ export function knife(edits: Edits, drawing: Drawing, view: View, a: P, b: P, on
     const big = 2e4;
     const [ux, uy] = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
     const half = (side: number): P[] => [[a[0] - ux * big, a[1] - uy * big], [b[0] + ux * big, b[1] + uy * big], [b[0] + ux * big + nx * side * big, b[1] + uy * big + ny * side * big], [a[0] - ux * big + nx * side * big, a[1] - uy * big + ny * side * big]];
-    const pieces = [1, -1].flatMap((side) => combine('intersection', shape as never, [[half(side)]] as never)).map((polygon) => polygon.map((loop) => (loop as P[]).slice(0, -1)));
+    const pieces = [1, -1].flatMap((side) => combine('intersection', shape as never, [[half(side)]] as never)).map((polygon) => polygon.map((loop) => (loop as P[]).slice(0, -1))).filter(([edge]) => { const box = boxOf([edge]); return Math.min(box.w, box.h) >= 1 && Math.abs(areaOf(edge)) >= 4; }); // nothing thinner than the cut itself
     if (pieces.length < 2) continue;
     const { id: _, turn: _t, loops: _l, path: _p, corner: _c, band: _b, flip: _f, text: _x, like: _k, ...rest } = item; void _; void _t; void _l; void _p; void _c; void _b; void _f; void _x; void _k;
     const items = pieces.map((loops): NewItem => { const box = boxOf(loops); return { ...rest, shape: 'own', x: r1(box.x + box.w / 2), y: r1(box.y + box.h / 2), w: r1(box.w), h: r1(box.h), path: loops.map((loop) => nodesOf(loop.map(([x, y]): P => [x - box.x, y - box.y]), box.w, box.h)) } as NewItem; });

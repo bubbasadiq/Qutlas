@@ -197,3 +197,15 @@ test('a hole in the back of a box is not drawn in the front', async () => {
   assert.ok(count(hole(at)) > count() + 20, 'seen in the front');
   assert.ok(count(hole({ ...at, thru: 'far' })) < count() + 5, 'not when it is in the back');
 });
+test('cutting across leaves no slivers', async () => {
+  const { knife } = await import('../app/lib/draw/frames.ts');
+  const edits = of(plate());
+  assert.equal(knife(edits, drawn(edits), 'front', [100, 200.4], [500, 200.4]).ids.length, 0, 'half a millimetre off the edge is no cut');
+  assert.equal(knife(edits, drawn(edits), 'front', [100, 300], [500, 300]).ids.length, 2);
+});
+test('plates drawn by hand can be made of anything flat', () => {
+  const made = (m, ...items) => drawn({ ...of(...items), made: { steel: m } }).pieces[0].material;
+  assert.equal(made('oak', plate()), 'oak');
+  assert.equal(made('acrylic', plate()), 'acrylic');
+  assert.equal(made('oak', tray()), 'steel', 'only metal folds');
+});
