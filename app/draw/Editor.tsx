@@ -14,7 +14,7 @@ import { trace, type Trace } from '../lib/draw/trace';
 import { bendable, grown, nodesIn, ontoLine, sectionOf, setLine, setPath } from '../lib/draw/craft';
 import { newKeyIn, put as putIn } from '../lib/draw/more';
 import { addNode, moveNode, setBow, type Spot } from '../lib/draw/outline';
-import { dimArt } from '../lib/draw/page';
+import { dimArt } from '../lib/draw/paper';
 import { profileOf } from '../lib/draw/section';
 import { shownIn, sum } from '../lib/draw/sums';
 import type { Edge } from './commands';

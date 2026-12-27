@@ -22,6 +22,12 @@ function bowed(a: Point, b: Point, bow: number): Point[] {
   const from = Math.atan2(a[1] - cy, a[0] - cx);
   return Array.from({ length: steps - 1 }, (_, i) => [cx + r * Math.cos(from + (sweep * (i + 1)) / steps), cy + r * Math.sin(from + (sweep * (i + 1)) / steps)]);
 }
+// A line of points with some of its length taken off the start.
+function trimmed(line: Point[], back: number): Point[] {
+  let left = back;
+  for (let i = 0; i + 1 < line.length && left > 0; i += 1) { const [a, b] = [line[i], line[i + 1]]; const long = Math.hypot(b[0] - a[0], b[1] - a[1]); if (long > left) return [[a[0] + ((b[0] - a[0]) * left) / long, a[1] + ((b[1] - a[1]) * left) / long], ...line.slice(i + 1)]; left -= long; }
+  return line;
+}
 // The most a corner can be rounded or cut: half the shorter run beside it.
 export function roomAt(nodes: Node[], i: number, w: number, h: number): number {
   const n = nodes.length;
@@ -31,24 +37,34 @@ export function roomAt(nodes: Node[], i: number, w: number, h: number): number {
   return turn < 0.02 ? 0 : (Math.min(la, lb) / 2) / Math.tan(turn / 2);
 }
 export function loopsOf(path: Node[][], w: number, h: number): Loop[] {
-  return path.map((nodes) => nodes.flatMap((node, i): Loop => {
+  return path.map((nodes) => {
     const n = nodes.length;
-    const [before, after] = [nodes[(i + n - 1) % n], nodes[(i + 1) % n]];
-    const at = ([x, y]: Node): Point => [x * w, y * h];
-    const [p, q, r] = [at(before), at(node), at(after)];
-    const run = bowed(q, r, node[2]);
-    const straight = Math.abs(node[2]) < 1e-4 && Math.abs(before[2]) < 1e-4;
-    if (!node[3] || !straight) return [q, ...run];
-    const [la, lb] = [Math.hypot(p[0] - q[0], p[1] - q[1]), Math.hypot(r[0] - q[0], r[1] - q[1])];
-    const [ua, ub]: Point[] = [[(p[0] - q[0]) / la, (p[1] - q[1]) / la], [(r[0] - q[0]) / lb, (r[1] - q[1]) / lb]];
-    const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2; // half the angle inside the corner
-    if (half > 1.56 || half < 0.02) return [q];
-    const back = Math.min(node[3] > 0 ? node[3] / Math.tan(half) : -node[3], Math.min(la, lb) * 0.4999);
-    const [a, b]: Point[] = [[q[0] + ua[0] * back, q[1] + ua[1] * back], [q[0] + ub[0] * back, q[1] + ub[1] * back]];
-    if (node[3] < 0) return [a, b];
-    const side = Math.sign(ua[0] * ub[1] - ua[1] * ub[0]);
-    return [a, ...bowed(a, b, -side * Math.tan((Math.PI / 2 - half) / 2)), b];
-  }));
+    const at = (i: number): Point => { const [x, y] = nodes[((i % n) + n) % n]; return [x * w, y * h]; };
+    const curved = (i: number) => Math.abs(nodes[((i % n) + n) % n][2]) > 1e-4;
+    // How far back along both its sides each corner starts.
+    const corners = nodes.map((node, i) => {
+      if (!node[3]) return null;
+      const [p, q, r] = [at(i - 1), at(i), at(i + 1)];
+      const [la, lb] = [Math.hypot(p[0] - q[0], p[1] - q[1]), Math.hypot(r[0] - q[0], r[1] - q[1])];
+      if (curved(i) || curved(i - 1)) return { back: Math.min(Math.abs(node[3]), Math.min(la, lb) * 0.45), bow: 0, soft: node[3] > 0 };
+      const [ua, ub]: Point[] = [[(p[0] - q[0]) / la, (p[1] - q[1]) / la], [(r[0] - q[0]) / lb, (r[1] - q[1]) / lb]];
+      const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2; // half the angle inside the corner
+      if (!(half < 1.56 && half > 0.02)) return null;
+      const back = Math.min(node[3] > 0 ? node[3] / Math.tan(half) : -node[3], Math.min(la, lb) * 0.4999);
+      return { back, bow: node[3] < 0 ? 0 : -Math.sign(ua[0] * ub[1] - ua[1] * ub[0]) * Math.tan((Math.PI / 2 - half) / 2), soft: false };
+    });
+    // Each side, less what its two corners take off it.
+    const sides = nodes.map((node, i) => { const [first, last] = [corners[i]?.back ?? 0, corners[(i + 1) % n]?.back ?? 0]; const from = trimmed([at(i), ...bowed(at(i), at(i + 1), node[2]), at(i + 1)], first); return last ? trimmed([...from].reverse(), last).reverse() : from; });
+    return nodes.flatMap((_, i): Loop => {
+      const corner = corners[i];
+      const before = sides[(i + n - 1) % n];
+      const [A, B, q] = [before[before.length - 1], sides[i][0], at(i)];
+      // A round corner between two straight sides is a true arc. Beside a curve it is a smooth join.
+      const c = 0.6;
+      const join: Loop = !corner ? [] : corner.bow ? bowed(A, B, corner.bow) : corner.soft ? Array.from({ length: 11 }, (__, k): Point => { const t = (k + 1) / 12; const u = 1 - t; return [0, 1].map((j) => u ** 3 * A[j] + 3 * u * u * t * (A[j] + (q[j] - A[j]) * c) + 3 * u * t * t * (B[j] + (q[j] - B[j]) * c) + t ** 3 * B[j]) as Point; }) : [];
+      return [...join, ...(corners[(i + 1) % n] ? sides[i] : sides[i].slice(0, -1))];
+    });
+  });
 }
 // An ordinary outline as nodes. Round stretches become one bowed run.
 export function nodesOf(loop: Loop, w: number, h: number): Node[] {
@@ -119,4 +135,42 @@ export function offset(loop: Loop, by: number): Loop {
     return [q[0] + (a[0] + b[0]) * by * s, q[1] + (a[1] + b[1]) * by * s];
   });
   return areaOf(out) > 1 ? out : [];
+}
+
+// A closed run of many points as the fewest straight and curved edges that stay within `off` mm of it.
+export function fitted(loop: Loop, w: number, h: number, off = 0.03): Node[] {
+  const n = loop.length;
+  const p = (i: number) => loop[((i % n) + n) % n];
+  // Start at the sharpest corner, so no edge has to run through one.
+  let first = 0;
+  let most = -1;
+  for (let i = 0; i < n; i += 1) { const [a, b, c] = [p(i - 1), p(i), p(i + 1)]; const turn = Math.abs(Math.atan2((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]), (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]))); if (turn > most) [most, first] = [turn, i]; }
+  // How far an edge from i to j bows out, or null if neither a line nor one arc fits.
+  const fit = (i: number, j: number): number | null => {
+    const [a, b] = [p(i), p(j)];
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const long = Math.hypot(dx, dy);
+    if (long < 1e-6) return null;
+    const side = ([x, y]: Point) => ((x - a[0]) * dy - (y - a[1]) * dx) / long; // out to the right, which is how a bow counts
+    let straight = true;
+    let top = 0;
+    for (let k = i + 1; k < j; k += 1) { const d = side(p(k)); if (Math.abs(d) > off) straight = false; if (Math.abs(d) > Math.abs(top)) top = d; }
+    if (straight) return 0;
+    const bow = top / (long / 2);
+    if (Math.abs(bow) > 0.8) return null; // no more than most of a half circle in one edge
+    const r = (long * long) / 8 / Math.abs(top) + Math.abs(top) / 2;
+    const out = (r - Math.abs(top)) * -Math.sign(top); // the middle is on the other side from the bow
+    const [cx, cy] = [(a[0] + b[0]) / 2 + (dy / long) * out, (a[1] + b[1]) / 2 - (dx / long) * out];
+    for (let k = i + 1; k < j; k += 1) if (Math.abs(Math.hypot(p(k)[0] - cx, p(k)[1] - cy) - r) > off || side(p(k)) * top < -off) return null;
+    return Math.max(-1, Math.min(1, bow));
+  };
+  const out: Node[] = [];
+  for (let i = first; i < first + n;) {
+    const end = first + n;
+    let [good, step, bow] = [i + 1, 1, 0];
+    while (good < end) { const next = Math.min(end - (i === first ? 1 : 0), good + step); if (next <= good) break; const found = fit(i, next); if (found === null) { if (step === 1) break; step = Math.max(1, Math.floor(step / 4)); } else { good = next; bow = found; step *= 2; } }
+    out.push([r5(p(i)[0] / w), r5(p(i)[1] / h), r5(bow), 0]);
+    i = good;
+  }
+  return out.length > 1 ? out : loop.map(([x, y]): Node => [r5(x / w), r5(y / h), 0, 0]);
 }

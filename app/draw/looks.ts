@@ -67,11 +67,10 @@ export function looksFor(THREE: typeof Three): Looks {
     if (!plain && id === 'chequer') { material.bumpMap = tile('chequer'); material.bumpScale = 3; }
     return material;
   };
-  const lit = new THREE.MeshStandardMaterial({ color: '#ffa400', roughness: 0.5 });
-  return {
-    of: (solid, chosen, plain) => { if (chosen) return lit; const key = JSON.stringify([solid.material, solid.look, plain]); let one = made.get(key); if (!one) { one = build(solid.material, solid.look, plain); made.set(key, one); } return one; },
-    all: () => [...made.values(), lit],
-    stop: () => { for (const one of [...made.values(), lit, ...tiles.values()]) one.dispose(); },
+    return {
+    of: (solid, chosen, plain) => { const key = JSON.stringify([solid.material, solid.look, plain, chosen]); let one = made.get(key); if (!one) { one = build(solid.material, solid.look, plain); if (chosen) { const glow = one as Three.MeshStandardMaterial; glow.emissive = new THREE.Color('#ffa400'); glow.emissiveIntensity = 0.32; } made.set(key, one); } return one; },
+    all: () => [...made.values()],
+    stop: () => { for (const one of [...made.values(), ...tiles.values()]) one.dispose(); },
   };
 }
 

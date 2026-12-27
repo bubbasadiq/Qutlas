@@ -1,7 +1,7 @@
 // The extra pages of a drawing: cut through, close up, welds, steps to put it together, and patterns to print full size.
 import { ink, pictureArt, plainView, type Art, type Point, type View } from './art.ts';
 import { flatPieces } from './files.ts';
-import { dimArt, PAGE, wrap } from './page.ts';
+import { dimArt, PAGE, wrap } from './paper.ts';
 import { saddle } from './forms.ts';
 import type { Cross } from './kernel.ts';
 import type { Drawing, Piece } from './job.ts';

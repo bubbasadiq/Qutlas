@@ -5,7 +5,7 @@ import { partRects, wholeRect } from './edit.ts';
 import { BAR, SHEET, barPlans, sheetPlans } from './nest.ts';
 import type { Drawing, Flat, Piece, View } from './models.ts';
 import type { Dim } from './more.ts';
-import { dimArt, PAGE, wrap } from './page.ts';
+import { dimArt, PAGE, wrap } from './paper.ts';
 import { nameOfStuff } from './stuff.ts';
 
 const capital = (words: string) => words[0].toUpperCase() + words.slice(1);

@@ -1,5 +1,5 @@
 import { boxOf, type Loop } from '../lib/draw/shapes';
-import { nodesOf, simpler, type Node } from '../lib/draw/outline';
+import { fitted, type Node } from '../lib/draw/outline';
 import type { Opened } from '../lib/draw/dxf';
 
 const inMm = (text: string | null) => { const [, n, unit] = /^([\d.]+)\s*(mm|cm|in|pt|px)?$/.exec(text?.trim() ?? '') ?? []; return n ? Number(n) * ({ mm: 1, cm: 10, in: 25.4, pt: 25.4 / 72, px: 25.4 / 96 }[unit ?? 'px'] ?? 1) : null; };
@@ -34,11 +34,11 @@ export function fromSvg(text: string): Opened | null {
       const runs = [run];
       let before: DOMPoint | null = null;
       for (let i = 0; i <= n; i += 1) { const raw = copy.getPointAtLength((long * i) / n); if (before && Math.hypot(raw.x - before.x, raw.y - before.y) > (long / n) * 2.5) { run = []; runs.push(run); } before = raw; const p = matrix ? raw.matrixTransform(matrix) : raw; run.push([p.x * scale, -p.y * scale]); }
-      for (const each of runs) if (each.length > 4) { const [a, b] = [each[0], each[each.length - 1]]; const size = boxOf([each]); if (Math.hypot(a[0] - b[0], a[1] - b[1]) < Math.max(size.w, size.h) * 0.05 + 0.5) loops.push(simpler(each.slice(0, -1), 0.03)); }
+      for (const each of runs) if (each.length > 4) { const [a, b] = [each[0], each[each.length - 1]]; const size = boxOf([each]); if (Math.hypot(a[0] - b[0], a[1] - b[1]) < Math.max(size.w, size.h) * 0.05 + 0.5) loops.push(each.slice(0, -1)); }
     }
   } finally { stage.remove(); }
   if (!loops.length) return null;
   const all = boxOf(loops);
-  const path = loops.map((loop): Node[] => nodesOf(loop.map(([x, y]) => [x - all.x, y - all.y]), all.w, all.h));
+  const path = loops.map((loop): Node[] => fitted(loop.map(([x, y]) => [x - all.x, y - all.y]), all.w, all.h));
   return { path, w: all.w, h: all.h, open: 0 };
 }

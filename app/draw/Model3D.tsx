@@ -105,6 +105,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
   const inside = new THREE.MeshBasicMaterial({ color: '#ffa400', side: THREE.BackSide, clippingPlanes: [knife] });
   const looks = looksFor(THREE);
   const edge = new THREE.LineBasicMaterial({ color: '#2a2a72', transparent: true, opacity: 0.5 });
+  const strong = new THREE.LineBasicMaterial({ color: '#ff8a00' }); // round what is chosen
 
   let model = new THREE.Group();
   scene.add(model);
@@ -351,10 +352,10 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
         camera.near = radius / 20;
         camera.far = radius * 60;
       }
-      for (const child of model.children) if (child instanceof THREE.Mesh && !child.userData.inside) looks.of(child.userData.solid as Solid, false, Boolean(look.plain)); // made before the knife is set on them
+      for (const child of model.children) if (child instanceof THREE.Mesh && !child.userData.inside) looks.of(child.userData.solid as Solid, look.picked.includes(child.userData.piece as string), Boolean(look.plain)); // made before the knife is set on them
       const planes = look.slice ? [knife] : null;
-      for (const one of [...looks.all(), edge]) if ((one.clippingPlanes?.length ?? 0) !== (planes?.length ?? 0)) { one.clippingPlanes = planes; one.needsUpdate = true; }
-      for (const child of model.children) if (child.userData.inside) child.visible = Boolean(look.slice); else if (child instanceof THREE.Mesh) child.material = looks.of(child.userData.solid as Solid, look.picked.includes(child.userData.piece as string) && !look.hand, Boolean(look.plain));
+      for (const one of [...looks.all(), edge, strong]) if ((one.clippingPlanes?.length ?? 0) !== (planes?.length ?? 0)) { one.clippingPlanes = planes; one.needsUpdate = true; }
+      for (const child of model.children) if (child.userData.inside) child.visible = Boolean(look.slice); else if (child instanceof THREE.Mesh) child.material = looks.of(child.userData.solid as Solid, look.picked.includes(child.userData.piece as string), Boolean(look.plain)); else if (child instanceof THREE.LineSegments) child.material = look.picked.includes(child.userData.piece as string) ? strong : edge;
       place();
       grips();
       if (!held) { fit(); if (first) camera.position.setLength(distance); }

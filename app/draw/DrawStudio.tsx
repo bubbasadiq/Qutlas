@@ -255,7 +255,7 @@ export default function DrawStudio() {
   const redo = () => { if (!ahead.length || can !== 'change') return; setPast([...past, marked(state)]); goBack(ahead[0]); setAhead(ahead.slice(1)); };
   // Straight to any step, back or forward.
   const jump = (to: number) => { const all = [...past, marked(state), ...ahead]; if (to === past.length || !all[to] || can !== 'change') return; goBack(all[to]); setPast(all.slice(0, to)); setAhead(all.slice(to + 1)); };
-  const told = (one: State) => one.did ?? (one.spec ? 'A change' : 'Nothing drawn');
+  const told = (one: State) => one.did ? `${one.did[0].toUpperCase()}${one.did.slice(1)}` : one.spec?.edits?.items?.length || one.spec?.edits?.moved ? 'Changed by hand' : one.spec ? 'Started' : 'Nothing drawn';
   const blank = (called?: string) => { setCan('change'); change({ ...empty, spec: { id: newKey(), model: 'own', sizes: startSizes(findModel('own')!), units: 1, ...(called ? { name: called.slice(0, 60) } : {}) }, asked: called ?? '' }); setText(''); setLost(''); setOwn(false); show(); };
   const show = () => requestAnimationFrame(() => stage.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
   const say = (said: string) => {
@@ -668,6 +668,8 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   };
   // eslint-disable-next-line react-hooks/refs -- the commands only touch refs once they are run
   const listed = bar || menu || window_ === 'keys' || next ? commands(kit) : [];
+  // eslint-disable-next-line react-hooks/refs -- the same
+  const short = menu ? shortList(kit, listed) : [];
   const dimOff: Command[] = menu?.dim ? [{ id: 'dim-off', words: 'Take this size off', group: 'Sizes', bad: true, run: () => setEdits(putIn(spec.edits ?? {}, 'dims', menu.dim!, undefined), true, 'Took a size off') }] : [];
   const broken = spec.edits?.more?.rules ? applyRules(spec.edits, spec.sizes).broken : [];
   const orderThis = () => {
@@ -721,8 +723,8 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
             {!nothing && can !== 'look' && !(live && can === 'note') && <button type="button" className="draw-share" onClick={() => { onShare(); setWindow('share'); }} aria-label={can === 'note' ? 'Send it back' : 'Share'} title={can === 'note' ? 'Send it back' : 'Share'}><Icon name="share" /><span>{can === 'note' ? 'Send back' : 'Share'}</span></button>}
           </div>
         </div>
-        {can === 'change' && !nothing && !taught && <p className="draw-tip"><span>{coarse ? 'Hold a finger on a piece for what you can do to it.' : <>Right click a piece for what you can do to it. <kbd>Ctrl K</kbd> finds everything.</>}</span><button type="button" className="text-button" onClick={() => { setTaught(true); try { window.localStorage.setItem('qutlas-taught', '1'); } catch { /* shown again next time */ } }}>Got it</button></p>}
         <div className="draw-stage">
+          {can === 'change' && !nothing && !taught && tab === 'Edit' && !shaping && !here.length && <p className="draw-tip"><span>{coarse ? 'Hold a finger on a piece for what you can do to it.' : <>Right click a piece for what you can do to it. <kbd>Ctrl K</kbd> finds everything.</>}</span><button type="button" className="text-button" onClick={() => { setTaught(true); try { window.localStorage.setItem('qutlas-taught', '1'); } catch { /* shown again next time */ } }}>Got it</button></p>}
           {nothing && tab !== 'Edit' && <div className="draw-nothing"><p>Nothing drawn yet.</p><button type="button" className="secondary-button" onClick={() => setTab('Edit')}>Start drawing</button></div>}
           {tab === '3D' && !nothing && (
             <div className="draw-3d-wrap">
@@ -812,7 +814,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
       {window_ === 'sheet' && <Block edits={spec.edits ?? {}} change={(edits, did) => setEdits(edits, true, did)} onClose={() => setWindow('')} />}
       {window_ === 'welds' && <Welds drawing={drawing} edits={spec.edits ?? {}} change={(edits, did) => setEdits(edits, true, did)} onClose={() => setWindow('')} />}
       {window_ === 'steps' && <Steps drawing={drawing} edits={spec.edits ?? {}} change={(edits, did) => setEdits(edits, true, did)} onClose={() => setWindow('')} />}
-      {menu && <RightMenu x={menu.x} y={menu.y} title={here.length === 1 ? drawing.parts.find((part) => part.id === here[0])?.label ?? '' : here.length ? `${here.length} pieces` : ''} list={menu.dim ? dimOff : shortList(kit, listed)} onPick={run} onMore={() => { setMenu(null); setBar({}); }} onClose={closeMenu} />}
+      {menu && <RightMenu x={menu.x} y={menu.y} title={here.length === 1 ? drawing.parts.find((part) => part.id === here[0])?.label ?? '' : here.length ? `${here.length} pieces` : ''} list={menu.dim ? dimOff : short} onPick={run} onMore={() => { setMenu(null); setBar({}); }} onClose={closeMenu} />}
       {bar && <CommandBar all={listed} start={bar.start ? listed.find((one) => one.id === bar.start) : undefined} unit={unit} onRun={ran} onOrder={(order_) => { again.current = { order: order_ }; carryOut(kit, order_); }} onSay={onSay} onClose={done} />}
       {next && <NextKey first={next} all={listed} />}
       <input ref={opener} type="file" hidden accept=".dxf,.svg,.step,.stp,.stl,.qutlas" onChange={(event) => { const one = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (one) void bringIn(one); }} />

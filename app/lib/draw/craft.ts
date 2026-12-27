@@ -5,7 +5,7 @@ import { bought, formStart, type FormName, type Params } from './forms.ts';
 import { endsOf, fromEnds } from './joints.ts';
 import { ways, type View } from './solid.ts';
 import { outlineIn, worldAt, type BarItem, type Drawing, type Edits, type FormItem, type Item, type ShapeItem } from './job.ts';
-import { loopsOf, nodesOf, offset, refit, type Node, type Spot } from './outline.ts';
+import { fitted, loopsOf, nodesOf, offset, refit, type Node, type Spot } from './outline.ts';
 import { profileOf } from './section.ts';
 import { areaOf, boxOf, turned, type Loop } from './shapes.ts';
 
@@ -214,8 +214,9 @@ export function joinBars(edits: Edits, drawing: Drawing, ids: string[]): Done {
 
 // The outline of a flat piece with corners and edges to work on.
 export function nodesIn(item: ShapeItem): Node[][] {
-  if (item.path) return item.path;
-  return outlineIn(item).flat().map((loop) => nodesOf(loop, item.w, item.h));
+  if (item.path && !item.flip) return item.path;
+  // Something drawn with a pen or traced has hundreds of points, too many to take hold of.
+  return outlineIn(item).flat().map((loop) => { const plain = nodesOf(loop, item.w, item.h); return plain.length > 24 ? fitted(loop, item.w, item.h, Math.max(0.05, Math.max(item.w, item.h) * 0.0025)) : plain; });
 }
 // Puts worked nodes back, letting the box round the shape follow them.
 export function setPath(edits: Edits, id: string, path: Node[][]): Edits {
