@@ -205,7 +205,7 @@ export class Job {
     const solid: Solid = lean.some(Boolean) ? { ...box, made: skin([0, 1].map((k) => loops[0].map(([x, y]) => spot(x, y, k * length + lean[k] * y))), loops[1] ? [0, 1].map((k) => loops[1].map(([x, y]) => spot(x, y, k * length + lean[k] * y))) : null, false) } : { ...box, face: shifted_[0], ...(shifted_[1] ? { inner: [shifted_[1]] } : {}) };
     const { bites, cut } = this.bitesIn(solid, box.at, U, size, isTimber(material) || loops.length === 1 ? Math.min(across, deep) : 2 * profile.t);
     // Ends shaped to sit on a round bar. The bar reaches its middle, and what is inside it is taken away once every piece is known.
-    const shaped = on.flatMap((id) => { const host = id === undefined ? undefined : this.hosts.get(id); return host ? [{ id: id!, d: profile.w, on: host.size, degrees: Math.round((Math.acos(Math.min(1, Math.abs(dot(host.way, U)))) * 180) / Math.PI) }] : []; });
+    const shaped = on.flatMap((id) => { const host = id === undefined ? undefined : this.hosts.get(id)?.[0]; return host ? [{ id: id!, d: profile.w, on: host.size, degrees: Math.round((Math.acos(Math.min(1, Math.abs(dot(host.way, U)))) * 180) / Math.PI) }] : []; });
     const long = end - start - shaped.reduce((sum, one) => sum + saddle(one.d, one.on, one.degrees).reach, 0);
     const angles = lean.some(Boolean) ? lean.map((one) => Math.round((Math.atan(Math.abs(one)) * 180) / Math.PI)) : undefined;
     const before = this.with;
@@ -217,7 +217,7 @@ export class Job {
     this.show({ ...solid, bites }, key);
     if (shaped.length && !this.aside) this.after.push({ at: this.solids.length - 1, less: shaped.map((one) => one.id) });
   }
-  private hosts = new Map<string, { size: number; way: Vec }>(); // every bar others can sit on
+  private hosts = new Map<string, { size: number; from: Vec; way: Vec; long: number }[]>(); // every round bar others can sit on, in the lengths it is made of
   private after: { at: number; less: string[] }[] = [];
 
   // Something bent, rolled, folded, turned or bought in.
@@ -428,7 +428,7 @@ export class Job {
     parts.push(...items.flatMap((item): Part[] => { const host = item.type === 'shape' && item.on && !item.cut ? parts.find((part) => part.id === item.on) : undefined; return host?.kind === 'board' ? [onBoard(item as ShapeItem, host, more.names?.[item.id])] : []; }));
     const cuts = items.filter((item): item is ShapeItem => item.type === 'shape' && Boolean(item.cut));
     this.through = cuts.filter((item) => !item.on && !parts.some((part) => part.kind === 'board' && inBoard(item, part)));
-    for (const part of parts) if (part.kind === 'tube') this.hosts.set(part.id, { size: part.size, way: unitAt(part.axis, 1) }); else if (part.kind === 'slant') { const run = minus(part.to, part.from); this.hosts.set(part.id, { size: part.size, way: scaled(run, 1 / longOf(run)) }); }
+    for (const part of parts) if (part.kind === 'slant' && part.section && profileOf(part.section)?.round) { const run = minus(part.to, part.from); const long = longOf(run); this.hosts.set(part.id, [...(this.hosts.get(part.id) ?? []), { size: profileOf(part.section)!.w, from: part.from, way: scaled(run, 1 / long), long }]); }
     const ops = Object.entries(more.ops ?? {}).filter(([id]) => parts.some((part) => part.id === id));
     const tools = new Map<string, Solid[]>(ops.flatMap(([, one]) => one.with.map((id) => [id, []] as [string, Solid[]])));
     const work = ops.filter(([id]) => !tools.has(id));
@@ -447,8 +447,14 @@ export class Job {
       else this.showBoard(part, cuts);
     }
     this.aside = null;
-    const bare = (solid: Solid): Solid => ({ ...solid, hollow: undefined, inner: undefined, holes: undefined, bites: undefined, less: undefined, piece: undefined });
-    for (const { at, less } of this.after) this.solids[at] = { ...this.solids[at], coped: true, less: [...(this.solids[at].less ?? []), ...this.solids.filter((solid) => less.includes(solid.part ?? '')).map(bare)] };
+    // What a round bar takes out of another's end: a hair bigger than itself, so two of one size do not meet at a knife edge.
+    const round_ = (id: string) => (this.hosts.get(id) ?? []).map(({ size, from, way, long }): Solid => {
+      const r = size / 2 + 0.1;
+      const side = scaled(cross(way, Math.abs(way[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0]), 1);
+      const [U, V] = [scaled(side, 1 / longOf(side)), cross(way, scaled(side, 1 / longOf(side)))];
+      return { label: '', material: 'steel', at: minus(minus(from, scaled(U, r)), scaled(V, r)), u: scaled(U, 2 * r), v: scaled(V, 2 * r), w: scaled(way, long), face: Array.from({ length: 96 }, (_, i) => [r + r * Math.cos((i * Math.PI) / 48), r + r * Math.sin((i * Math.PI) / 48)]) };
+    });
+    for (const { at, less } of this.after) this.solids[at] = { ...this.solids[at], coped: true, less: [...(this.solids[at].less ?? []), ...less.flatMap(round_)] };
     for (const [id, op] of work) {
       const list = op.with.flatMap((one) => tools.get(one) ?? []);
       if (list.length) this.solids = this.solids.map((solid) => (solid.part === id ? { ...solid, [{ cut: 'less', keep: 'only', add: 'more' }[op.op]]: [...(op.op === 'cut' ? solid.less ?? [] : []), ...list] } : solid));
