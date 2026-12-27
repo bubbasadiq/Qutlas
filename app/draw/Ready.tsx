@@ -5,6 +5,7 @@ import { rulesOf } from '../lib/draw/shop';
 import { stuff, type Stuff } from '../lib/draw/stuff';
 import { Fragment, useState } from 'react';
 import { stepsFor } from '../lib/draw/pack';
+import { Field } from '../request/parts';
 import Icon from './Icon';
 import Num, { useUnit } from './Num';
 import { sayVar } from '../lib/draw/kits';
@@ -33,7 +34,9 @@ export function ToFix({ alerts, checked, onShow, onAll }: { alerts: Alert[]; che
 // The named sizes of a design, to change like any other.
 export function Sizes({ edits, sizes, onChange }: { edits: Edits; sizes: Record<string, number>; onChange: (edits: Edits, did: string) => void }) {
   const vars = edits.more?.vars ?? {};
-  return <>{Object.keys(vars).map((key) => { const value = valueOf(vars, key, sizes); return value === null ? null : <Num key={key} label={sayVar(key)} value={value} least={-6000} most={12000} onChange={(to) => onChange(put(edits, 'vars', key, String(to)), `Changed ${sayVar(key).toLowerCase()}`)} />; })}</>;
+  const unit = useUnit();
+  const made = edits.made?.steel ?? 'steel';
+  return <>{Object.keys(vars).map((key) => { const value = valueOf(vars, key, sizes); if (key === 'thickness' && value !== null) return <Field key={key} label="Thickness"><select value={value} onChange={(event) => onChange(put(edits, 'vars', key, event.target.value), 'Changed thickness')}>{[...new Set([value, ...stuff[made].sheet])].sort((a, b) => a - b).map((t) => <option key={t} value={t}>{shownIn(t, unit)} {unit}</option>)}</select></Field>; return value === null ? null : <Num key={key} label={sayVar(key)} value={value} least={value > 0 ? 0.5 : -6000} most={12000} onChange={(to) => onChange(put(edits, 'vars', key, String(to)), `Changed ${sayVar(key).toLowerCase()}`)} />; })}</>;
 }
 
 // The cut list, with what is done to each piece.

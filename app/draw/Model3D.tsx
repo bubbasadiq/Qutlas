@@ -416,12 +416,18 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
       cancelAnimationFrame(frame);
       watch.disconnect();
       letGo();
+      // The controls listen on the page and look for it through the canvas, which has left the page by now. Put back for a moment, they find it and let go.
+      document.body.append(renderer.domElement);
       controls.dispose();
       gizmo.dispose();
+      // three.js shares one small picture between every view, and it remembers each view it was in until it is let go of.
+      for (const one of looks.all()) (renderer.properties.get(one) as { uniforms?: { dfgLUT?: { value?: Three.Texture | null } } }).uniforms?.dfgLUT?.value?.dispose();
       looks.stop();
       clear();
       scene.environment?.dispose();
+      sun.shadow.map?.dispose();
       renderer.dispose();
+      renderer.forceContextLoss(); // browsers only allow so many, and do not take them back by themselves
       renderer.domElement.remove();
     },
   };

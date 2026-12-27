@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo } from 'react';
-import { draw, type Edits, type Model, type Sizes } from '../lib/draw/models';
+import { draw, madeLike, type Edits, type Model, type Sizes } from '../lib/draw/models';
 import { choices, stuff, type Group, type Stuff } from '../lib/draw/stuff';
 import Dialog from './Dialog';
 import { MaterialRules } from './Ready';
@@ -10,7 +10,7 @@ export const weightOf = (kg: number) => (kg >= 1000 ? `${(kg / 1000).toFixed(1)}
 
 // The same design in every material it could be made of, side by side.
 export default function Materials({ model, sizes, edits, groups, onUse, onClose }: { model: Model; sizes: Sizes; edits: Edits; groups: Group[]; onUse: (group: Group, id: Stuff) => void; onClose: () => void }) {
-  const rows = useMemo(() => groups.map((group) => ({ group, list: choices(model.id, group).map((id) => {
+  const rows = useMemo(() => groups.map((group) => ({ group, list: choices(madeLike(model.id, edits), group).map((id) => {
     const pieces = draw(model, sizes, 1, undefined, { ...edits, made: { ...edits.made, [group]: id, ...(group === 'wood' ? { thick: undefined } : {}) } }).pieces;
     return { id, kg: pieces.reduce((sum, piece) => sum + piece.kg * piece.quantity, 0) };
   }) })), [model, sizes, edits, groups]);
