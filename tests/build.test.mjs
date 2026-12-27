@@ -160,7 +160,7 @@ test('linked copies follow the one that is changed, but stay where they are', ()
 
 test('names, notes, finishes and the rest survive a link, a file and working together', () => {
   let edits = { items: [plate('+1', { path: smoothed(nodesIn(plate('+1')), 300, 200), shape: 'own' }), pipe('+2', [0, 0], [500, 0]), putDown({}, [newForm('path', 'front', 0, 0, 0)]).edits.items[0]].map((item, i) => ({ ...item, id: `+${i + 1}` })) };
-  for (const [map, key, value] of [['names', '+1', 'Kick plate'], ['notes', '+1', 'Grind flush, 2 off'], ['looks', 'all', { f: 'painted', c: '#b3261e', gloss: 0.9 }], ['groups', '+1', 'g1'], ['called', 'g1', 'Left leaf'], ['welds', 'w1', { a: '+1', b: '+2', kind: 'fillet', size: 3 }], ['dims', 'd1', { view: 'front', a: [0, 0], b: [100, 0], off: 20 }], ['rules', '+1.x', '{+2.x}'], ['steps', 's1', { at: 1, ids: ['+1'] }], ['sheet', 'client', 'Someone, Ltd']]) edits = put(edits, map, key, value);
+  for (const [map, key, value] of [['names', '+1', 'Kick plate'], ['notes', '+1', 'Grind flush, 2 off'], ['looks', 'all', { f: 'painted', c: '#b3261e', gloss: 0.9 }], ['groups', '+1', 'g1'], ['called', 'g1', 'Left leaf'], ['joints', 'w1', { a: '+1', b: '+2', how: 'fillet', size: 3 }], ['dims', 'd1', { view: 'front', a: [0, 0], b: [100, 0], off: 20 }], ['rules', '+1.x', '{+2.x}'], ['steps', 's1', { at: 1, ids: ['+1'] }], ['sheet', 'client', 'Someone, Ltd']]) edits = put(edits, map, key, value);
   const spec = { model: 'own', sizes: startSizes(own), units: 1, edits: rounded(edits) };
   const back = fromQuery(new URLSearchParams(toQuery(spec)));
   assert.deepEqual(back.edits.more, edits.more);
@@ -170,7 +170,7 @@ test('names, notes, finishes and the rest survive a link, a file and working tog
   assert.match(`${first.label} ${first.size}`, /Kick plate.*painted red, gloss, Grind flush/);
   assert.equal(first.line, undefined, 'a finish is priced by us');
   const left = remove(back.edits, ['+1']).more;
-  assert.deepEqual([left.names, left.notes, left.welds, left.rules, left.steps, left.groups], [undefined, undefined, undefined, undefined, undefined, undefined], 'nothing is said about a piece that is gone');
+  assert.deepEqual([left.names, left.notes, left.joints, left.rules, left.steps, left.groups], [undefined, undefined, undefined, undefined, undefined, undefined], 'nothing is said about a piece that is gone');
 });
 
 test('nonsense in a link is dropped', () => {
@@ -220,7 +220,7 @@ test('a cutting file from another program comes back as the same shapes', () => 
 });
 
 test('the pages of a drawing: numbers that match the cut list, welds, steps, a cut through and full size patterns', () => {
-  let edits = put(frame, 'welds', 'w1', { a: '+1', b: '+4', kind: 'fillet', size: 3, round: true });
+  let edits = put(frame, 'joints', 'w1', { a: '+1', b: '+4', how: 'fillet', size: 3, run: 'round' });
   edits = put(put(edits, 'steps', 's1', { at: 1, ids: ['+1', '+2'] }), 'steps', 's2', { at: 2, ids: ['+3', '+4'], words: 'Weld it' });
   const drawing = make(edits);
   const cross = crossOf({ drawing, axis: 0, at: 750 });
@@ -231,7 +231,7 @@ test('the pages of a drawing: numbers that match the cut list, welds, steps, a c
   const pages = drawingPages(drawing, { title: 'Rail', about: '', date: 'today', block: { client: 'Someone', number: '7' }, more: [...crossPages([{ axis: 0, cross }]), ...making] });
   const words = pages.flat().filter((one) => one.k === 'text').map((one) => one.s).join('|');
   assert.match(words, /For Someone, No\. 7/);
-  assert.match(words, /3mm fillet, all round/);
+  assert.match(words, /Fillet, 3mm.*all round/);
   assert.match(words, /Weld it/);
   assert.equal(pages[0].filter((one) => one.k === 'circle').length, drawing.pieces.length);
   assert.ok(pdf(pages).length > 5000);

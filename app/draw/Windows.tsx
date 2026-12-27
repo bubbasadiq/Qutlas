@@ -45,11 +45,6 @@ export function Block({ edits, change, onClose }: Omit<Work, 'drawing'>) {
   return <Dialog title="Title block" onClose={onClose}><form className="draw-dialog-form" onSubmit={(event) => { event.preventDefault(); change(blocks.reduce((next, [key]) => put(next, 'sheet', key, now[key]?.trim().slice(0, 120) || undefined), edits), 'Filled the title block'); onClose(); }}>{blocks.map(([key, label]) => <Field key={key} label={label}><input value={now[key] ?? ''} maxLength={120} onChange={(event) => setNow({ ...now, [key]: event.target.value })} /></Field>)}<button type="submit" className="primary-button">Put it on the drawing</button></form></Dialog>;
 }
 
-export function Welds({ drawing, edits, change, onClose }: Work) {
-  const list = Object.entries(edits.more?.welds ?? {});
-  return <Dialog title="Welds" onClose={onClose}><ul className="draw-rules">{list.map(([key, one]) => <li key={key}><span><strong>{labelIn(drawing, one.a)} to {labelIn(drawing, one.b)}</strong> {one.size}mm {one.kind}</span><button type="button" className="text-button" onClick={() => { change(put(edits, 'welds', key, undefined), 'Took a weld off'); }}>Remove</button></li>)}</ul>{!list.length && <p>No welds yet. Choose two pieces, then press J W.</p>}</Dialog>;
-}
-
 export function Steps({ drawing, edits, change, onClose }: Work) {
   const list = Object.entries(edits.more?.steps ?? {}).sort(([, a], [, b]) => a.at - b.at);
   const swap = (i: number, j: number) => { const [[a, one], [b, two]] = [list[i], list[j]]; change(put(put(edits, 'steps', a, { ...one, at: two.at }), 'steps', b, { ...two, at: one.at }), 'Moved a step'); };

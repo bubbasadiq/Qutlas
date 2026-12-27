@@ -987,3 +987,24 @@ input.is-ruled { color: #2563b8; font-weight: 700; }
 .draw-weights { display: block; max-height: 15rem; overflow-y: auto; }
 .draw-weights tbody { display: table; width: 100%; }
 .draw-swings input { accent-color: var(--navy); }
+
+/* Joining pieces. */
+.joint { display: grid; gap: 1rem; }
+.joint-where { font-weight: 600; }
+.joint-gap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .7rem 1rem; padding: .8rem 1rem; border-radius: 10px; background: var(--panel); }
+.joint-kinds { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.joint-kinds button { flex: none; }
+.joint-ways { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.4rem, 1fr)); gap: .5rem; max-height: min(21rem, 42vh); margin: 0; padding: 2px; overflow-y: auto; list-style: none; }
+.joint-ways button { display: grid; justify-items: center; align-content: start; gap: .45rem; width: 100%; height: 100%; padding: .7rem .35rem .6rem; border: 1px solid var(--line); border-radius: 10px; background: var(--white); color: var(--ink); font-size: .82rem; font-weight: 550; line-height: 1.2; text-align: center; }
+.joint-ways button:hover { background: var(--panel); }
+.joint-ways button[aria-pressed="true"] { border-color: var(--navy); background: var(--panel); box-shadow: inset 0 0 0 1px var(--navy); }
+.joint-ways .is-out { color: var(--quiet); }
+.joint-ways .is-out svg { opacity: .35; }
+.joint-picture { width: 4.4rem; height: auto; }
+.joint-picture .is-a { fill: #c3ccd5; }
+.joint-picture .is-b { fill: #7d8b99; }
+.joint-picture .is-w { fill: var(--amber, #ffa400); }
+.joint-picture .is-l { fill: none; stroke: var(--navy); stroke-width: 1; }
+.joint-set { display: grid; gap: .9rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.joint-acts { display: flex; gap: .9rem; }
+.joint-list strong { display: block; }

@@ -1,5 +1,6 @@
 // What goes with a drawing besides its pieces: names, groups, finishes, rules, measurements and notes for the workshop.
 // Each is a list of named values, so two people's changes meet one by one.
+import { isFixing, type FixingId, type Run } from './fixings.ts';
 import type { Vec } from './vec.ts';
 import type { View } from './solid.ts';
 
@@ -9,6 +10,8 @@ export type Op = { op: 'cut' | 'keep' | 'add'; with: string[] };
 export type Dim = { view: View; a: [number, number]; b: [number, number]; off: number };
 export type Guide = { view: View; way: 'x' | 'y'; at: number };
 export type Weld = { a: string; b: string; kind: 'fillet' | 'butt' | 'spot'; size: number; round?: boolean };
+// How two pieces are held together. how: which joint. by: what the weld is made with. flip: the other one is cut, or gets the heads. edge: how far in the first one goes.
+export type Fix = { a: string; b: string; how: FixingId; size?: number; n?: number; run?: Run; by?: string; flip?: 1; flush?: 1; edge?: number };
 export type Swing = { ids: string[]; at: Vec; axis: 0 | 1 | 2; to: number };
 export type Step = { at: number; ids: string[]; words?: string };
 export type More = {
@@ -24,7 +27,8 @@ export type More = {
   vars?: Record<string, string>; // sizes with names
   dims?: Record<string, Dim>;
   guides?: Record<string, Guide>;
-  welds?: Record<string, Weld>;
+  joints?: Record<string, Fix>;
+  welds?: Record<string, Weld>; // from drawings made before joints. Read as joints
   swings?: Record<string, Swing>;
   steps?: Record<string, Step>;
   close?: Record<string, { view: View; x: number; y: number; r: number }>; // spots drawn bigger on a page of their own
@@ -59,6 +63,7 @@ const checks: { [K in MapName]-?: (one: never) => boolean } = {
   dims: (one: Dim) => view(one?.view) && spot(one.a) && spot(one.b) && num(one.off),
   guides: (one: Guide) => view(one?.view) && (one.way === 'x' || one.way === 'y') && num(one.at),
   welds: (one: Weld) => text(one?.a, 60) && text(one.b, 60) && ['fillet', 'butt', 'spot'].includes(one.kind) && num(one.size, 50) && one.size > 0,
+  joints: (one: Fix) => text(one?.a, 60) && text(one.b, 60) && one.a !== one.b && isFixing(one.how) && [one.size, one.n, one.edge].every((n) => n === undefined || (num(n, 500) && n >= 0)) && (one.run === undefined || ['round', 'sides', 'one', 'stitch'].includes(one.run)) && (one.by === undefined || text(one.by, 12)) && [one.flip, one.flush].every((n) => n === undefined || n === 1),
   swings: (one: Swing) => ids(one?.ids) && Array.isArray(one.at) && one.at.length === 3 && one.at.every((n) => num(n)) && [0, 1, 2].includes(one.axis) && num(one.to, 360),
   steps: (one: Step) => num(one?.at, 1e7) && ids(one.ids) && (one.words === undefined || (typeof one.words === 'string' && one.words.length <= 200)),
   close: (one: { view: View; x: number; y: number; r: number }) => view(one?.view) && num(one.x) && num(one.y) && num(one.r, 5000) && one.r >= 5,
@@ -73,6 +78,10 @@ export function moreIn(raw: unknown): More | undefined {
     if (!map || typeof map !== 'object') continue;
     const good = Object.entries(map as Record<string, unknown>).slice(0, 1000).filter(([key, value]) => /^[^\s]{1,70}$|^.{1,70}$/u.test(key) && !['__proto__', 'constructor', 'prototype'].includes(key) && value !== null && (checks[name] as (one: unknown) => boolean)(value));
     if (good.length) out[name] = Object.fromEntries(good);
+  }
+  if (out.welds) { // the old three kinds of weld
+    out.joints = { ...Object.fromEntries(Object.entries(out.welds as Record<string, Weld>).filter(([, one]) => one.a !== one.b).map(([key, one]): [string, Fix] => [key, { a: one.a, b: one.b, how: one.kind, ...(one.kind === 'butt' ? {} : { size: one.size }) }])), ...out.joints };
+    delete out.welds;
   }
   return Object.keys(out).length ? (out as More) : undefined;
 }
@@ -95,7 +104,7 @@ export function forget<E extends HasMore>(edits: E, gone: string[]): E {
   let next = edits;
   for (const id of gone) for (const name of ['names', 'notes', 'groups', 'hidden', 'order', 'looks', 'ops'] as const) if (next.more?.[name]?.[id] !== undefined) next = put(next, name, id, undefined);
   for (const [key, one] of Object.entries(next.more?.ops ?? {})) if (one.with.some((id) => gone.includes(id))) { const left = one.with.filter((id) => !gone.includes(id)); next = put(next, 'ops', key, left.length ? { ...one, with: left } : undefined); }
-  for (const [key, one] of Object.entries(next.more?.welds ?? {})) if (gone.includes(one.a) || gone.includes(one.b)) next = put(next, 'welds', key, undefined);
+  for (const [key, one] of Object.entries(next.more?.joints ?? {})) if (gone.includes(one.a) || gone.includes(one.b)) next = put(next, 'joints', key, undefined);
   for (const name of ['swings', 'steps'] as const) for (const [key, one] of Object.entries(next.more?.[name] ?? {})) if ((one.ids as string[]).some((id) => gone.includes(id))) { const left = (one.ids as string[]).filter((id) => !gone.includes(id)); next = put(next, name, key, left.length ? ({ ...one, ids: left } as never) : undefined); }
   for (const key of Object.keys(next.more?.rules ?? {})) if (gone.some((id) => key.startsWith(`${id}.`) || next.more!.rules![key].includes(`{${id}.`))) next = put(next, 'rules', key, undefined);
   return next;

@@ -67,8 +67,8 @@ function shadow(solid: Solid, view: View): Loop[] {
   return [[...half(points), ...half([...points].reverse())]];
 }
 
-export default function Editor({ drawing, edits, view, setView, chosen, setChosen, onChange, mark, full, onFull, widest, tube, tool, setTool, underlay, setUnderlay, locked, can, notes, openNote, onNote, pin, onPin, live, pad, onMenu, shaping, setShaping, node, setNode, canPaste }: {
-  pad: React.RefObject<Pad | null>; onMenu: (touched: Touched) => void; shaping: string | null; setShaping: (id: string | null) => void; node: Spot | null; setNode: (node: Spot | null) => void; canPaste: (can: boolean) => void;
+export default function Editor({ drawing, edits, view, setView, chosen, setChosen, onChange, mark, full, onFull, widest, tube, tool, setTool, underlay, setUnderlay, locked, can, notes, openNote, onNote, pin, onPin, live, pad, onMenu, onJoin, shaping, setShaping, node, setNode, canPaste }: {
+  pad: React.RefObject<Pad | null>; onMenu: (touched: Touched) => void; onJoin: () => void; shaping: string | null; setShaping: (id: string | null) => void; node: Spot | null; setNode: (node: Spot | null) => void; canPaste: (can: boolean) => void;
   live: Live | null; drawing: Drawing; edits: Edits; view: View; setView: (view: View) => void; chosen: string[]; setChosen: (ids: string[]) => void;
   onChange: (edits: Edits, remember?: boolean) => void; mark: () => void; full: boolean; onFull: () => void; widest: { d: number; x: number; y: number } | null;
   tube: number; tool: ToolName; setTool: (tool: ToolName) => void; locked: string[]; can: Can; notes: Note[]; openNote: string | null; onNote: (id: string) => void; pin: Pin | null; onPin: (spot: Pin) => void; underlay: Underlay | null; setUnderlay: (underlay: Underlay | null) => void;
@@ -608,7 +608,7 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
               : tool === 'size' && !drag ? <div className="draw-options"><p>Drag between the two points to size.</p></div>
               : tool === 'measure' && !measured && !drag ? <div className="draw-options"><p>Drag from one point to another.</p></div>
               : tool === 'draw' ? <div className="draw-options"><div className="draw-switch" role="group" aria-label="Draw with">{([['bar', 'Bar'], ['plate', 'Plate'], ['board', 'Board'], ...(canCut ? [['cut', 'Cut out']] : [])] as [Pen, string][]).map(([name, words]) => <button key={name} type="button" aria-pressed={pen === name} onClick={() => setPen(name)}>{words}</button>)}</div></div>
-                : chosen.length > 0 ? <div className="draw-options is-quick"><Quick drawing={drawing} edits={edits} ids={chosen} view={view} onChange={onChange} setChosen={setChosen} /></div> : null}
+                : chosen.length > 0 ? <div className="draw-options is-quick"><Quick drawing={drawing} edits={edits} ids={chosen} view={view} onChange={onChange} setChosen={setChosen} onJoin={onJoin} /></div> : null}
         <div className="draw-tools" role="toolbar" aria-label="Tools">
           {can === 'change' && <>
             <Tool label="Select and move, V" words="Select" icon="select" on={tool === 'select' && !open} onClick={() => choose('select')} />
