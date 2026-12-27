@@ -5,6 +5,7 @@ import { crowded, draw, findModel, settle, startSizes, ways, type Edits, type Fi
 import { isStuff } from './stuff.ts';
 import { shapeList, type Loop } from './shapes.ts';
 import type { Spec } from './read.ts';
+import type { Hole } from './solid.ts';
 import { approvalIn, notesIn, printOf } from './review.ts';
 
 const unpack = (text: string) => new TextDecoder().decode(Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (letter) => letter.charCodeAt(0)));
@@ -64,19 +65,29 @@ export function fromQuery(query: URLSearchParams): Spec | null {
   if (!model) return null;
   const sizes = startSizes(model);
   for (const { key } of model.params) { const value = Number(query.get(key)); if (query.has(key) && Number.isFinite(value)) sizes[key] = value; }
-  const whole = (key: string, most: number) => { const value = Math.round(Number(query.get(key))); return value >= 1 && value <= most ? value : 0; };
-  const at = ['plate', 'bracket', 'box', 'channel'].includes(model.id) ? query.get('at') : null;
-  let holes = at?.split('_').slice(0, 200).map((item) => item.split('.').map(Number)).filter((item) => item.length === 3 && item.every((n) => Number.isFinite(n) && n > 0)).map(([x, y, d]) => ({ x, y, d }));
+  const at = query.get('at')?.split('_').slice(0, 200).map((item) => item.split('.').map(Number)).map(([x, y, d]) => ({ x, y, d }));
+  const rest = restIn(query);
+  return sane({ model: model.id, sizes, units: Number(query.get('n')), load: Number(query.get('hold')), holes: at, edits: rest.by, name: query.get('called') ?? undefined, id: query.get('id') ?? undefined, notes: rest.notes, locked: rest.locked, ok: rest.ok });
+}
+
+// A drawing can come from anyone, in a link or from someone working on it too, so only what makes sense is let in.
+export function sane(raw: { [key in keyof Spec]?: unknown }): Spec | null {
+  const model = findModel(String(raw.model ?? ''));
+  if (!model) return null;
+  const sizes = { ...startSizes(model) };
+  for (const { key } of model.params) { const value = (raw.sizes as Record<string, unknown> | undefined)?.[key]; if (typeof value === 'number' && Number.isFinite(value)) sizes[key] = value; }
+  const whole = (given: unknown, most: number) => { const value = Math.round(Number(given)); return value >= 1 && value <= most ? value : 0; };
+  let holes = ['plate', 'bracket', 'box', 'channel'].includes(model.id) && Array.isArray(raw.holes) ? (raw.holes as Hole[]).slice(0, 200).filter((hole) => [hole?.x, hole?.y, hole?.d].every((n) => typeof n === 'number' && Number.isFinite(n) && n > 0)).map(({ x, y, d }) => ({ x, y, d })) : undefined;
   // Holes that no longer fit, from an old or altered link, go back to the usual ones.
   if (holes) { const { flat, thickness } = draw(model, sizes, 1, holes).pieces[0] ?? {}; if (!flat || crowded(flat, thickness!)) holes = undefined; }
-  const load = whole('hold', 100000);
-  const rest = restIn(query);
-  const edits = editsIn(rest.by);
-  const id = /^[a-z0-9]{4,16}$/.test(query.get('id') ?? '') ? query.get('id')! : undefined;
-  const notes = notesIn(rest.notes);
-  const locked = Array.isArray(rest.locked) ? rest.locked.filter((one): one is string => typeof one === 'string' && one.length < 60).slice(0, mostPieces) : [];
-  const ok = approvalIn(rest.ok);
-  return { model: model.id, sizes: settle(model, sizes), units: whole('n', 500) || 1, ...(load ? { load } : {}), ...(holes ? { holes } : {}), ...(edits ? { edits } : {}), ...(query.get('called') ? { name: query.get('called')!.slice(0, 60) } : {}), ...(id ? { id } : {}), ...(notes ? { notes } : {}), ...(locked.length ? { locked } : {}), ...(ok ? { ok } : {}) };
+  const load = whole(raw.load, 100000);
+  const edits = editsIn(raw.edits);
+  const id = typeof raw.id === 'string' && /^[a-z0-9]{4,16}$/.test(raw.id) ? raw.id : undefined;
+  const name = typeof raw.name === 'string' ? raw.name.slice(0, 60) : '';
+  const notes = notesIn(raw.notes);
+  const locked = Array.isArray(raw.locked) ? raw.locked.filter((one): one is string => typeof one === 'string' && one.length < 60).slice(0, mostPieces) : [];
+  const ok = approvalIn(raw.ok);
+  return { model: model.id, sizes: settle(model, sizes), units: whole(raw.units, 500) || 1, ...(load ? { load } : {}), ...(holes ? { holes } : {}), ...(edits ? { edits } : {}), ...(name ? { name } : {}), ...(id ? { id } : {}), ...(notes ? { notes } : {}), ...(locked.length ? { locked } : {}), ...(ok ? { ok } : {}) };
 }
 
 // What makes this design this design, whatever it is called and whoever has written on it.
