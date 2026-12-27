@@ -7,10 +7,10 @@ const mostVersions = 25;
 
 export type Version = { at: number; name: string; link: string };
 export type Online = { room: string; key?: string; base?: Flat }; // key: came by a link. base: what the others have, kept only while this device holds work they have not got
-export type Saved = { id: string; link: string; at: number; live?: Online; can?: string; sent?: string; versions?: Version[] }; // link: the drawing itself. can: what the person who shared it allows. sent: what became of it
+export type Saved = { id: string; link: string; at: number; live?: Online; can?: string; sent?: string; versions?: Version[]; folder?: string }; // link: the drawing itself. can: what the person who shared it allows. sent: what became of it
 
 const now = () => Math.floor(Date.now() / 1000);
-const good = (raw: unknown): raw is Saved => { const one = raw as Saved; return Boolean(one) && typeof one.id === 'string' && typeof one.link === 'string' && typeof one.at === 'number' && (one.live === undefined || typeof one.live?.room === 'string') && (one.versions === undefined || (Array.isArray(one.versions) && one.versions.every((item) => typeof item?.link === 'string' && typeof item.at === 'number' && typeof item.name === 'string'))); };
+const good = (raw: unknown): raw is Saved => { const one = raw as Saved; return Boolean(one) && typeof one.id === 'string' && typeof one.link === 'string' && typeof one.at === 'number' && (one.folder === undefined || typeof one.folder === 'string') && (one.live === undefined || typeof one.live?.room === 'string') && (one.versions === undefined || (Array.isArray(one.versions) && one.versions.every((item) => typeof item?.link === 'string' && typeof item.at === 'number' && typeof item.name === 'string'))); };
 
 export function find(id: string | undefined): Saved | null {
   if (!id) return null;
@@ -32,6 +32,7 @@ export function keepVersion(id: string, name: string, link: string, sent?: strin
   const versions = last?.link === link ? [...old.versions!.slice(0, -1), { ...last, name: `${last.name}`.includes(name) ? last.name : `${last.name}, ${name[0].toLowerCase()}${name.slice(1)}`.slice(0, 80) }] : [...(old.versions ?? []), { at: now(), name, link }];
   return put({ ...old, versions: versions.slice(-mostVersions), ...(sent ? { sent } : {}) });
 }
+export const file = (id: string, folder: string) => { const one = find(id); if (one) put({ ...one, folder: folder.trim().slice(0, 40) || undefined }); };
 export const restore = (one: Saved) => put(one);
 export const drop = (id: string) => { try { window.localStorage.removeItem(START + id); } catch { /* nothing was kept */ } };
 

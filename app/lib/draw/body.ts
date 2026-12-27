@@ -1,5 +1,5 @@
 // What a formed piece is: bent bar, rolled or folded sheet, a taper, a turned part or something bought in. Its solids, about its own middle, and what to say on the cut list.
-import { along, bits, blend, coneFlat, flatRoll, folded, formNames, handlePath, rolled, round, spin, volumeOf, type FormName, type Made, type Params } from './forms.ts';
+import { along, bits, blend, coneFlat, flatRoll, folded, formNames, handlePath, rolled, round, spin, volumeOf, type FormName, type Made, type Params, type Side } from './forms.ts';
 import { profileOf, spun, type Profile } from './section.ts';
 import { areaOf, boxOf, type Loop } from './shapes.ts';
 import type { Vec } from './vec.ts';
@@ -7,7 +7,7 @@ import type { Vec } from './vec.ts';
 export type FormShape = { form: FormName; section?: string; roll?: number; p: Params; line?: [number, number][]; runs?: number[]; turns?: number[]; loops?: Loop[]; t: number };
 // Either a skin, or an outline pushed along: U and V are the way its two directions run, W the push.
 type Bit = { made: Made } | { loops: Loop[]; at: Vec; U: Vec; V: Vec; W: Vec };
-export type FlatOf = { width: number; height: number; loops?: Loop[]; bends: [number, number, number, number][]; angles?: number[] };
+export type FlatOf = { width: number; height: number; loops?: Loop[]; bends: [number, number, number, number][]; angles?: number[]; sides?: Side[] };
 export type Body = { bits: Bit[]; middle: Vec; span: Vec; mm3: number; words: string; checks: string[]; flat?: FlatOf; thick?: number; length?: number; profile?: Profile; name: string; holds?: string };
 
 const mm = (n: number) => String(Math.round(n * 10) / 10);
@@ -55,10 +55,10 @@ function build({ form, section, roll, p, line, runs, turns, loops }: FormShape):
   }
   if (form === 'fold') {
     const [lengths, ways] = [runs?.length ? runs : [50, 100, 50], turns ?? [90, 90]];
-    const { loop, flat, folds } = folded(lengths, ways, p.t);
+    const { loop, flat, folds, sides } = folded(lengths, ways, p.t);
     const small = lengths.some((run, i) => run < p.t * (Math.abs(ways[i] ?? 0) > 0 || Math.abs(ways[i - 1] ?? 0) > 0 ? 6 : 0));
     return { bits: [{ loops: [loop], at: [0, 0, 0], U: X, V: Y, W: [0, 0, p.long] }], mm3: Math.abs(areaOf(loop)) * p.long, thick: p.t, words: '', checks: small ? ['A side next to a fold is under 6 times the thickness, too short for most benders to hold.'] : [],
-      flat: { width: flat, height: p.long, bends: folds.map(({ at }) => [at, 0, at, p.long]), angles: folds.map(({ angle }) => angle) } };
+      flat: { width: flat, height: p.long, bends: folds.map(({ at }) => [at, 0, at, p.long]), angles: folds.map(({ angle }) => angle), sides } };
   }
   if (form === 'blend') {
     const made = blend(p);
@@ -74,7 +74,10 @@ function build({ form, section, roll, p, line, runs, turns, loops }: FormShape):
     const made = spin(shape, p.deg);
     return { bits: [{ made }], mm3: Math.abs(volumeOf(made)), words: `turned, ${mm(p.w)}mm across, ${mm(p.h)}mm tall`, checks: [] };
   }
-  const words = { bolt: `M${mm(p.d)} x ${mm(p.long)}mm with nut`, hinge: `${mm(p.h)}mm butt hinge`, castor: `${mm(p.d)}mm wheel with plate`, foot: `${mm(p.d)}mm foot`, lock: `${mm(p.w)}mm padlock` }[form as 'bolt'];
+  // The next length sold that goes through what it holds and fills the nut.
+  const lengths = [16, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 90, 100, 110, 120, 130, 140, 150, 160, 180, 200, 220, 240, 260, 280, 300];
+  const sold = lengths.find((n) => n >= p.long + p.d * 1.1) ?? Math.ceil((p.long + p.d * 1.1) / 20) * 20;
+  const words = { bolt: `M${mm(p.d)} x ${sold}mm with nut`, hinge: `${mm(p.h)}mm butt hinge`, castor: `${mm(p.d)}mm wheel with plate`, foot: `${mm(p.d)}mm foot`, lock: `${mm(p.w)}mm padlock` }[form as 'bolt'];
   const all = bits(form, p).map((bit): Bit => ({ loops: bit.loops, at: [0, 0, bit.from], U: X, V: Y, W: [0, 0, bit.to - bit.from] }));
   return { bits: all, mm3: all.reduce((sum, bit) => sum + ('made' in bit ? 0 : across(bit.loops) * bit.W[2]), 0), words, checks: [] };
 }

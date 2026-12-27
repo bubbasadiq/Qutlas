@@ -46,7 +46,7 @@ import { save } from './save';
 import Share, { type Can } from './Share';
 import Shortcuts from './Shortcuts';
 import CommandBar, { keyOf, NextKey, remember as lately, RightMenu } from './CommandBar';
-import { carryOut, commands, groupOf, shortList, type Command, type Edge, type Face, type Kit } from './commands';
+import { carryOut, commands, everyCommand, groupOf, shortList, type Command, type Edge, type Face, type Kit } from './commands';
 import Num, { UnitContext } from './Num';
 import { canShape } from './Nodes';
 import { fromSvg } from './svg';
@@ -525,7 +525,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
     setSpec({ ...spec, sizes: { ...spec.sizes, holes: 0 }, holes: undefined, edits: { ...spec.edits, items: [...(spec.edits?.items ?? []), ...holes] } });
   };
   const mustHold = (value: number) => setSpec({ ...spec, load: value || undefined, sizes: value ? strongEnough(model.id, spec.sizes, value) : spec.sizes });
-  const makePdf = (crosses: { axis: 0 | 1 | 2; cross: Cross }[] = []) => pdf(drawingPages({ ...drawing, checks: [...[...alerts.map((one) => one.words), ...facts.slice(hint ? 1 : 0), ...(signed ? [`Approved by ${spec.ok!.who}, ${whenWas(spec.ok!.at)}.`] : [])], ...(strength ? [strengthWords(strength)] : [])] }, { title: name, about: model.params.filter((param) => !model.order.includes(param.key) && !(spec.holes && param.key === 'holes')).map((param) => `${called(param)} ${shown(param, spec.sizes[param.key])}`).join(', '), date: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date()), block: spec.edits?.more?.sheet, dims: Object.values(spec.edits?.more?.dims ?? {}), more: [...crossPages(crosses), ...closePage(drawing, Object.values(spec.edits?.more?.close ?? {}), Object.values(spec.edits?.more?.dims ?? {})), ...makingPages(drawing, spec.edits?.more ?? {})], places: hasEdits(spec.edits) }));
+  const makePdf = (crosses: { axis: 0 | 1 | 2; cross: Cross }[] = []) => pdf(drawingPages({ ...drawing, checks: [...[...alerts.map((one) => one.words), ...facts.slice(hint ? 1 : 0), ...(signed ? [`Approved by ${spec.ok!.who}, ${whenWas(spec.ok!.at)}.`] : [])], ...(strength ? [strengthWords(strength)] : [])] }, { title: name, about: model.params.filter((param) => !model.order.includes(param.key) && !(spec.holes && param.key === 'holes') && !(own && !spec.sizes[param.key])).map((param) => `${called(param)} ${shown(param, spec.sizes[param.key])}`).join(', '), date: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date()), block: spec.edits?.more?.sheet, dims: Object.values(spec.edits?.more?.dims ?? {}), more: [...crossPages(crosses), ...closePage(drawing, Object.values(spec.edits?.more?.close ?? {}), Object.values(spec.edits?.more?.dims ?? {})), ...makingPages(drawing, spec.edits?.more ?? {})], places: hasEdits(spec.edits) }));
 
   // The page that opens the drawing, on this site or wherever it is running.
   const linkOf = (one: Spec, more: Record<string, string> = {}) => `${window.location.origin}${window.location.pathname}#${toQuery(one)}${Object.entries(more).filter(([, value]) => value).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}`;
@@ -667,9 +667,11 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
     window.setTimeout(() => pad.current?.fit(), 80);
   };
   // eslint-disable-next-line react-hooks/refs -- the commands only touch refs once they are run
-  const listed = bar || menu || window_ === 'keys' || next ? commands(kit) : [];
+  const listed = bar || menu || next ? commands(kit) : [];
   // eslint-disable-next-line react-hooks/refs -- the same
   const short = menu ? shortList(kit, listed) : [];
+  // eslint-disable-next-line react-hooks/refs -- the same
+  const every = window_ === 'keys' ? everyCommand(kit) : [];
   const dimOff: Command[] = menu?.dim ? [{ id: 'dim-off', words: 'Take this size off', group: 'Sizes', bad: true, run: () => setEdits(putIn(spec.edits ?? {}, 'dims', menu.dim!, undefined), true, 'Took a size off') }] : [];
   const broken = spec.edits?.more?.rules ? applyRules(spec.edits, spec.sizes).broken : [];
   const orderThis = () => {
@@ -800,7 +802,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
       {window_ === 'share' && <Share live={live} room={room} title={title} back={can === 'note'} linkFor={(allow, from) => linkOf(spec, { can: allow === 'change' ? '' : allow, from })} onSent={() => keepVersion(spec.id!, 'Shared', toQuery(spec))} onFile={saveFile} onClose={() => setWindow('')} />}
       {window_ === 'versions' && <Versions live={live} id={spec.id!} now={toQuery(spec)} can={can === 'change'} onUse={(link) => { const got = fromQuery(new URLSearchParams(link)); if (!got) return; keepVersion(spec.id!, 'Before going back', toQuery(spec)); setPicked([]); setSpec({ ...got, id: spec.id, notes: spec.notes, locked: spec.locked, ok: got.ok ?? spec.ok }); setWindow(''); }} onClose={() => setWindow('')} />}
       {window_ === 'stuff' && <Materials model={model} sizes={spec.sizes} edits={spec.edits ?? {}} groups={groups} onUse={use} onClose={() => setWindow('')} />}
-      {window_ === 'keys' && <Shortcuts all={listed} onClose={() => setWindow('')} />}
+      {window_ === 'keys' && <Shortcuts all={every} onClose={() => setWindow('')} />}
       {window_ === 'order' && <Dialog title="Before we cut" onClose={() => setWindow('')}>
         <div className="draw-last"><Picture art={pictureArt(drawing, { x: 4, y: 4, w: 92, h: 72 }, 0.3)} box={{ x: 0, y: 0, w: 100, h: 80 }} /></div>
         <p><strong>{name}</strong><br />{cutCount} {cutCount === 1 ? 'piece' : 'pieces'} of steel, {formatNaira(order.total)}.{signed && <><br />Approved by {spec.ok!.who}.</>}</p>

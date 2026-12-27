@@ -3,7 +3,7 @@ import type { MultiPolygon, Polygon } from 'polygon-clipping';
 import { combine } from './combine.ts';
 import { canEase } from './ease.ts';
 import { sections, sheetGauges, type CutLine } from '../steel.ts';
-import { bodyOf } from './body.ts';
+import { bodyOf, type Body } from './body.ts';
 import { blend, bought, formNames, saddle, skin, type FormName, type Params } from './forms.ts';
 import { fromEnds, partLines, solveJoints, type Joint } from './joints.ts';
 import { sayLook, type More } from './more.ts';
@@ -233,30 +233,97 @@ export class Job {
     const kg = (body.mm3 * stuff[material].kgPerM3) / 1e9;
     for (const check of body.checks) if (!this.checks.includes(`${label}: ${check}`)) this.checks.push(`${label}: ${check}`);
     if (item.m && !isMetal(item.m) && ['path', 'ring', 'roll', 'fold'].includes(item.form) && body.profile?.kind !== 'timber') this.checks.push(`${label}: only metal bends, so it is drawn in steel.`);
+    const drilled = bought.includes(item.form) ? null : this.drilled(part, body, place);
+    const bites = drilled?.bites;
     let key: string;
     if (body.flat && body.thick) {
-      const { width, height, loops, bends, angles } = body.flat;
+      const { width, height, bends, angles } = body.flat;
+      const loops = drilled?.loops ?? body.flat.loops;
       const before = this.with;
       const square = item.form === 'fold' && angles!.every((angle) => Math.abs(Math.abs(angle) - 90) < 0.01);
-      this.with = { key: `${before.key}|${item.form}${JSON.stringify([item.p, item.runs, item.turns])}`, words: `${body.words ? `, ${body.words}` : ''}${square || !angles ? '' : `, to ${[...new Set(angles.map((angle) => round(Math.abs(angle))))].join(' and ')} degrees`}${before.words}`, unpriced: before.unpriced || !square };
-      key = this.flat(label, material, body.thick, { width, height, outline: outlineOf(width, height, {}), holes: [], bends, loops, angles }, material);
+      this.with = { key: `${before.key}|${item.form}${JSON.stringify([item.p, item.runs, item.turns])}${drilled?.key ?? ''}`, words: `${body.words ? `, ${body.words}` : ''}${drilled?.words ?? ''}${square || !angles ? '' : `, to ${[...new Set(angles.map((angle) => round(Math.abs(angle))))].join(' and ')} degrees`}${before.words}`, unpriced: before.unpriced || !square || Boolean(drilled?.words) };
+      key = this.flat(label, material, body.thick, { width, height, outline: outlineOf(width, height, {}), holes: drilled?.holes ?? [], bends, loops, angles }, material);
       this.with = before;
     } else if (body.profile) {
       const long = Math.round(body.length!);
-      key = this.add(`${material}|${item.form}|${JSON.stringify([item.section, item.p, item.line])}`, { label, material, kg, ...(material === 'steel' && body.profile.priced ? { bar: { sectionId: item.section!, length: long } } : {}), size: `${material === 'steel' ? '' : `${stuff[material].name}, `}${body.profile.name}, ${long}mm long before bending${body.words ? `, ${body.words}` : ''}` });
-    } else key = this.add(`${material}|${item.form}|${JSON.stringify([item.p, item.loops])}`, { label, material, kg, ...(bought.includes(item.form) ? { bought: true } : {}), size: `${stuff[material].name}${body.thick ? `, ${body.thick}mm` : ''}, ${body.words}${bought.includes(item.form) ? ', bought in' : ''}` });
+      key = this.add(`${material}|${item.form}|${JSON.stringify([item.section, item.p, item.line])}${drilled?.key ?? ''}`, { label, material, kg, ...(material === 'steel' && body.profile.priced && !drilled ? { bar: { sectionId: item.section!, length: long } } : {}), size: `${material === 'steel' ? '' : `${stuff[material].name}, `}${body.profile.name}, ${long}mm long before bending${body.words ? `, ${body.words}` : ''}${drilled?.words ?? ''}` });
+    } else key = this.add(`${material}|${item.form}|${JSON.stringify([item.p, item.loops])}${drilled?.key ?? ''}`, { label, material, kg, ...(bought.includes(item.form) ? { bought: true } : {}), size: `${stuff[material].name}${body.thick ? `, ${body.thick}mm` : ''}, ${body.words}${drilled?.words ?? ''}${bought.includes(item.form) ? ', bought in' : ''}` });
     for (const bit of body.bits) {
       if ('made' in bit) {
         const points = bit.made.points.flatMap((_, i, all) => (i % 3 ? [] : place([all[i], all[i + 1], all[i + 2]])));
         const box = [0, 1, 2].map((k) => { const all = points.filter((_, i) => i % 3 === k); return [Math.min(...all), Math.max(...all)]; });
-        this.show({ label, material, at: box.map((one) => one[0]) as Vec, u: [box[0][1] - box[0][0], 0, 0], v: [0, box[1][1] - box[1][0], 0], w: [0, 0, box[2][1] - box[2][0]], made: { points, faces: bit.made.faces, rings: bit.made.rings }, part: part.id }, key);
+        this.show({ label, material, at: box.map((one) => one[0]) as Vec, u: [box[0][1] - box[0][0], 0, 0], v: [0, box[1][1] - box[1][0], 0], w: [0, 0, box[2][1] - box[2][0]], made: { points, faces: bit.made.faces, rings: bit.made.rings }, part: part.id, bites }, key);
         continue;
       }
       const edge = boxOf([bit.loops[0]]);
       const at = place(bit.at.map((n, i) => n + bit.U[i] * edge.x + bit.V[i] * edge.y) as Vec);
       const [face, ...inner] = bit.loops.map((loop) => loop.map(([x, y]): [number, number] => [x - edge.x, y - edge.y]));
-      this.show({ label, material, at, u: scaled(way(bit.U), edge.w), v: scaled(way(bit.V), edge.h), w: way(bit.W), face: areaOf(face) < 0 ? face.reverse() : face, ...(inner.length ? { inner } : {}), part: part.id }, key);
+      this.show({ label, material, at, u: scaled(way(bit.U), edge.w), v: scaled(way(bit.V), edge.h), w: way(bit.W), face: areaOf(face) < 0 ? face.reverse() : face, ...(inner.length ? { inner } : {}), part: part.id, bites }, key);
     }
+  }
+
+  // Holes and cuts through something bent. In folded sheet each lands on its place in the flat pattern. Anything else is drilled once it is bent.
+  private drilled(part: Part, body: Body, place: (p: Vec) => Vec): { bites: Bite[]; words: string; key: string; holes?: Hole[]; loops?: Loop[] } | null {
+    const reach = [0, 1].map((i) => [0, 1].map((j) => [0, 1].map((k) => place([i, j, k].map((n, axis) => body.middle[axis] + (n - 0.5) * body.span[axis]) as Vec)))).flat(2);
+    const bites: Bite[] = [];
+    const names: string[] = [];
+    const holes: Hole[] = [];
+    const cut: Polygon[] = [];
+    const { sides, width, height: long } = body.flat ?? { width: 0, height: 0 };
+    const t = body.thick ?? 0;
+    const warn = (words: string) => { const all = `${part.label}: ${words}`; if (!this.checks.includes(all)) this.checks.push(all); };
+    // Seen from the side it folds up towards, whichever way round the piece stands.
+    const [o, px, py, pz] = [place([0, 0, 0]), place([1, 0, 0]), place([0, 1, 0]), place([0, 0, 1])];
+    const mirrored = dot(cross(minus(px, o), minus(py, o)), minus(pz, o)) < 0;
+    for (const item of this.through) {
+      const { across, up, into } = ways[item.view];
+      const deep = reach.map((p) => p[into]);
+      if (item.z < Math.min(...deep) - 1 || item.z > Math.max(...deep) + 1) continue;
+      const shapes = worldLoops(item).map((polygon) => polygon.map((loop) => loop.map((p): [number, number] => [p[across], p[up]])));
+      const on = combine('intersection', shapes, [hullOf(reach.map((p) => [p[across], p[up]]))]);
+      if (Math.abs(on.flat().reduce((sum, loop) => sum + areaOf(loop as Loop), 0)) < 20) continue;
+      const round_ = item.shape === 'circle' && Math.abs(item.w - item.h) < 0.1 && !item.band && !item.path;
+      const name = round_ ? `${round(item.w)}mm hole` : `${round(item.w)} x ${round(item.h)}mm ${shapeNames[item.shape].toLowerCase()} cut`;
+      let hit = !sides;
+      for (const [i, side] of (sides ?? []).entries()) {
+        const at = (s: number, z: number): [number, number] => { const p = place([side.from[0] + side.way[0] * s, side.from[1] + side.way[1] * s, z]); return [p[across], p[up]]; };
+        const [a, b, c] = [at(0, 0), at(1, 0), at(0, 1)];
+        const [bx, by, cx, cy] = [b[0] - a[0], b[1] - a[1], c[0] - a[0], c[1] - a[1]];
+        const det = bx * cy - by * cx;
+        const spread = [side.at - (i ? (side.at - sides![i - 1].at - sides![i - 1].run) / 2 : 0), side.at + side.run + (sides![i + 1] ? (sides![i + 1].at - side.at - side.run) / 2 : 0)]; // out to the middle of each fold
+        if (Math.abs(det) < 0.05) { // seen on edge
+          const edge = [at(0, 0), at(side.run, 0), at(side.run, long), at(0, long)].map(([x, y]): [number, number] => [x, y]);
+          const wide = [...edge, ...edge.map(([x, y]): [number, number] => [x + 0.5, y + 0.5])];
+          if (combine('intersection', shapes, [hullOf(wide)]).length) { hit = true; warn('a cut runs along the edge of a side. The flat pattern does not show it.'); }
+          continue;
+        }
+        const flat = ([x, y]: [number, number]): [number, number] => { const [dx, dy] = [x - a[0], y - a[1]]; const z = (bx * dy - by * dx) / det; return [side.at + (dx * cy - dy * cx) / det, mirrored ? long - z : z]; };
+        const laid = shapes.map((polygon) => polygon.map((loop) => loop.map(flat)));
+        const rect: Polygon = [[[spread[0], 0], [spread[1], 0], [spread[1], long], [spread[0], long]]];
+        const lands = combine('intersection', laid, rect);
+        if (Math.abs(lands.flat().reduce((sum, loop) => sum + areaOf(loop as Loop), 0)) < 1) continue;
+        hit = true;
+        const xs = lands.flatMap((polygon) => polygon[0].map((p) => p[0]));
+        const [left, right] = [Math.min(...xs) - side.at, side.at + side.run - Math.max(...xs)];
+        const need = 2.5 * t;
+        if ((i && left < need) || (sides![i + 1] && right < need)) warn(`a ${name} is under ${round(need)}mm from a fold. It will pull out of shape. Move it, or drill it after folding.`);
+        const box = boxOf(laid.map((polygon) => polygon[0]));
+        if (round_ && Math.abs(Math.abs(det) - 1) < 0.001 && box.x >= spread[0] && box.x + box.w <= spread[1] && box.y >= 0 && box.y + box.h <= long) holes.push({ x: round(box.x + box.w / 2), y: round(box.y + box.h / 2), d: item.w });
+        else cut.push(...lands as Polygon[]);
+      }
+      if (!hit) continue;
+      this.struck.add(item.id);
+      bites.push({ view: item.view, loops: shapes.flat() });
+      names.push(name);
+    }
+    if (!bites.length) return null;
+    if (sides) {
+      const left = cut.length ? combine('difference', [[[0, 0], [width, 0], [width, long], [0, long]]], ...cut) : null;
+      if (left && left.length > 1) warn('the cuts leave it in more than one piece.');
+      return { bites, words: '', key: JSON.stringify(bites.length), holes, ...(left ? { loops: left.flat().map((loop) => (loop.length > 1 && loop[0][0] === loop[loop.length - 1][0] && loop[0][1] === loop[loop.length - 1][1] ? loop.slice(0, -1) : loop) as Loop) } : {}) };
+    }
+    if (body.flat) warn('drill it after bending. The flat pattern does not show the holes.');
+    return { bites, words: `, ${names.join(', ')} through it once bent`, key: JSON.stringify([names, bites.map((one) => one.loops.map((loop) => { const box = boxOf([loop]); return [Math.round(box.x - reach[0][0]), Math.round(box.y - reach[0][1])]; }))]) };
   }
 
   // The shapes cut through a bar: where they land on it, in words for the workshop, and how much they take away.

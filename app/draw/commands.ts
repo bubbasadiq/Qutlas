@@ -3,7 +3,7 @@ import { bendable, bolt, capEnd, centreOf, extend, joinBars, newForm, nodesIn, o
 import { align, asItem, even, itemOf, mirror, partRects, putDown, remove, repeat, setItem, setMove, shift, type NewItem, type Side } from '../lib/draw/edit';
 import { bought, formNames, type FormName } from '../lib/draw/forms';
 import { endsOf } from '../lib/draw/joints';
-import { nameOf, type BarItem, type Drawing, type Edits, type FormItem, type Item, type ShapeItem, type View } from '../lib/draw/models';
+import { draw, findModel, nameOf, startSizes, type BarItem, type Drawing, type Edits, type FormItem, type Item, type ShapeItem, type View } from '../lib/draw/models';
 import { colours, finishes, newKeyIn, put, putAll, sayLook, type Finish, type Look, type Op, type Weld } from '../lib/draw/more';
 import { addNode, dropNode, roomAt, setBow, setCorner, smoothed, straightened, type Node, type Spot } from '../lib/draw/outline';
 import { tie, ties, type Tie } from '../lib/draw/rules';
@@ -296,6 +296,12 @@ export function commands(kit: Kit): Command[] {
     add('File', 'stl', '3D print, STL', 'O T', { also: 'export', run: () => kit.act('stl') });
     add('File', 'csv', 'Cut list, CSV', 'O C', { run: () => kit.act('csv') });
     add('File', 'templates', 'Full size patterns, PDF', 'O F', { run: () => kit.act('templates') });
+    if (change) {
+      const rects = [...partRects(drawing, view)].filter(([id]) => ids.includes(id)).map(([, r]) => r);
+      const around = rects.length && !spot ? Math.max(Math.max(...rects.map((r) => r.x + r.w)) - Math.min(...rects.map((r) => r.x)), Math.max(...rects.map((r) => r.y + r.h)) - Math.min(...rects.map((r) => r.y))) : 200;
+      add('File', 'close-up', 'Close up on the drawing', 'O U', { also: 'detail zoom bigger', ask: { label: 'How wide a square to show', start: mm(Math.round(around)), go: (wide) => { const [x, y] = spot ?? (ids.length ? centreOf(drawing, edits, ids, view) : middle(kit)); kit.change(put(edits, 'close', newKeyIn(edits.more?.close, 'c'), { view, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, r: Math.min(5000, Math.max(5, wide / 2)) }), 'Added a close up'); } } });
+      if (edits.more?.close) add('File', 'close-off', 'Clear the close ups', 'O X', { run: () => kit.change({ ...edits, more: { ...edits.more, close: undefined } }, 'Cleared the close ups') });
+    }
     if (change) add('File', 'sheet', 'Title block', 'O B', { run: () => kit.act('sheet') });
     add('File', 'versions', 'Versions', 'O V', { run: () => kit.act('versions') });
     if (kit.can !== 'look') add('File', 'share', 'Share', 'Ctrl Shift S', { run: () => kit.act('share') });
@@ -357,4 +363,16 @@ export function shortList(kit: Kit, all: Command[]): Command[] {
   const kind = kit.node ? 'node' : kit.edge ? 'edge' : !kit.ids.length ? 'none' : kit.ids.length > 1 ? 'many' : one?.type === 'shape' && one.cut ? 'hole' : part?.kind === 'board' ? 'flat' : part?.kind === 'form' ? 'form' : 'bar';
   const list = shortLists[kind].flatMap((id) => all.find((each) => each.id === id) ?? []);
   return kit.can === 'change' ? list : list.filter((each) => ['comment', 'fit'].includes(each.id));
+}
+
+// Every command there is, whatever is chosen now, for the list of keys. A small made-up drawing brings out the ones that need something to work on.
+export function everyCommand(kit: Kit): Command[] {
+  const plate = { type: 'shape', view: 'front', shape: 'square', x: 0, y: 0, z: 3, w: 200, h: 100, t: 5 } as const;
+  const bar = { type: 'bar', view: 'front', y: 500, z: 20, turn: 0, length: 400, size: 40 } as const;
+  const edits: Edits = { items: [{ ...plate, id: '+1', like: 'c' }, { ...plate, id: '+2', path: [[[0, 0, 0.3, 5], [1, 0, 0, 0], [1, 1, 0, 0], [0, 1, 0, 0]]], shape: 'own', x: 300 }, { ...bar, id: '+3', x: 0 }, { ...bar, id: '+4', x: 400 }, { ...plate, id: '+5', shape: 'circle', w: 20, h: 20, cut: true }, newForm('path', 'front', 900, 0, 30)].map((item, i) => ({ ...item, id: `+${i + 1}` }) as Item), more: { groups: { '+3': 'g', '+4': 'g' }, hidden: { '+5': 1 }, looks: { all: { f: 'galvanised' } }, rules: { '+1.x': '0' }, dims: {}, guides: {}, welds: {}, steps: {}, ops: { '+1': { op: 'cut', with: ['+2'] } } } };
+  const model = findModel('own')!;
+  const base: Kit = { ...kit, edits, drawing: draw(model, startSizes(model), 1, undefined, edits), node: null, edge: null, face: null, spot: null, shaping: null, locked: ['x'], clip: true, can: 'change', can_undo: true, can_redo: true, tab: '3D', mine: [{ name: '', items: [] }] };
+  const out = new Map<string, Command>();
+  for (const more of [{ ids: [] }, { ids: ['+1'] }, { ids: ['+3'] }, { ids: ['+3', '+4'] }, { ids: ['+1', '+5', '+4'] }, { ids: ['+5'] }, { ids: ['+2'], shaping: '+2', node: { loop: 0, at: 0 } }, { ids: ['+2'], shaping: '+2', edge: { loop: 0, at: 0, x: 0, y: 0 } }, { ids: ['+2'], shaping: '+2', edge: { loop: 0, at: 1, x: 0, y: 0 } }] as Partial<Kit>[]) for (const one of commands({ ...base, ...more })) if (!out.has(one.id)) out.set(one.id, one);
+  return [...out.values()].map((one) => (one.id === 'op-cut' ? { ...one, words: 'Cut the others out of the first' } : one.id === 'tie' ? { ...one, words: 'Make one follow the other' } : one));
 }

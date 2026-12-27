@@ -82,7 +82,7 @@ test('pieces can be wrapped, capped, bolted, split, joined, bent and run on', ()
   assert.match(make(based.edits).pieces.find((piece) => piece.label === 'Rectangle').size, /4 holes of 11mm/);
   const two = { items: [plate('+1'), plate('+2', { z: 7.5 })] };
   const held = make(bolt(two, make(two), 'front', 200, 150, 10).edits);
-  assert.match(held.pieces.map((piece) => piece.size).join(), /1 hole of 11mm.*M10 x 10mm with nut, bought in/);
+  assert.match(held.pieces.map((piece) => piece.size).join(), /1 hole of 11mm.*M10 x 25mm with nut, bought in/);
   const bars = { items: [pipe('+1', [0, 0], [1000, 0], { join: false }), pipe('+2', [800, 300], [800, 700], { join: false })] };
   const cut = split(bars, make(bars), '+1', 300, 0);
   assert.deepEqual(cut.edits.items.map((item) => item.length), [300, 400, 700]);
@@ -245,4 +245,23 @@ test('a door that swings says where it stops', () => {
   assert.equal(swingOf({ drawing, ids: ['+2'], at: [25, 0, 20], axis: 1, to: 90 }).free, 90);
   const { free, hits } = swingOf({ drawing, ids: ['+2'], at: [25, 0, 20], axis: 1, to: -90 });
   assert.ok(free > 20 && free < 60 && hits);
+});
+
+test('holes in folded sheet land in the flat pattern, and warn when too near a fold', () => {
+  const fold = { type: 'form', id: '+f', form: 'fold', view: 'front', x: 0, y: 0, z: 0, w: 100, h: 60, t: 200, p: { long: 200, t: 2 }, runs: [100, 60], turns: [90] };
+  const hole = (x, z, d = 10) => ({ type: 'shape', id: `+${x}h${z}`, view: 'top', shape: 'circle', x, y: z, z: -29, w: d, h: d, t: 10, cut: true });
+  const own = findModel('own');
+  const make = (...items) => draw(own, startSizes(own), 1, undefined, { items: [fold, ...items] });
+  const plain = make().pieces[0];
+  const one = make(hole(-20, 40));
+  assert.equal(one.missed.length, 0);
+  assert.equal(one.pieces[0].flat.holes.length, 1);
+  assert.equal(one.pieces[0].flat.holes[0].d, 10);
+  assert.ok(Math.abs(one.pieces[0].flat.holes[0].x - 30) < 0.2, `x ${one.pieces[0].flat.holes[0].x}`);
+  assert.ok(one.pieces[0].kg < plain.kg);
+  assert.equal(one.solids[0].bites.length, 1);
+  assert.ok(!one.checks.some((words) => /pull out of shape/.test(words)));
+  assert.ok(make(hole(40, 40)).checks.some((words) => /pull out of shape/.test(words)));
+  const square = make({ ...hole(-20, 40, 20), shape: 'square' }).pieces[0].flat;
+  assert.equal(square.loops.length, 2);
 });

@@ -155,17 +155,21 @@ export function rolled(d: number, deg: number, t: number): Loop[] {
 const kept = 0.4; // where in the thickness a sheet neither stretches nor shrinks
 export const flatRoll = (d: number, deg: number, t: number) => ((d / 2 + kept * t) * deg * Math.PI) / 180;
 
+// One straight side of a folded sheet: where it starts in the flat, how long it is, and where its middle runs once folded.
+export type Side = { at: number; run: number; from: [number, number]; way: [number, number] };
 // Sheet folded along straight lines. runs: outside lengths. turns: how far each fold turns, in degrees, up or down.
-export function folded(runs: number[], turns: number[], t: number, inside = t): { loop: Loop; flat: number; folds: { at: number; angle: number }[] } {
+export function folded(runs: number[], turns: number[], t: number, inside = t): { loop: Loop; flat: number; folds: { at: number; angle: number }[]; sides: Side[] } {
   const [left, right]: [Loop, Loop] = [[], []];
   let [x, y, a] = [0, 0, 0];
   let flat = 0;
   const folds: { at: number; angle: number }[] = [];
+  const sides: Side[] = [];
   const spot = () => { left.push([x - Math.sin(a) * t, y + Math.cos(a) * t]); right.push([x, y]); };
   spot();
   runs.forEach((run, i) => {
     const setback = (turn: number | undefined) => (turn ? (inside + t) * Math.tan((Math.min(170, Math.abs(turn)) * Math.PI) / 360) : 0);
     const straight = Math.max(0.5, run - setback(turns[i - 1]) - setback(turns[i]));
+    sides.push({ at: flat, run: straight, from: [x - (Math.sin(a) * t) / 2, y + (Math.cos(a) * t) / 2], way: [Math.cos(a), Math.sin(a)] });
     x += Math.cos(a) * straight; y += Math.sin(a) * straight;
     flat += straight;
     spot();
@@ -182,7 +186,7 @@ export function folded(runs: number[], turns: number[], t: number, inside = t): 
     folds.push({ at: flat + stretch / 2, angle: (turn * 180) / Math.PI });
     flat += stretch;
   });
-  return { loop: [...right, ...left.reverse()], flat, folds };
+  return { loop: [...right, ...left.reverse()], flat, folds, sides };
 }
 
 // The flat sheet a round cone is rolled from. Null when it is not a round cone.

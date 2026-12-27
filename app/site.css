@@ -456,6 +456,8 @@ html:has(.draw-studio) { font-size: 87.5%; }
 .draw-yours { margin-bottom: clamp(2.2rem, 4vw, 3.5rem); padding-bottom: clamp(1rem, 2vw, 1.6rem); border-bottom: 1px solid var(--line); }
 .draw-yours > header { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: 1.1rem; }
 .draw-yours h2 { font-size: 1.55rem; }
+.draw-folders { width: fit-content; max-width: 100%; margin-bottom: 1.4rem; overflow-x: auto; }
+.draw-folders button { flex: none; }
 .draw-yours > p { min-height: 2.6rem; }
 .draw-yours li { position: relative; }
 .draw-yours .draw-menu-list button { display: flex; justify-content: flex-start; text-align: left; }
