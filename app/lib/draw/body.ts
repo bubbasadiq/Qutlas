@@ -1,5 +1,5 @@
 // What a formed piece is: bent bar, rolled or folded sheet, a taper, a turned part or something bought in. Its solids, about its own middle, and what to say on the cut list.
-import { along, bits, blend, coneFlat, flatRoll, folded, formNames, handlePath, rolled, round, spin, volumeOf, type FormName, type Made, type Params, type Side } from './forms.ts';
+import { along, bits, blend, coneFlat, flatRoll, folded, formNames, handlePath, rolled, round, spin, wound, volumeOf, type FormName, type Made, type Params, type Side } from './forms.ts';
 import { profileOf, spun, type Profile } from './section.ts';
 import { areaOf, boxOf, type Loop } from './shapes.ts';
 import type { Vec } from './vec.ts';
@@ -36,13 +36,17 @@ export function bodyOf(item: FormShape): Body {
 
 function build({ form, section, roll, p, line, runs, turns, loops }: FormShape): Omit<Body, 'middle' | 'span' | 'name'> {
   const profile = profileOf(section ?? 'pipe-48.3x2.5')!;
-  if (form === 'path' || form === 'ring' || form === 'handle') {
+  if (form === 'path' || form === 'ring' || form === 'spiral' || form === 'handle') {
     const own = form === 'handle' ? profileOf(`rod-${p.d}`)! : profile;
     const shape = coarse(own, roll);
     if (form === 'ring') {
       const whole = p.deg >= 359.9;
       const { made, length } = round(p.d, p.deg, shape);
       return { bits: [{ made }], mm3: volumeOf(made), profile: own, length, words: `rolled to ${mm(p.d)}mm across the middle${whole ? ', ends joined' : `, ${mm(p.deg)} degrees of a circle`}`, checks: p.d / 2 < own.h * 5 ? ['Rolled tighter than 5 times its own depth. It may wrinkle. Ask us first.'] : [] };
+    }
+    if (form === 'spiral') {
+      const { made, length } = wound(p, shape);
+      return { bits: [{ made }], mm3: volumeOf(made), profile: own, length, words: `wound to ${mm(p.d)}mm across the middle, ${mm(p.turns)} turns, rising ${mm(p.rise)}mm each`, checks: [...(p.d / 2 < own.h * 5 ? ['Wound tighter than 5 times its own depth. It may wrinkle. Ask us first.'] : []), ...(p.rise < own.w ? ['Its turns run into each other. Let it rise more each time round.'] : [])] };
     }
     const { made, length, bends } = along(form === 'handle' ? handlePath(p) : line?.length ? line : [[0, 0], [400, 0], [400, 300]], form === 'handle' ? p.d * 1.5 : p.r, shape);
     const tight = bends.filter((bend) => bend.r < own.h * 2.5 - 0.5).length;

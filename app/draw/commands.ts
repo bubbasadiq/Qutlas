@@ -11,6 +11,7 @@ import { kinds, profileOf } from '../lib/draw/section';
 import { stuff, thickOf, woods, type Stuff } from '../lib/draw/stuff';
 import { shownIn, units, type Unit } from '../lib/draw/sums';
 import type { Order } from '../lib/draw/typed';
+import { crafts } from './crafts';
 import type { ToolName } from './Editor';
 
 export type Edge = { loop: number; at: number; x: number; y: number }; // x, y: where along it, as shares of the box
@@ -21,7 +22,7 @@ export type Kit = {
   unit: Unit; can: 'change' | 'note' | 'look'; can_undo: boolean; can_redo: boolean; tool: ToolName; full: boolean; apart: boolean; slicing: boolean; hiding: boolean; locked: string[]; clip: boolean; mine: { name: string; items: NewItem[] }[]; tube: number;
   change: (edits: Edits, did?: string) => void; choose: (ids: string[]) => void; go: (tab: '3D' | 'Edit' | 'Drawing' | 'Cut list') => void;
   setView: (view: View) => void; setTool: (tool: ToolName) => void; shape: (id: string | null) => void; setNode: (node: Spot | null) => void; setUnit: (unit: Unit) => void; lock: (ids: string[]) => void;
-  act: (what: 'undo' | 'redo' | 'copy' | 'cut' | 'paste' | 'fit' | 'fitChosen' | 'zoomIn' | 'zoomOut' | 'full' | 'apart' | 'slice' | 'keys' | 'say' | 'shapes' | 'letters' | 'pdf' | 'dxf' | 'step' | 'stl' | 'png' | 'csv' | 'file' | 'picture' | 'templates' | 'open' | 'share' | 'versions' | 'history' | 'order' | 'names' | 'rules' | 'sheet' | 'steps' | 'swing' | 'joints' | 'fix' | 'numbers' | 'pieces' | 'search' | 'comment' | 'stuff' | 'move3' | 'turn3' | 'stretch3' | 'dim' | 'keep') => void;
+  act: (what: 'undo' | 'redo' | 'copy' | 'cut' | 'paste' | 'fit' | 'fitChosen' | 'zoomIn' | 'zoomOut' | 'full' | 'apart' | 'slice' | 'keys' | 'say' | 'shapes' | 'letters' | 'pdf' | 'dxf' | 'step' | 'stl' | 'png' | 'csv' | 'file' | 'picture' | 'templates' | 'open' | 'share' | 'versions' | 'history' | 'order' | 'names' | 'rules' | 'sheet' | 'steps' | 'swing' | 'joints' | 'fix' | 'numbers' | 'pieces' | 'search' | 'comment' | 'stuff' | 'move3' | 'turn3' | 'stretch3' | 'dim' | 'keep' | 'about' | 'look') => void;
   say: (words: string) => void;
 };
 export type Command = {
@@ -33,13 +34,13 @@ export type Command = {
   bad?: boolean;
   also?: string; // other words people look for it by
 };
-export const groups = ['Do', 'Edges', 'Bars', 'Sheet', 'Shape', 'Join', 'Look', 'Sizes', 'Order', 'Add', 'See', 'File'];
+export const groups = ['Do', 'Draw', 'Edges', 'Bars', 'Steel', 'Sheet', 'Shape', 'Join', 'Line up', 'Look', 'Sizes', 'Order', 'Add', 'See', 'File'];
 
 // One order, however it was given: typed, or picked from a list.
 export function carryOut(kit: Kit, order: Order): void {
   const { drawing, edits, ids, view, spot } = kit;
-  const take = (made: { edits: Edits; ids: string[] }, did: string) => { if (!made.ids.length) { kit.say('Choose what to do that to first.'); return; } kit.change(made.edits, did); kit.choose(made.ids); };
-  const [x, y] = spot ?? middle(kit);
+  const take = (made: { edits: Edits; ids: string[] }, did: string, none = 'Choose what to do that to first.') => { if (!made.ids.length) { kit.say(none); return; } kit.change(made.edits, did); kit.choose(made.ids); if (!spot && /^Added/.test(did)) kit.act('look'); };
+  const [x, y] = spot ?? (ids.length && (order.do === 'bolt' || (order.do === 'flat' && order.cut)) ? centreOf(drawing, edits, ids, view) : order.do === 'bar' ? beside(kit, order.upright ? 60 : order.long) : order.do === 'flat' && !order.cut ? beside(kit, order.w) : middle(kit));
   const list = shapesIn(kit);
   switch (order.do) {
     case 'bar': { const h = profileOf(order.section)!; take(putDown(edits, [{ type: 'bar', view, x, y, z: depthNow(kit, h.w), turn: order.upright ? 90 : 0, length: order.long, size: h.h, section: order.section } as NewItem]), 'Added a bar'); return; }
@@ -65,7 +66,7 @@ export function carryOut(kit: Kit, order: Order): void {
     case 'offset': if (list[0]) take(offsetShape(edits, list[0].id, order.by), 'Offset the edge'); else kit.say('Choose a flat piece first.'); return;
     case 'turn': if (!turnable(kit).length) { kit.say('Only pieces you added can be turned.'); return; } kit.change(turnable(kit).reduce((next, item) => setItem(next, item.id, { turn: Math.round(((item.turn ?? 0) + order.by) * 100) / 100 }), edits), 'Turned it'); return;
     case 'length': case 'width': case 'height': case 'thick': { const next = ids.reduce((done, id) => sized(done, drawing, id, order.do as 'length', order.by), edits); if (next === edits) kit.say('That size cannot be set on this piece.'); else kit.change(next, 'Changed a size'); return; }
-    case 'bolt': take(bolt(edits, drawing, view, x, y, order.by), 'Added a bolt'); return;
+    case 'bolt': take(bolt(edits, drawing, view, x, y, order.by), 'Added a bolt', 'Nothing there to bolt through.'); return;
     case 'shell': { const next = list.filter((item) => !item.cut && item.t > order.by).reduce((done, item) => setItem(done, item.id, { shell: order.by } as Partial<Item>), edits); if (next === edits) kit.say('Choose a solid thicker than that.'); else kit.change(next, 'Hollowed it out'); return; }
     case 'bend': { const bar = barsIn(kit)[0]; if (bar) { const deep = profileOf(sectionOf(bar))!.h; take(bendable(edits, drawing, ids[0], order.angle, order.r ?? Math.ceil((deep * 3) / 5) * 5, along(bar, kit.spot)), 'Bent it'); } else kit.say('Choose a bar or pipe first.'); return; }
     case 'copy': { const made = repeat(edits, drawing, ids, view, order.count, order.way === 'across' ? order.every : 0, order.way === 'up' ? order.every : 0); if (made.ids.length) { kit.change(made.edits, 'Made copies'); kit.choose([...ids, ...made.ids]); } else kit.say('Choose what to copy first.'); return; }
@@ -98,6 +99,8 @@ function sized(edits: Edits, drawing: Drawing, id: string, what: 'length' | 'wid
   if (item?.type === 'shape') return setItem(edits, id, what === 'width' ? (item.shape === 'circle' ? { w: to, h: to } : { w: to }) : { h: to });
   return part?.kind === 'board' && !item ? setMove(edits, id, what === 'width' ? { w: to } : { h: to }) : edits;
 }
+// Clear of the design, to its right, so nothing new lands inside something else.
+export const beside = (kit: Kit, wide: number): [number, number] => { const rects = [...partRects(kit.drawing, kit.view).values()]; const [x, y] = middle(kit); return rects.length ? [Math.round(Math.max(...rects.map((r) => r.x + r.w)) + 80 + wide / 2), y] : [x, y]; };
 const middle = (kit: Kit): [number, number] => { const rects = [...partRects(kit.drawing, kit.view).values()]; if (!rects.length) return [500, 500]; const [x0, x1, y0, y1] = [Math.min(...rects.map((r) => r.x)), Math.max(...rects.map((r) => r.x + r.w)), Math.min(...rects.map((r) => r.y)), Math.max(...rects.map((r) => r.y + r.h))]; return [Math.round((x0 + x1) / 2), Math.round((y0 + y1) / 2)]; };
 const depthNow = (kit: Kit, t: number) => { const rects = [...partRects(kit.drawing, kit.view).values()]; if (!rects.length) return t / 2; const near = Math.min(...rects.map((r) => r.near)); const far = Math.max(...rects.map((r) => r.far)); return Math.round((kit.view === 'front' ? near + t / 2 : far - t / 2) * 10) / 10; };
 const under = (kit: Kit, x: number, y: number) => { const over = [...partRects(kit.drawing, kit.view).values()].filter((r) => x > r.x && x < r.x + r.w && y > r.y && y < r.y + r.h).sort((a, b) => (kit.view === 'front' ? a.near - b.near : b.far - a.far)); return over[0] ?? null; };
@@ -114,7 +117,7 @@ export function commands(kit: Kit): Command[] {
   const out: Command[] = [];
   const add = (group: string, id: string, words: string, key: string | undefined, rest: Omit<Command, 'group' | 'id' | 'words' | 'key'>) => { out.push({ group, id, words, key, ...rest }); };
   const change = kit.can === 'change';
-  const take = (made: { edits: Edits; ids: string[] }, did: string, none = 'Nothing there to do that to.') => { if (!made.ids.length) { kit.say(none); return; } kit.change(made.edits, did); kit.choose(made.ids); };
+  const take = (made: { edits: Edits; ids: string[] }, did: string, none = 'Nothing there to do that to.') => { if (!made.ids.length) { kit.say(none); return; } kit.change(made.edits, did); kit.choose(made.ids); if (!spot && /^Added/.test(did)) kit.act('look'); };
   const mm = (n: number) => shownIn(n, unit);
   const some = ids.length > 0;
   const one = ids.length === 1 ? ids[0] : null;
@@ -237,6 +240,7 @@ export function commands(kit: Kit): Command[] {
     add('Look', 'colour', some ? 'Paint it' : 'Paint all of it', 'F C', { also: 'color colour', pick: () => colours.map(([words, c]) => ({ words, colour: c, run: () => paint(kit, { f: 'painted', c }) })) });
     if (some ? ids.some((id) => edits.more?.looks?.[id]) : edits.more?.looks) add('Look', 'bare', 'Take the finish off', 'F X', { run: () => (some ? paint(kit, undefined) : kit.change({ ...edits, more: { ...edits.more, looks: undefined } }, 'Took the finish off')) });
 
+    crafts(kit, add, take);
     add('Add', 'draw', 'Draw by hand', 'P', { run: () => { kit.go('Edit'); kit.setTool('draw'); } });
     add('Add', 'shapes', 'Shape', 'A', { run: () => { kit.go('Edit'); kit.act('shapes'); } });
     add('Add', 'letters', 'Letters', 'A L', { run: () => { kit.go('Edit'); kit.act('letters'); } });
@@ -245,8 +249,8 @@ export function commands(kit: Kit): Command[] {
     add('Add', 'slot', spot ? 'Slot here' : 'Slot', 'N S', { text: { label: 'Long by wide', start: `${mm(40)} x ${mm(12)}`, go: (words) => { const [w, h] = words.split(/[x×,* ]+/).map((n) => Number(n) * units[unit].mm); if (w > 0 && h > 0) holeAt(kit, 'slot', w, h); } } });
     add('Add', 'plate', spot ? 'Plate here' : 'Plate', 'N P', { text: { label: 'Wide by tall', start: `${mm(200)} x ${mm(200)}`, go: (words) => { const [w, h] = words.split(/[x×,* ]+/).map((n) => Number(n) * units[unit].mm); if (w > 0 && h > 0) plateAt(kit, w, h); } } });
     add('Add', 'bolt', spot ? 'Bolt here' : 'Bolt', 'N O', { pick: () => [6, 8, 10, 12, 16, 20].map((d) => ({ words: `M${d}`, hint: `${d + 1}mm hole`, run: () => carryOut(kit, { do: 'bolt', by: d }) })) });
-    for (const [form, key] of [['path', 'N T'], ['ring', 'N R'], ['roll', 'N L'], ['fold', 'N F'], ['blend', 'N C'], ['spin', 'N U'], ['hinge', 'N I'], ['handle', 'N A'], ['lock', 'N D'], ['castor', 'N W'], ['foot', 'N E']] as [FormName, string][]) add('Add', `form-${form}`, `${formNames[form]}${spot ? ' here' : ''}`, key, { run: () => { const [x, y] = spot ?? middle(kit); take(putDown(edits, [newForm(form, view, x, y, depthNow(kit, bought.includes(form) ? 10 : 48))]), `Added a ${formNames[form].toLowerCase()}`); } });
-    if (kit.mine.length) add('Add', 'mine', 'One of my parts', 'N M', { pick: () => kit.mine.map((each) => ({ words: each.name, run: () => { const made = putDown(edits, each.items); const [cx, cy] = centreOf(drawing, made.edits, made.ids, view); const [x, y] = spot ?? middle(kit); take({ edits: shift(made.edits, made.ids, view, x - cx, y - cy), ids: made.ids }, `Added ${each.name.toLowerCase()}`); } })) });
+    for (const [form, key] of [['path', 'N T'], ['ring', 'N R'], ['roll', 'N L'], ['fold', 'N F'], ['blend', 'N C'], ['spin', 'N U'], ['hinge', 'N I'], ['handle', 'N A'], ['lock', 'N D'], ['castor', 'N W'], ['foot', 'N E']] as [FormName, string][]) add('Add', `form-${form}`, `${formNames[form]}${spot ? ' here' : ''}`, key, { run: () => { const [x, y] = spot ?? beside(kit, (newForm(form, view, 0, 0, 0) as FormItem).w); take(putDown(edits, [newForm(form, view, x, y, depthNow(kit, bought.includes(form) ? 10 : 48))]), `Added a ${formNames[form].toLowerCase()}`); } });
+    if (kit.mine.length) add('Add', 'mine', 'One of my parts', 'N M', { pick: () => kit.mine.map((each) => ({ words: each.name, run: () => { const made = putDown(edits, each.items); const [cx, cy] = centreOf(drawing, made.edits, made.ids, view); const [x, y] = spot ?? beside(kit, 400); take({ edits: shift(made.edits, made.ids, view, x - cx, y - cy), ids: made.ids }, `Added ${each.name.toLowerCase()}`); } })) });
     if (kit.clip) add('Do', 'paste', spot ? 'Paste here' : 'Paste', 'Ctrl V', { run: () => kit.act('paste') });
     add('Do', 'all', 'Choose everything', 'Ctrl A', { also: 'select all', run: () => kit.choose(drawing.parts.map((each) => each.id).filter((id) => !kit.locked.includes(id))) });
     if (Object.keys(edits.more?.hidden ?? {}).length) add('Do', 'show', 'Show everything hidden', 'H S', { run: () => kit.change(putAll(edits, 'hidden', Object.keys(edits.more!.hidden!).map((id) => [id, undefined])), 'Showed everything') });
@@ -352,11 +356,11 @@ function plateAt(kit: Kit, w: number, h: number) {
 const shortLists = {
   node: ['node-round', 'node-cut', 'node-sharp', 'node-drop', 'line-drop', 'smooth', 'straight', 'shape-done'],
   edge: ['edge-curve', 'edge-straight', 'edge-flip', 'edge-point', 'edge-tabs', 'smooth', 'straight', 'shape-done'],
-  bar: ['rename', 'shape', 'bend', 'split', 'extend', 'section', 'cap', 'plate', 'hole', 'sleeve', 'finish', 'made', 'double', 'group', 'hide', 'remove'],
-  flat: ['rename', 'shape', 'round-all', 'hole', 'slot', 'fold', 'solid', 'finish', 'made', 'double', 'mirror', 'hide', 'remove'],
+  bar: ['rename', 'shape', 'bend', 'arch', 'split', 'extend', 'section', 'cap', 'plate', 'hole', 'sleeve', 'finish', 'made', 'double', 'group', 'hide', 'remove'],
+  flat: ['rename', 'shape', 'round-all', 'hole', 'slot', 'edge-holes', 'fold', 'edge-up', 'solid', 'finish', 'made', 'double', 'mirror', 'hide', 'remove'],
   hole: ['rename', 'hole-kind', 'double', 'around', 'repeat', 'mirror', 'remove'],
   form: ['rename', 'shape', 'section', 'finish', 'made', 'double', 'mirror', 'hide', 'remove'],
-  many: ['fix', 'group', 'ungroup', 'rename', 'op-cut', 'op-add', 'op-keep', 'tie', 'join', 'even', 'mirror', 'finish', 'made', 'hide', 'only', 'remove'],
+  many: ['fix', 'gusset', 'brace', 'infill', 'round-corner', 'group', 'ungroup', 'rename', 'op-cut', 'op-add', 'op-keep', 'tie', 'join', 'even', 'mirror', 'finish', 'made', 'hide', 'only', 'remove'],
   none: ['paste', 'bar', 'plate', 'hole', 'mine', 'finish', 'colour', 'all', 'show', 'unlock', 'guide-x', 'guide-y', 'comment', 'fit'],
 };
 export function shortList(kit: Kit, all: Command[]): Command[] {
@@ -371,7 +375,7 @@ export function shortList(kit: Kit, all: Command[]): Command[] {
 export function everyCommand(kit: Kit): Command[] {
   const plate = { type: 'shape', view: 'front', shape: 'square', x: 0, y: 0, z: 3, w: 200, h: 100, t: 5 } as const;
   const bar = { type: 'bar', view: 'front', y: 500, z: 20, turn: 0, length: 400, size: 40 } as const;
-  const edits: Edits = { items: [{ ...plate, id: '+1', like: 'c' }, { ...plate, id: '+2', path: [[[0, 0, 0.3, 5], [1, 0, 0, 0], [1, 1, 0, 0], [0, 1, 0, 0]]], shape: 'own', x: 300 }, { ...bar, id: '+3', x: 0 }, { ...bar, id: '+4', x: 400 }, { ...plate, id: '+5', shape: 'circle', w: 20, h: 20, cut: true }, newForm('path', 'front', 900, 0, 30)].map((item, i) => ({ ...item, id: `+${i + 1}` }) as Item), more: { groups: { '+3': 'g', '+4': 'g' }, hidden: { '+5': 1 }, looks: { all: { f: 'galvanised' } }, rules: { '+1.x': '0' }, dims: {}, guides: {}, welds: {}, steps: {}, ops: { '+1': { op: 'cut', with: ['+2'] } } } };
+  const edits: Edits = { items: [{ ...plate, id: '+1', like: 'c' }, { ...plate, id: '+2', path: [[[0, 0, 0.3, 5], [1, 0, 0, 0], [1, 1, 0, 0], [0, 1, 0, 0]]], shape: 'own', x: 300 }, { ...bar, id: '+3', x: 0 }, { ...bar, id: '+4', x: 400 }, { ...plate, id: '+5', shape: 'circle', w: 20, h: 20, cut: true }, newForm('path', 'front', 900, 0, 30)].map((item, i) => ({ ...item, id: `+${i + 1}` }) as Item), more: { groups: { '+3': 'g', '+4': 'g' }, hidden: { '+5': 1 }, looks: { all: { f: 'galvanised' } }, joints: {}, rules: { '+1.x': '0' }, dims: {}, guides: {}, welds: {}, steps: {}, ops: { '+1': { op: 'cut', with: ['+2'] } } } };
   const model = findModel('own')!;
   const base: Kit = { ...kit, edits, drawing: draw(model, startSizes(model), 1, undefined, edits), node: null, edge: null, face: null, spot: null, shaping: null, locked: ['x'], clip: true, can: 'change', can_undo: true, can_redo: true, tab: '3D', mine: [{ name: '', items: [] }] };
   const out = new Map<string, Command>();

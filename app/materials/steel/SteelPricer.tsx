@@ -1,6 +1,6 @@
 'use client';
 
-import { linksFor } from '../../lib/draw/basket';
+import { checksIn, linksFor } from '../../lib/draw/basket';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Field } from '../../request/parts';
@@ -190,7 +190,8 @@ export default function SteelPricer() {
 
   // Links to any drawings in the list go in the note, so the workshop sees where holes and shapes go.
   const links = restored && atDetails ? linksFor(lines) : [];
-  const notes = links.length ? `${customer.notes.slice(0, 1980 - links.join(' ').length)}\nDrawing: ${links.join(' ')}`.trim() : customer.notes;
+  const drawn = links.length ? [checksIn(lines) && `Check before cutting: ${checksIn(lines)}`, `Drawing: ${links.join(' ')}`].filter(Boolean).join('\n') : '';
+  const notes = drawn ? `${customer.notes.slice(0, Math.max(0, 1980 - drawn.length))}\n${drawn}`.trim() : customer.notes;
 
   const askForDelivery = async () => {
     const reference = makeReference('QD');

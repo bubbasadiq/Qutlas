@@ -1,12 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { partRects } from '../lib/draw/edit';
 import type { Drawing, Edits } from '../lib/draw/models';
 import { newKeyIn, put, type Swing } from '../lib/draw/more';
 import { fieldNames, splitKey, valueOf, type Field as RuleField } from '../lib/draw/rules';
 import { shownIn } from '../lib/draw/sums';
 import { Field } from '../request/parts';
+import type { About } from '../lib/draw/kernel';
 import { askKernel } from './ask-kernel';
 import Dialog from './Dialog';
 import { sayRule } from './Inspect';
@@ -73,4 +74,14 @@ export function Swings({ drawing, edits, change, ids, angles, setAngles }: Omit<
       {ids.length > 0 && !list.some(([, one]) => ids.every((id) => one.ids.includes(id))) && <div className="draw-switch" role="group" aria-label="Hinged on">{(Object.keys(hangs) as (keyof typeof hangs)[]).map((side) => <button key={side} type="button" onClick={() => add(side)}>{hangs[side]}</button>)}</div>}
     </div>
   );
+}
+
+// What it weighs, how much there is to paint, and where it balances.
+export function Weighing({ drawing, ids, units, onClose }: { drawing: Drawing; ids: string[]; units: number; onClose: () => void }) {
+  const unit = useUnit();
+  const [found, setFound] = useState<About | null | undefined>(undefined);
+  useEffect(() => { let gone = false; void askKernel('about', { drawing, ids }).then((about) => { if (!gone) setFound(about); }); return () => { gone = true; }; }, [drawing, ids]);
+  const kg = drawing.pieces.reduce((sum, piece) => { const mine = drawing.solids.filter((solid) => solid.piece === piece.key); const all = new Set(mine.map((solid) => solid.part)); const some = [...all].filter((part) => !ids.length || ids.includes(part ?? '')); return sum + (all.size ? (piece.kg * piece.quantity * some.length) / all.size : ids.length ? 0 : piece.kg * piece.quantity); }, 0) / units;
+  const rows: [string, string][] = found ? [['Weight', `${kg >= 100 ? Math.round(kg) : Math.round(kg * 10) / 10} kg`], ['Surface to paint', `${Math.round(found.m2 * 100) / 100} m²`], ['Solid volume', `${Math.round(found.cm3).toLocaleString('en-GB')} cm³`], ['Balances at, from the left', `${shownIn(Math.round(found.at[0]), unit)} ${unit}`], ['From the floor', `${shownIn(Math.round(found.at[1]), unit)} ${unit}`], ['From the front', `${shownIn(Math.round(found.at[2]), unit)} ${unit}`]] : [];
+  return <Dialog title={ids.length ? (ids.length === 1 ? labelIn(drawing, ids[0]) : `${ids.length} pieces`) : 'All of it'} onClose={onClose}>{found ? <table className="draw-table"><tbody>{rows.map(([name, value]) => <tr key={name}><th scope="row">{name}</th><td>{value}</td></tr>)}</tbody></table> : <p role="status">{found === undefined ? 'Working it out.' : 'This device cannot work that out.'}</p>}</Dialog>;
 }

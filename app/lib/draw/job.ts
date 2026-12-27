@@ -235,7 +235,7 @@ export class Job {
     const way = (p: Vec) => minus(worldAt(item, p[0], p[1], p[2]), o);
     const kg = (body.mm3 * stuff[material].kgPerM3) / 1e9;
     for (const check of body.checks) if (!this.checks.includes(`${label}: ${check}`)) this.checks.push(`${label}: ${check}`);
-    if (item.m && !isMetal(item.m) && ['path', 'ring', 'roll', 'fold'].includes(item.form) && body.profile?.kind !== 'timber') this.checks.push(`${label}: only metal bends, so it is drawn in steel.`);
+    if (item.m && !isMetal(item.m) && ['path', 'ring', 'spiral', 'roll', 'fold'].includes(item.form) && body.profile?.kind !== 'timber') this.checks.push(`${label}: only metal bends, so it is drawn in steel.`);
     const drilled = bought.includes(item.form) ? null : this.drilled(part, body, place);
     const bites = drilled?.bites;
     let key: string;

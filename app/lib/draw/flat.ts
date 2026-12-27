@@ -34,7 +34,7 @@ export function flatten(spec: Spec): Flat {
 export function raise(flat: Flat): Spec {
   const under = (start: string) => Object.entries(flat).filter(([key]) => key.startsWith(start)).map(([key, value]) => [key.slice(start.length), value] as const);
   const some = <T>(list: T[]) => (list.length ? list : undefined);
-  const edits = { made: Object.fromEntries(under('made.')), gone: under('gone.').map(([id]) => id), moved: Object.fromEntries(under('moved.')) as Record<string, Move>, items: under('item.').map(([, item]) => item as Item) };
+  const edits = { made: Object.fromEntries(under('made.')), gone: under('gone.').map(([id]) => id), moved: Object.fromEntries(under('moved.')) as Record<string, Move>, items: under('item.').map(([, item]) => item as Item).sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1))) }; // in the order they were made, so every screen lists them the same
   const more: Record<string, Record<string, unknown>> = {};
   for (const [key, value] of under('more.')) { const at = key.indexOf('.'); (more[key.slice(0, at)] ??= {})[key.slice(at + 1)] = value; }
   const replies = under('reply.');
