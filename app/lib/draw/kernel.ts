@@ -144,3 +144,48 @@ export function checkFile(bytes: ArrayBuffer): Checked | null {
     });
   } catch { return null; }
 }
+
+// What a cut across the whole drawing shows: the metal of each piece where the knife went, as seen from the front, the side or above.
+export type Cross = { part?: string; material: Solid['material']; loops: [number, number][][] }[];
+export function crossOf({ drawing, axis, at }: { drawing: Drawing; axis: 0 | 1 | 2; at: number }): Cross | null { // at: in mm of the drawing
+  if (!engine) return null;
+  // The way through becomes up, so the kernel's own slice can do it. Columns of a 4 by 4.
+  const turn = ([[0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 0, 1], [1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1], [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]] as const)[axis];
+  try {
+    return realOf(drawing).flatMap((solid) => { const { lo, hi } = reachOf(solid); if (lo[axis] >= at || hi[axis] <= at) return []; return using((keep) => { const loops = keep(keep(kept(solid).transform([...turn])).slice(axis === 2 ? -at : at)).toPolygons().map((loop) => loop.map(([x, y]): [number, number] => [x, y])); return loops.length ? [{ part: solid.part, material: solid.material, loops }] : []; }); });
+  } catch { return null; }
+}
+
+// Swings some pieces about a line and says how far they get before they hit something, in degrees.
+export function swingOf({ drawing, ids, at, axis, to }: { drawing: Drawing; ids: string[]; at: Vec; axis: 0 | 1 | 2; to: number }): { free: number; hits?: string } | null {
+  if (!engine) return null;
+  try {
+    return using((keep) => {
+      const all = realOf(drawing);
+      const moving = all.filter((solid) => ids.includes(solid.part ?? ''));
+      const still = all.filter((solid) => !ids.includes(solid.part ?? ''));
+      if (!moving.length || !still.length) return { free: Math.abs(to) };
+      const M = engine!.Manifold;
+      const leaf = keep(keep(M.union(moving.map((solid) => kept(solid)))).translate([-at[0], -at[1], at[2]]));
+      const touch = (angle: number, solid: Solid) => { const turned = keep(keep(leaf.rotate([axis === 0 ? -angle : 0, axis === 1 ? -angle : 0, axis === 2 ? angle : 0])).translate([at[0], at[1], -at[2]])); const both = keep(turned.intersect(kept(solid))); return both.isEmpty() ? 0 : both.volume(); };
+      const start = still.map((solid) => touch(0, solid)); // hinges already overlap a little
+      const steps = Math.max(4, Math.ceil(Math.abs(to) / 5));
+      for (let i = 1; i <= steps; i += 1) {
+        const angle = (to * i) / steps;
+        const hit = still.findIndex((solid, j) => touch(angle, solid) > start[j] + 300);
+        if (hit >= 0) return { free: Math.abs((to * (i - 1)) / steps), hits: drawing.parts.find((part) => part.id === still[hit].part)?.label ?? still[hit].label };
+      }
+      return { free: Math.abs(to) };
+    });
+  } catch { return null; }
+}
+// How far a pin needs to turn a point about a line, in the drawing's own space.
+export function turnedAbout(p: Vec, at: Vec, axis: 0 | 1 | 2, degrees: number): Vec {
+  const [i, j] = ([[1, 2], [2, 0], [0, 1]] as const)[axis];
+  const a = (degrees * Math.PI) / 180;
+  const out: Vec = [...p];
+  const [x, y] = [p[i] - at[i], p[j] - at[j]];
+  out[i] = at[i] + x * Math.cos(a) - y * Math.sin(a);
+  out[j] = at[j] + x * Math.sin(a) + y * Math.cos(a);
+  return out;
+}

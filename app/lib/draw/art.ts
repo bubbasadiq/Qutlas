@@ -288,7 +288,7 @@ export function viewSize(drawing: Drawing, view: View): Point {
 }
 
 // One flat view, to scale, with its overall sizes and, from the front, the height of each level.
-export function viewArt(drawing: Drawing, view: View, box: Box, size: number, fixed?: number, tags: { x: number; y: number; n: number }[] = []): Art[] {
+export function viewArt(drawing: Drawing, view: View, box: Box, size: number, fixed?: number, tags: { x: number; y: number; n: number }[] = [], also?: (place: (p: Point) => Point) => Art[]): Art[] {
   if (!drawing.solids.length) return [];
   const { min, max } = boundsOf(drawing);
   const [realW, realH] = viewSize(drawing, view);
@@ -311,6 +311,7 @@ export function viewArt(drawing: Drawing, view: View, box: Box, size: number, fi
     const [x, y] = [x0 + (tag.x - min[h]) * scale, y0 + (max[v] - tag.y) * scale];
     art.push({ k: 'circle', x, y, r: size * 0.72, fill: ink.dim }, { k: 'text', x, y: y + size * 0.3, s: String(tag.n), size: size * 0.8, anchor: 'middle', bold: true, fill: '#ffffff' });
   }
+  if (also) art.push(...also(([x, y]) => [x0 + (x - min[h]) * scale, y0 + (max[v] - y) * scale]));
   for (const level of levels) {
     const y = y0 + (realH - level) * scale;
     const x = x0 + realW * scale;

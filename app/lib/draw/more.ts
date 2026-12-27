@@ -27,6 +27,7 @@ export type More = {
   welds?: Record<string, Weld>;
   swings?: Record<string, Swing>;
   steps?: Record<string, Step>;
+  close?: Record<string, { view: View; x: number; y: number; r: number }>; // spots drawn bigger on a page of their own
   sheet?: Record<string, string>; // the title block
 };
 export type MapName = keyof More;
@@ -60,6 +61,7 @@ const checks: { [K in MapName]-?: (one: never) => boolean } = {
   welds: (one: Weld) => text(one?.a, 60) && text(one.b, 60) && ['fillet', 'butt', 'spot'].includes(one.kind) && num(one.size, 50) && one.size > 0,
   swings: (one: Swing) => ids(one?.ids) && Array.isArray(one.at) && one.at.length === 3 && one.at.every((n) => num(n)) && [0, 1, 2].includes(one.axis) && num(one.to, 360),
   steps: (one: Step) => num(one?.at, 1e7) && ids(one.ids) && (one.words === undefined || (typeof one.words === 'string' && one.words.length <= 200)),
+  close: (one: { view: View; x: number; y: number; r: number }) => view(one?.view) && num(one.x) && num(one.y) && num(one.r, 5000) && one.r >= 5,
   sheet: (one: unknown) => text(one, 120),
 };
 export const mapNames = Object.keys(checks) as MapName[];

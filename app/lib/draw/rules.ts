@@ -26,7 +26,7 @@ function write(edits: Edits, item: Item, field: Field, value: number): Edits {
   if (['w', 'h', 't', 'length'].includes(field) && n < 0.5) return edits;
   if (item.type === 'form' && (field === 'w' || field === 'h')) return setForm(edits, item.id, grown(item, field === 'w' ? n : item.w, field === 'h' ? n : item.h));
   if (item.type === 'form' && (field === 't' || field === 'length')) return edits;
-  return setItem(edits, item.id, { [field]: n } as Partial<Item>);
+  return setItem(edits, item.id, (item.type === 'shape' && item.shape === 'circle' && field === 'w' ? { w: n, h: n } : { [field]: n }) as Partial<Item>);
 }
 
 // broken: rules that cannot be worked out. circling: rules that chase each other and never settle.
