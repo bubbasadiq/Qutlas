@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { ChangeEvent, useRef, useState } from 'react';
 import { acceptAttribute } from './lib/files';
+import { readRequest } from './lib/draw/read';
 import { setPendingFiles } from './lib/pending-files';
 import { routeBrief } from './lib/route-brief';
 import { PaperIcon } from './request/parts';
@@ -17,13 +18,15 @@ export default function HomeRequirement() {
   const go = () => {
     setPendingFiles(files);
     const brief = text.trim();
-    router.push(`${routeBrief(brief)}${brief ? `?brief=${encodeURIComponent(brief)}` : ''}`);
+    // Something we can draw goes straight to a drawing. A file means there is one already, so that goes to the team.
+    const page = !files.length && readRequest(brief).kind === 'drawn' ? '/draw' : routeBrief(brief);
+    router.push(`${page}${brief ? `?brief=${encodeURIComponent(brief)}` : ''}`);
   };
 
   return (
     <form className="home-ask" onSubmit={(event) => { event.preventDefault(); go(); }}>
       <label htmlFor="requirement" className="sr-only">Describe what you need</label>
-      <textarea id="requirement" rows={2} value={text} onChange={(event) => setText(event.target.value)} placeholder="Hold 200kg. Never rust." />
+      <textarea id="requirement" rows={2} value={text} onChange={(event) => setText(event.target.value)} placeholder="Table, 1.2m by 600mm, 750 high" />
       <div className="home-ask-actions">
         <input ref={input} type="file" multiple hidden accept={acceptAttribute} onChange={(event: ChangeEvent<HTMLInputElement>) => { setFiles([...files, ...Array.from(event.currentTarget.files ?? [])]); event.currentTarget.value = ''; }} />
         <button type="button" className="home-ask-attach" onClick={() => input.current?.click()}><PaperIcon />{files.length ? `${files.length} ${files.length === 1 ? 'file' : 'files'} added` : 'Drawing or photo'}</button>

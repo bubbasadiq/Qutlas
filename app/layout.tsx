@@ -5,7 +5,6 @@ import '@fontsource-variable/mona-sans/wdth.css';
 import { getMenu, shopConfigured, shopHref } from './lib/shopify';
 import { departmentsFrom } from './shop/components';
 import { ShopifyCartProvider } from './shop/ShopifyCart';
-import './design/design.css';
 import './site.css';
 
 export const metadata: Metadata = {
