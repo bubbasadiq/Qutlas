@@ -1,8 +1,9 @@
 import type { Person } from './person.ts';
+import type { Post } from './post.ts';
 import type { Room } from './room.ts';
 
 type Limit = { limit: (options: { key: string }) => Promise<{ success: boolean }> };
-export type Env = { PERSON: DurableObjectNamespace<Person>; ROOM: DurableObjectNamespace<Room>; CODE_LIMIT?: Limit; MAKE_LIMIT?: Limit; RESEND_API_KEY?: string; MAIL_URL?: string; FROM_EMAIL?: string; ALLOWED_ORIGINS?: string };
+export type Env = { PERSON: DurableObjectNamespace<Person>; ROOM: DurableObjectNamespace<Room>; POST: DurableObjectNamespace<Post>; CODES_A_DAY?: string; CODE_LIMIT?: Limit; MAKE_LIMIT?: Limit; RESEND_API_KEY?: string; MAIL_URL?: string; FROM_EMAIL?: string; ALLOWED_ORIGINS?: string };
 
 export type Can = 'change' | 'note' | 'look';
 export const rank: Record<Can, number> = { look: 0, note: 1, change: 2 };

@@ -127,7 +127,7 @@ export class Live {
   point(hand: Hand | null) {
     if (this.seen.people.length < 2) return;
     this.hand = hand;
-    this.timers.hand ??= window.setTimeout(() => { this.timers.hand = undefined; if (this.hand !== undefined) this.send(JSON.stringify({ at: this.hand })); this.hand = undefined; }, 250);
+    this.timers.hand ??= window.setTimeout(() => { this.timers.hand = undefined; if (this.hand !== undefined) this.send(JSON.stringify({ at: this.hand })); this.hand = undefined; }, 250 + 40 * this.seen.people.length);
   }
   relinked(links: Record<Can, string>) { this.show({ links }); }
   callMe(name: string) { if (name && name !== this.name) { this.name = name; this.send(JSON.stringify({ name })); } }

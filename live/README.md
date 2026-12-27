@@ -9,12 +9,16 @@ Runs at `live.qutlas.com`, apart from the order server, so nothing here can stop
 
 ## Switch it on
 
-1. Resend: move to a paid plan first. Codes use the same email allowance as orders, and the free one is 100 a day.
-2. Merge. GitHub deploys it with the same Cloudflare secrets as the order server. Or by hand: `pnpm exec wrangler deploy -c live/wrangler.toml`,
+1. Nothing to pay for yet. On the free plans 40 people a day can be sent a sign-in code (`CODES_A_DAY`), which leaves the rest of the email
+   allowance to orders. Someone signed in stays so for 90 days, and guests need no code.
+2. Merge. GitHub deploys it with the same Cloudflare secrets as the order server. If GitHub cannot, let Cloudflare do it: Workers, Create,
+   import this repository, name it `qutlas-live`, deploy command `npx wrangler deploy -c live/wrangler.toml`. Or by hand: `pnpm exec wrangler deploy -c live/wrangler.toml`,
    then `pnpm exec wrangler secret put RESEND_API_KEY -c live/wrangler.toml`.
 3. Open `https://live.qutlas.com/health`. It should say `"ok":true,"email":true`.
 4. Give the site `NEXT_PUBLIC_LIVE_URL=https://live.qutlas.com`: the variable `LIVE_URL` on GitHub, or a line in `.env.production` when Cloudflare
    builds the site. Until then nothing about accounts shows.
+
+When the free Cloudflare allowance for a day runs out, people carry on drawing on their own device, and their changes go up once it is back.
 
 To switch it off, take that away and rebuild. Drawings stay on people's devices and online.
 

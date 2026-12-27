@@ -4,6 +4,7 @@ import type { Patch } from '../../app/lib/draw/flat.ts';
 import { words, type Env } from './shared.ts';
 
 export { Person } from './person.ts';
+export { Post } from './post.ts';
 export { Room } from './room.ts';
 
 class Problem extends Error { constructor(readonly status: number, message: string) { super(message); } }
@@ -58,6 +59,7 @@ async function route(request: Request, env: Env, url: URL, cors: Record<string, 
     const stub = env.PERSON.get(env.PERSON.idFromName(email));
     const code = await stub.code();
     if (!code) throw new Problem(429, 'We just sent one. Check your email, or wait a minute.');
+    if (!(await env.POST.get(env.POST.idFromName('post')).take())) { await stub.uncode(); throw new Problem(429, 'No more codes can be sent today. Try again tomorrow. Your drawings are still on this device.'); }
     try { await mail(env, email, code); } catch (error) { await stub.uncode(); throw error; }
     return json({ ok: true }, 200, cors);
   }

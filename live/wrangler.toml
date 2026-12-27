@@ -7,6 +7,8 @@ routes = [{ pattern = "live.qutlas.com", custom_domain = true }]
 
 [vars]
 FROM_EMAIL = "Qutlas <orders@qutlas.com>"
+# Sign-in codes sent in a day. The free email plan is 100 for everything, and orders come first. On a paid plan make it "0", no limit.
+CODES_A_DAY = "40"
 ALLOWED_ORIGINS = "https://qutlas.com,https://www.qutlas.com"
 
 # Secret, never written here: RESEND_API_KEY
@@ -19,9 +21,13 @@ class_name = "Person"
 name = "ROOM"
 class_name = "Room"
 
+[[durable_objects.bindings]]
+name = "POST"
+class_name = "Post"
+
 [[migrations]]
 tag = "v1"
-new_sqlite_classes = ["Person", "Room"]
+new_sqlite_classes = ["Person", "Room", "Post"]
 
 # Sign-in codes asked for from one internet connection. A whole class can share one, so it is not tight.
 [[ratelimits]]

@@ -15,6 +15,7 @@ type Said = { patch?: Patch; at?: unknown; card?: unknown; keep?: { name?: unkno
 
 export class Room extends DurableObject<Env> {
   sql = this.ctx.storage.sql;
+  listing = false; // everyone's list is due an update
   pace = new Map<WebSocket, { left: number; at: number }>();
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -102,18 +103,19 @@ export class Room extends DurableObject<Env> {
     if (said.patch && typeof said.patch === 'object' && !Array.isArray(said.patch)) {
       const allowed = me.can === 'change' || (me.can === 'note' && Object.keys(said.patch).every(aboutComments));
       const wrong = allowed ? this.write(said.patch) : 'not allowed';
+      // The store could not take it, for example past a day's free allowance. The line closes and the change stays on their device to go up later.
+      if (wrong === 'failed') { socket.close(4029, 'Later'); return; }
       if (wrong) { socket.send(JSON.stringify({ no: wrong, state: this.state(), n: Number(this.get('n')) })); return; }
       // Numbered, so a screen that misses one knows it.
       const n = Number(this.get('n')) + 1;
       this.set('n', String(n));
       socket.send(JSON.stringify({ ok: 1, n }));
       this.others(socket, { patch: said.patch, n });
-      this.set('at', String(now()));
-      if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + 60000);
+      if (!this.listing) { this.listing = true; this.set('at', String(now())); if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + 60000); }
     }
     if (said.at !== undefined && JSON.stringify(said.at).length < 2000) this.others(socket, { at: said.at, seat: me.seat });
     if (typeof said.name === 'string') { socket.serializeAttachment({ ...me, name: words(said.name, 40) }); this.people(); }
-    if (me.can === 'change' && typeof said.card === 'string') { const [title, link] = [words(said.card.split('\n')[0], 60), said.card.split('\n')[1] ?? '']; this.set('title', title); this.set('card', link.length < 24000 ? link : ''); }
+    if (me.can === 'change' && typeof said.card === 'string') { const [title, link] = [words(said.card.split('\n')[0], 60), said.card.split('\n')[1] ?? '']; this.set('title', title); this.set('card', link.length < 24000 ? link : ''); this.set('told', ''); }
     if (me.can === 'change' && said.keep && typeof said.keep.link === 'string' && said.keep.link.length < mostValue) {
       this.sql.exec('INSERT INTO versions (at, name, link) VALUES (?, ?, ?)', now(), words(said.keep.name, 80) || 'Saved', said.keep.link);
       this.sql.exec('DELETE FROM versions WHERE n <= (SELECT MAX(n) FROM versions) - ?', mostVersions);
@@ -135,7 +137,7 @@ export class Room extends DurableObject<Env> {
     await Promise.all(all.filter((one) => !only || one.person === only).map((one) => this.env.PERSON.get(this.env.PERSON.idFromString(one.person)).list({ room: this.ctx.id.toString(), title, at, can: one.can, mine: one.person === owner, link }).catch(() => {})));
     if (!only) this.set('told', `${title}${at}`);
   }
-  async alarm() { if (!this.made()) return; if (this.get('gone')) await this.erase(); else await this.tell(); }
+  async alarm() { this.listing = false; if (!this.made()) return; if (this.get('gone')) await this.erase(); else await this.tell(); }
 
   // Old links stop working and everyone who came by one is out.
   async relink(person: string) {
