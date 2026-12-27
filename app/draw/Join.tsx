@@ -3,9 +3,10 @@
 import { useMemo, useState } from 'react';
 import { shift } from '../lib/draw/edit';
 import { fixings, processes, runs, waysToJoin, whyNot, type FixingId, type Kind, type Run } from '../lib/draw/fixings';
-import { manyFor, pairsIn, sizeFor } from '../lib/draw/joinery';
+import { manyFor, pairsIn, planJoints, sizeFor } from '../lib/draw/joinery';
 import type { Drawing, Edits } from '../lib/draw/models';
 import { newKeyIn, put, type Fix } from '../lib/draw/more';
+import { formatNaira, joiningCharge } from '../lib/steel';
 import { Field } from '../request/parts';
 import Dialog from './Dialog';
 import JointPicture from './JointPicture';
@@ -41,18 +42,23 @@ export default function Join({ drawing, edits, ids, start, change, onClose }: Wo
   const here = Object.entries(joints ?? {}).filter(([, one]) => pairs.some((pair) => [one.a, one.b].every((id) => id === pair.a || id === pair.b)));
   const pick = (id: FixingId) => { setHow(id); setSet(id === from?.how ? from : { run: set.run, by: set.by }); };
   const move = () => { const { shift: by } = meets[0]; change(shift(edits, [pairs[0].b], 'front', ...(by.map((n) => Math.round(n * 100) / 100) as [number, number, number])), apart ? 'Brought them together' : 'Let one into the other'); };
-  const join = () => {
-    if (!how || !fixing || !first) return;
-    let next = edits;
-    for (const pair of fit) {
-      const by = fixing.kind === 'Weld' && !['spot', 'seam', 'stud'].includes(how) ? (set.by && processes(pair.meets[0].a.m, pair.meets[0].b.m).includes(set.by) ? set.by : processes(pair.meets[0].a.m, pair.meets[0].b.m)[0]) : undefined;
+  // The drawing with these joints in it, and what they add to the price.
+  const made = (): Edits | null => {
+    if (!how || !fixing || !first) return null;
+    return fit.reduce((next, pair) => {
+      const { m: one } = pair.meets[0].a;
+      const { m: two } = pair.meets[0].b;
+      const can = processes(one, two);
+      const by = fixing.kind === 'Weld' && !['spot', 'seam', 'stud'].includes(how) ? (set.by && can.includes(set.by) ? set.by : can[0]) : undefined;
       const fix: Fix = { a: pair.a, b: pair.b, how, ...(fixing.sizes ? { size: set.size ?? sizeFor(how, pair.meets[0]) } : {}), ...(fixing.many && set.n ? { n: set.n } : {}), ...(fixing.many && set.edge ? { edge: set.edge } : {}), ...(fixing.run ? { run: set.run && fixing.run.includes(set.run) ? set.run : fixing.run[0] } : {}), ...(by ? { by } : {}), ...(set.flip ? { flip: 1 as const } : {}), ...(set.flush ? { flush: 1 as const } : {}) };
-      const same = start ?? Object.entries(next.more?.joints ?? {}).find(([, one]) => one.how === how && [one.a, one.b].every((id) => id === pair.a || id === pair.b))?.[0];
-      next = put(next, 'joints', same ?? newKeyIn(next.more?.joints, 'j'), fix);
-    }
-    change(next, `${fixing.name} joint`);
-    onClose();
+      const same = start ?? Object.entries(next.more?.joints ?? {}).find(([, each]) => each.how === how && [each.a, each.b].every((id) => id === pair.a || id === pair.b))?.[0];
+      return put(next, 'joints', same ?? newKeyIn(next.more?.joints, 'j'), fix);
+    }, edits);
   };
+  const ready = made();
+  const charge = ready && planJoints(drawing, Object.fromEntries(Object.entries(ready.more?.joints ?? {}).filter(([key, one]) => one !== joints?.[key]))).charge;
+  const price = charge && !charge.other ? joiningCharge(charge) : 0;
+  const join = () => { if (!ready || !fixing) return; change(ready, `${fixing.name} joint`); onClose(); };
   const sides = first && (['through', 'tapped', 'into'].includes(fixing!.makes) ? (first.how === 'face' ? ['Goes in from', first.over.label, first.under.label] : null) : fixing!.makes === 'halving' ? ['Cut from the front of', first.a.label, first.b.label] : fixing!.makes === 'tongue' ? ['Tongue on', first.edge.label, first.face.label] : null);
   const title = from ? 'Change the joint' : ids.length > 2 ? `Join ${ids.length} pieces` : 'Join';
 
@@ -78,6 +84,7 @@ export default function Join({ drawing, edits, ids, start, change, onClose }: Wo
               {sides && <Field label={sides[0]}><select value={set.flip ? '1' : ''} onChange={(event) => setSet({ ...set, flip: event.target.value ? 1 : undefined })}><option value="">{sides[1]}</option><option value="1">{sides[2] === sides[1] ? 'The other one' : sides[2]}</option></select></Field>}
             </div>}
             {first && pairs.length > 1 && fit.length < pairs.length && <p>Suits {fit.length} of the {pairs.length} places. The rest are left as they are.</p>}
+            {first && <p className="joint-price">{price ? `${formatNaira(price)}, VAT included.` : 'We price this one.'}</p>}
             <button type="button" className="primary-button" disabled={!first} onClick={join}>{from ? 'Change it' : fit.length > 1 ? `Join ${fit.length} places` : 'Join them'}</button>
           </div>
         )}

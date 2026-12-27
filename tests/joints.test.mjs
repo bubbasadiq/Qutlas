@@ -8,6 +8,9 @@ import { carved, fitOf, loadKernel } from '../app/lib/draw/kernel.ts';
 import { fromQuery, toQuery } from '../app/lib/draw/link.ts';
 import { draw, findModel, startSizes } from '../app/lib/draw/models.ts';
 import { put } from '../app/lib/draw/more.ts';
+import { costCheck, orderText, parseOrder } from '../app/lib/steel-order.ts';
+import { steelRates } from '../app/lib/steel-rates.ts';
+import { joiningCharge, quoteOrder } from '../app/lib/steel.ts';
 
 await loadKernel();
 const own = findModel('own');
@@ -119,4 +122,39 @@ test('three pieces join where they touch, gaps are told, and links keep joints',
   const bad = { ...spec, edits: { items, more: { joints: { x: { a: '+1', b: '+1', how: 'fillet' }, y: { a: '+1', b: '+3', how: 'toString' }, z: { a: '+1', b: '+3', how: 'pop', n: -4 } } } } };
   assert.equal(fromQuery(new URLSearchParams(toQuery(bad))).edits.more, undefined);
   assert.equal(remove(put(spec.edits, 'joints', 'j2', { a: '+2', b: '+3', how: 'epoxy' }), ['+3']).more, undefined);
+});
+
+test('joining is charged at the set rates, once, with only VAT on top', () => {
+  assert.deepEqual(steelRates.joining, { weldPerMetre: 200, perRivet: 150, perBoltHole: 150, perWoodJoint: 150 });
+  const plates = sheets.lap('steel', 3);
+  const plain = make(plates);
+  const bolted = make(plates, { j: { a: '+1', b: '+2', how: 'bolt', size: 8, n: 4 } });
+  assert.deepEqual(bolted.charge, { weld: 0, rivets: 0, holes: 8, wood: 0, other: 0 });
+  assert.deepEqual(bolted.pieces.filter((one) => one.line).map((one) => one.line), plain.pieces.map((one) => one.line), 'the holes are not charged again as cutting');
+  const riveted = make(plates, { j: { a: '+1', b: '+2', how: 'pop', n: 6 } });
+  assert.deepEqual(riveted.charge, { weld: 0, rivets: 6, holes: 0, wood: 0, other: 0 });
+  const tube = make(bars.tee('steel'), { j: { a: '+1', b: '+2', how: 'fillet', size: 3, run: 'round' } });
+  assert.equal(tube.charge.weld, 200, 'all round a 50mm tube');
+  assert.equal(make(timber.tee(), { j: { a: '+1', b: '+2', how: 'tenon' } }).charge.wood, 1);
+  for (const how of ['vee', 'epoxy']) assert.equal(make(sheets.edges('steel', 12), { j: { a: '+1', b: '+2', how } }).charge.other, 1, `${how} has no rate`);
+  const three = draw(own, startSizes(own), 3, undefined, { items: plates, more: { joints: { j: { a: '+1', b: '+2', how: 'pop', n: 6 } } } });
+  assert.equal(three.charge.rivets, 18);
+
+  const steel = plain.pieces.map((one) => one.line);
+  const options = { primer: false, delivery: 'collect', shared: true };
+  const now = new Date('2026-12-28T09:00:00Z');
+  const joining = { type: 'joining', weld: 5000, rivets: 10, holes: 8, wood: 0, quantity: 1 };
+  const [without, with_] = [quoteOrder(steel, options, now), quoteOrder([...steel, joining], options, now)];
+  assert.equal(joiningCharge(joining), 3980); // (1,000 + 1,500 + 1,200) and 7.5%, to the next 5
+  assert.equal(with_.lines.at(-1).charged, 3980);
+  assert.equal(with_.lines.reduce((sum, one) => sum + one.charged, 0), with_.total);
+  assert.ok(with_.total - without.total >= 3980 && with_.total - without.total < 4300, `${with_.total - without.total}, with the card fee`);
+  assert.ok(with_.readyDate > without.readyDate);
+  assert.ok(quoteOrder([joining], options, now).errors.length);
+  const customer = { name: 'Ada', email: 'a@b.co', phone: '08012345678', address: 'x', notes: '' };
+  assert.deepEqual(parseOrder({ lines: [...steel, joining], options, customer }).lines, [...steel, joining]);
+  assert.equal(parseOrder({ lines: [{ ...joining, weld: -5 }], options, customer }), null);
+  assert.equal(parseOrder({ lines: [{ ...joining, quantity: 2 }], options, customer }), null);
+  assert.match(orderText(with_, options, 'QS-1'), /Joining, as drawn: 5m of weld, 10 rivets, 8 bolt holes\. ₦3,980/);
+  assert.match(costCheck(with_), /joining ₦3,700/);
 });

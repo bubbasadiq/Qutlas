@@ -121,7 +121,12 @@ export function pairsIn(drawing: Drawing, ids: string[]): { a: string; b: string
 // What the joints do to one piece.
 export type Work = { add: Loop[]; cut: Loop[]; holes: Hole[]; less: Solid[]; more: Solid[]; words: string[]; grown: number; own: boolean }; // add, cut and holes lie on the face of a board, from its corner. grown: how much longer a bar is cut. own: it no longer costs what a plain one does
 export type Joined = { key: string; how: FixingId; a: string; b: string; words: string; trouble: string; drawn: boolean };
-export type Plan = { work: Map<string, Work>; fixed: Solid[]; joined: Joined[]; buy: { label: string; size: string; n: number; kg: number }[] };
+// What is paid for by the rate: mm of weld, rivets, holes for bolts and joints cut in wood. other: joints the team prices.
+export type Charge = { weld: number; rivets: number; holes: number; wood: number; other: number };
+export type Plan = { work: Map<string, Work>; fixed: Solid[]; joined: Joined[]; charge: Charge; buy: { label: string; size: string; n: number; kg: number; extra?: 'in' | 'out' }[] };
+const bolted: FixingId[] = ['bolt', 'csk', 'coachbolt'];
+const prepared: FixingId[] = ['vee', 'doublevee', 'bevel', 'ugroove']; // edges are ground first, so more than a plain weld
+const rated = (how: FixingId) => bolted.includes(how) || fixings[how].kind === 'Rivet';
 
 const n1 = (n: number) => Math.round(n * 10) / 10;
 const metalLook = { f: 'painted', c: '#6f7480', gloss: 0.4 } as const;
@@ -147,6 +152,7 @@ export function planJoints(drawing: Drawing, list: Record<string, Fix>): Plan {
   const fixed: Solid[] = [];
   const joined: Joined[] = [];
   const buy = new Map<string, Plan['buy'][number]>();
+  const charge: Charge = { weld: 0, rivets: 0, holes: 0, wood: 0, other: 0 };
   const parts = new Map(drawing.parts.map((part) => [part.id, part]));
   // A front bar drawn again at the back is joined the same way there.
   const twins = Object.entries(list).flatMap(([key, fix]): [string, Fix][] => { const back = { ...fix, a: `${fix.a}/back`, b: `${fix.b}/back` }; return parts.has(back.a) && parts.has(back.b) ? [[key, fix], [`${key}/back`, back]] : [[key, fix]]; });
@@ -161,13 +167,16 @@ export function planJoints(drawing: Drawing, list: Record<string, Fix>): Plan {
     const good = meets.filter((meet) => !whyNot(how, meet));
     if (!good.length) { const why = whyNot(how, meets[0]); say(plain, why === 'cross' ? 'They need to overlap for this' : why.replace(/\.$/, '')); continue; }
     const before = fixed.length;
-    const done = good.map((found) => oneJoint(found, fix, { key, workOn, fixed, buyIn: (label, size, n, kg) => { const at = `${label}|${size}`; const had = buy.get(at); if (had) had.n += n; else buy.set(at, { label, size, n, kg }); } }));
+    const done = good.map((found) => oneJoint(found, fix, { key, workOn, fixed, buyIn: (label, size, n, kg) => { const at = `${label}|${size}`; const had = buy.get(at); if (had) had.n += n; else buy.set(at, { label, size, n, kg, ...(fixing.kind === 'Rivet' ? { extra: 'in' as const } : bolted.includes(how) ? { extra: 'out' as const } : {}) }); } }));
     for (let i = before; i < fixed.length; i += 1) fixed[i] = { ...fixed[i], joint: key };
     const n = done.reduce((sum, one) => sum + one.n, 0);
     const run = done.reduce((sum, one) => sum + one.run, 0);
+    if (fixing.kind === 'Weld' && fixing.makes === 'bead' && run && !prepared.includes(how) && !fix.flush && good.every((meet) => meet.how !== 'loose')) charge.weld += Math.round(run);
+    else if (rated(how) && n && good.every((meet) => meet.how !== 'loose')) { if (fixing.kind === 'Rivet') charge.rivets += n; else charge.holes += 2 * n; } else if (fixing.kind === 'Cut joint' && how !== 'buttwood') charge.wood += good.length;
+    else charge.other += 1;
     say([plain, n ? `${n} in all` : '', run ? `${Math.round(run)}mm in all` : '', fix.run ? runs[fix.run].toLowerCase() : '', fix.flush ? 'ground flush' : ''].filter(Boolean).join(', '), [...new Set(done.map((one) => one.trouble).filter(Boolean))].join('. '), done.some((one) => one.drawn));
   }
-  return { work, fixed, joined, buy: [...buy.values()] };
+  return { work, fixed, joined, charge, buy: [...buy.values()] };
 }
 
 type Bench = { key: string; workOn: (id: string) => Work; fixed: Solid[]; buyIn: (label: string, size: string, n: number, kg: number) => void };
@@ -440,7 +449,7 @@ function oneJoint(found: Meet, fix: Fix, { workOn, fixed, buyIn }: Bench): { n: 
   const bored = (side: Side, hole: number, kind?: Hole['kind']) => {
     const wall = side.hollow && makes !== 'through' ? side.skin : side.hollow && fixing.kind === 'Rivet' ? side.skin : side.deep;
     for (const p of kept) drill(side, p, hole, at - wayOf(side) * 1, at + wayOf(side) * (wall + 1), kind);
-    if (side.part.kind !== 'board') say(side, `${kept.length} ${kept.length === 1 ? 'hole' : 'holes'} of ${n1(hole)}mm${kind ? `, ${kind}` : ''} drilled for the joint`, true);
+    if (side.part.kind !== 'board') say(side, `${kept.length} ${kept.length === 1 ? 'hole' : 'holes'} of ${n1(hole)}mm${kind ? `, ${kind}` : ''} drilled for the joint`, !rated(fix.how));
   };
   const metric = fixing.size === 'M';
   const rivet = fixing.kind === 'Rivet';
@@ -488,8 +497,8 @@ function oneJoint(found: Meet, fix: Fix, { workOn, fixed, buyIn }: Bench): { n: 
 
   function drill(side: Side, p: Vec, hole: number, a: number, b: number, kind?: Hole['kind']) {
     const one = workOn(side.id);
-    if (side.part.kind === 'board' && !side.end) { const [x, y] = faceOf(side, outOf(frame, p)); one.holes.push({ x: n1(x), y: n1(y), d: hole, ...(kind ? { kind } : {}) }); return; }
-    one.less.push(pin(p, n, hole / 2, a, b)); one.own = true;
+    if (side.part.kind === 'board' && !side.end) { const [x, y] = faceOf(side, outOf(frame, p)); one.holes.push({ x: n1(x), y: n1(y), d: hole, ...(kind ? { kind } : {}), ...(rated(fix.how) ? { joint: true as const } : {}) }); return; }
+    one.less.push(pin(p, n, hole / 2, a, b)); if (!rated(fix.how)) one.own = true;
   }
 }
 

@@ -1008,3 +1008,4 @@ input.is-ruled { color: #2563b8; font-weight: 700; }
 .joint-set { display: grid; gap: .9rem; padding-top: 1rem; border-top: 1px solid var(--line); }
 .joint-acts { display: flex; gap: .9rem; }
 .joint-list strong { display: block; }
+.joint-price { font-weight: 600; }

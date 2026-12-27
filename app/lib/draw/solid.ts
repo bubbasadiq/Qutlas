@@ -5,7 +5,7 @@ import type { Look } from './more.ts';
 import type { Loop } from './shapes.ts';
 import { cross, dot, plus, scaled, size, unitAt, type Vec } from './vec.ts';
 
-export type Hole = { x: number; y: number; d: number; kind?: 'tapped' | 'countersunk' };
+export type Hole = { x: number; y: number; d: number; kind?: 'tapped' | 'countersunk'; joint?: true }; // joint: drilled for a bolt or rivet, and charged with the joining
 // Which way you look at something to work on it. Across and up are the directions on screen, into is away from you.
 export type View = 'front' | 'side' | 'top';
 export const ways: Record<View, { across: 0 | 1 | 2; up: 0 | 1 | 2; into: 0 | 1 | 2 }> = { front: { across: 0, up: 1, into: 2 }, side: { across: 2, up: 1, into: 0 }, top: { across: 0, up: 2, into: 1 } };

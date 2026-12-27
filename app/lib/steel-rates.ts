@@ -11,7 +11,7 @@
 // Machine, transport and handling figures are estimates. Confirm or correct every one before launch.
 
 export const steelRates = {
-  updated: '2026-12-15', // shown to customers as the date prices were set; change it whenever you update rates
+  updated: '2026-12-27', // shown to customers as the date prices were set; change it whenever you update rates
 
   // What we pay the market for mild steel, per kg.
   materialPerKg: {
@@ -68,6 +68,9 @@ export const steelRates = {
   maxBendThickness: 6, // mm
   maxBendLength: 2500, // mm, longest edge the press brake can bend
 
+  // Joining, set by Bubba on 27 December 2026. These are what the customer pays before VAT. No contingency or margin goes on top.
+  joining: { weldPerMetre: 200, perRivet: 150, perBoltHole: 150, perWoodJoint: 150 },
+
   primerPerKg: 120, // red oxide primer, applied by our team
 
   contingency: 0.08, // price moves, diesel during outages, waiting at the machine shop
@@ -99,6 +102,7 @@ export const steelRates = {
   // Lead time, in working days and minutes of machine time.
   days: { sourcing: 1, perMachine: 1, buffer: 1, primer: 1, delivery: 1 },
   minutes: { perCutMetre: 2, perPierce: 0.2, perSawCut: 1.5, perBend: 1, perHole: 1, perDay: 360 },
+  joiningMinutes: { perWeldMetre: 15, perRivet: 1, perBoltHole: 1, perWoodJoint: 20 }, // our estimates, only used for the date we promise. At least one day is added
   orderCutoffHour: 12, // orders paid after noon Lagos time start the next working day
 };
 

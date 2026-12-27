@@ -70,7 +70,10 @@ export type LengthLine = {
   quantity: number;
 };
 
-export type CutLine = SheetLine | LengthLine;
+// Putting the parts of one drawing together: everything in it, all units counted.
+export type JoiningLine = { type: 'joining'; weld: number; rivets: number; holes: number; wood: number; quantity: 1 }; // weld: mm. holes: drilled for bolts. wood: joints cut in wood
+
+export type CutLine = SheetLine | LengthLine | JoiningLine;
 
 export type LineQuote = {
   title: string;
@@ -97,7 +100,8 @@ export type OrderQuote = {
   setup: number; // market trip, handling and machine bookings, including VAT
   setupCost: number; // the same, at cost
   primer: number;
-  goods: number; // steel + setup + primer
+  joining: number; // welding, rivets, bolt holes and wood joints, including VAT
+  goods: number; // steel + setup + primer + joining
   delivery: number | null; // null: too heavy for the standard rates
   fee: number;
   total: number;
@@ -117,6 +121,12 @@ const findRate = <T extends { rate: number }>(table: (T & Record<string, number>
 
 export function lineErrors(line: CutLine, rates: SteelRates = steelRates): string[] {
   const errors: string[] = [];
+  if (line.type === 'joining') {
+    const counts = [line.weld, line.rivets, line.holes, line.wood];
+    if (counts.some((n) => !Number.isInteger(n) || n < 0) || !counts.some((n) => n > 0) || line.quantity !== 1) errors.push('That joining does not add up.');
+    if (line.weld > 1e6 || Math.max(line.rivets, line.holes, line.wood) > 5000) errors.push('That is a lot of joining. Send it to us for a price.');
+    return errors;
+  }
   if (!Number.isInteger(line.quantity) || line.quantity < 1) errors.push('Enter a quantity of 1 or more.');
   if (line.quantity > 500) errors.push('For more than 500 pieces, send the order on WhatsApp for a bulk price.');
   if (line.type === 'sheet') {
@@ -279,6 +289,7 @@ function lengthWork(line: LengthLine, section: Section, rates: SteelRates): Work
 const endNames = { square: 'square ends', 'mitre-one': 'one end mitred at 45°', 'mitre-both': 'both ends mitred at 45°' };
 
 function describe(line: CutLine) {
+  if (line.type === 'joining') return { title: 'Joining, as drawn', detail: [line.weld ? `${Math.max(0.1, Math.round(line.weld / 100) / 10)}m of weld` : '', line.rivets ? plural(line.rivets, 'rivet') : '', line.holes ? `${plural(line.holes, 'bolt hole')}` : '', line.wood ? plural(line.wood, 'wood joint') : ''].filter(Boolean).join(', ') };
   if (line.type === 'sheet') {
     const gauge = sheetGauges.find((item) => item.thickness === line.thickness)!;
     const size = line.shape === 'disc' ? `${line.width}mm disc` : `${line.width} x ${line.length}mm`;
@@ -291,6 +302,10 @@ function describe(line: CutLine) {
 }
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+// What joining comes to before VAT.
+export const joiningPrice = ({ weld, rivets, holes, wood }: Pick<JoiningLine, 'weld' | 'rivets' | 'holes' | 'wood'>, { joining: rate }: SteelRates = steelRates) => (weld / 1000) * rate.weldPerMetre + rivets * rate.perRivet + holes * rate.perBoltHole + wood * rate.perWoodJoint;
+export const joiningCharge = (line: Pick<JoiningLine, 'weld' | 'rivets' | 'holes' | 'wood'>, rates: SteelRates = steelRates) => ceilTo(Math.round(joiningPrice(line, rates) * (1 + rates.vat) * 100) / 100, 5);
 
 // Public holidays on the same date every year (month-day). Eid, Easter and one-off holidays are not included.
 const fixedHolidays = new Set(['01-01', '05-01', '06-12', '10-01', '12-25', '12-26']);
@@ -334,6 +349,7 @@ export function paystackFee(amount: number, rates: SteelRates = steelRates) {
 
 export function quoteOrder(lines: CutLine[], options: OrderOptions, now = new Date(), rates: SteelRates = steelRates): OrderQuote {
   const errors = lines.flatMap((line) => lineErrors(line, rates));
+  if (lines.length && lines.every((line) => line.type === 'joining')) errors.push('Joining goes with the steel it joins.');
   const valid = errors.length ? [] : lines;
   const up = uplift(rates);
   const machines = new Set<MachineId>();
@@ -393,12 +409,15 @@ export function quoteOrder(lines: CutLine[], options: OrderOptions, now = new Da
     buying.push(`${kindNames[section.kind] === 'Square and rectangular tube' ? 'Tube' : kindNames[section.kind]} ${section.label}: ${plural(packed.bars, `length`)} of ${rates.stock.barLength / 1000}m`);
   }
 
+  let joinMinutes = 0;
+  valid.forEach((line, index) => { if (line.type !== 'joining') return; const m = rates.joiningMinutes; process[index] = joiningPrice(line, rates); joinMinutes += (line.weld / 1000) * m.perWeldMetre + line.rivets * m.perRivet + line.holes * m.perBoltHole + line.wood * m.perWoodJoint; });
+
   const quotes: LineQuote[] = valid.map((line, index) => ({
     ...describe(line),
     weightKg: weights[index],
     materialCost: material[index],
     processCost: process[index],
-    price: ceilTo((material[index] + process[index]) * up, 10),
+    price: line.type === 'joining' ? joiningCharge(line, rates) : ceilTo((material[index] + process[index]) * up, 10),
     unitPrice: 0,
     charged: 0,
     minutes: minutes[index],
@@ -416,10 +435,12 @@ export function quoteOrder(lines: CutLine[], options: OrderOptions, now = new Da
   }, 0);
   const setupCost = valid.length ? trip + boughtKg * rates.sourcing.handlingPerKg + bookings : 0;
   const setup = valid.length ? ceilTo(setupCost * up, 10) : 0;
-  const steel = quotes.reduce((sum, line) => sum + line.price, 0);
+  const isSteel = (index: number) => valid[index].type !== 'joining';
+  const steel = quotes.reduce((sum, line, index) => sum + (isSteel(index) ? line.price : 0), 0);
+  const joining = quotes.reduce((sum, line, index) => sum + (isSteel(index) ? 0 : line.price), 0);
   const partsKg = weights.reduce((sum, kg) => sum + kg, 0);
   const primer = options.primer && valid.length ? ceilTo(partsKg * rates.primerPerKg * up, 10) : 0;
-  const goods = steel + setup + primer;
+  const goods = steel + setup + primer + joining;
 
   let delivery: number | null = 0;
   if (options.delivery === 'abuja' && valid.length) delivery = rates.abujaDelivery.find((band) => boughtKg <= band.upToKg)?.fee ?? null;
@@ -432,8 +453,9 @@ export function quoteOrder(lines: CutLine[], options: OrderOptions, now = new Da
 
   // Customers see one price per part, so buying, bookings and the fee are shared across the parts by value.
   // Each part is priced to the nearest ₦5 up, and the order is those prices multiplied out and added up. Nothing is rounded after that.
-  const partsTotal = rounded - primer - (delivery ?? 0);
+  const partsTotal = rounded - primer - joining - (delivery ?? 0);
   quotes.forEach((quote, index) => {
+    if (!isSteel(index)) { quote.unitPrice = quote.price; quote.charged = quote.price; return; } // at its own rate, with no share of the rest
     const share = steel ? (partsTotal * quote.price) / steel : 0;
     quote.unitPrice = ceilTo(Math.round((share / valid[index].quantity) * 100) / 100, 5);
     quote.charged = quote.unitPrice * valid[index].quantity;
@@ -443,11 +465,12 @@ export function quoteOrder(lines: CutLine[], options: OrderOptions, now = new Da
   // Lead time: a day to buy the steel, a day for each machine shop, extra days for long jobs, and a buffer.
   const d = rates.days;
   const machineDays = Math.max(machineList.length * d.perMachine, Math.ceil(totalMinutes / rates.minutes.perDay));
-  const workDays = d.sourcing + machineDays + d.buffer + (options.primer ? d.primer : 0);
+  const joinDays = joinMinutes ? Math.ceil(joinMinutes / rates.minutes.perDay) : 0;
+  const workDays = d.sourcing + machineDays + joinDays + d.buffer + (options.primer ? d.primer : 0);
   const start = lagosDay(now, rates.orderCutoffHour);
   const cutDay = shared ? nextCutDay(addWorkingDays(start, d.sourcing), rates.sharedDay.weekday) : null;
   // On a shared day the first machine runs that day, any others in the days after it.
-  const readyDate = cutDay ? addWorkingDays(cutDay, machineList.length - 1 + d.buffer + (options.primer ? d.primer : 0)) : addWorkingDays(start, workDays);
+  const readyDate = cutDay ? addWorkingDays(cutDay, machineList.length - 1 + joinDays + d.buffer + (options.primer ? d.primer : 0)) : addWorkingDays(start, workDays);
   const arrivalDate = options.delivery === 'abuja' ? addWorkingDays(readyDate, d.delivery) : readyDate;
 
   return {
@@ -459,6 +482,7 @@ export function quoteOrder(lines: CutLine[], options: OrderOptions, now = new Da
     setup,
     setupCost,
     primer,
+    joining,
     goods,
     delivery,
     fee: total - beforeFee,

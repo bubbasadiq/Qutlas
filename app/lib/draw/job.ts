@@ -2,11 +2,11 @@
 import type { MultiPolygon, Polygon } from 'polygon-clipping';
 import { combine } from './combine.ts';
 import { canEase } from './ease.ts';
-import { sections, sheetGauges, type CutLine } from '../steel.ts';
+import { sections, sheetGauges, type LengthLine, type SheetLine } from '../steel.ts';
 import { bodyOf, type Body } from './body.ts';
 import { blend, bought, formNames, saddle, skin, type FormName, type Params } from './forms.ts';
 import { fromEnds, partLines, solveJoints, type Joint } from './joints.ts';
-import type { Joined, Plan, Work } from './joinery.ts';
+import type { Charge, Joined, Plan, Work } from './joinery.ts';
 import { sayLook, type More } from './more.ts';
 import { loopsOf, offset, type Node } from './outline.ts';
 import { kinds, plainTube, profileOf, reachIn, spun } from './section.ts';
@@ -23,16 +23,17 @@ export type Piece = {
   material: Material;
   size: string;
   quantity: number; // for all the units asked for
-  line?: CutLine; // steel is priced from this
+  line?: SheetLine | LengthLine; // steel is priced from this
   flat?: Flat; // anything cut from sheet or board has a cutting file
   thickness?: number;
   kg: number; // one of them, about
   bar?: { sectionId: string; length: number }; // what it is cut from, when it is not priced by the length
   ends?: { d: number; on: number; degrees: number }[]; // pipe ends shaped to sit on another, for a paper pattern
   bought?: boolean; // comes ready made
+  extra?: 'in' | 'out'; // bought for a joint: part of its price, or for the customer to buy
   open?: number; // how much of it is holes, from 0 to 1, once a pattern is cut in it
 };
-export type Drawing = { solids: Solid[]; pieces: Piece[]; checks: string[]; engineer: string; span: Vec; parts: Part[]; loose: string[]; missed: string[]; bare?: Solid[]; fixed?: Solid[]; joined?: Joined[] }; // missed: cut-outs with nothing under them. fixed: welds, bolts and pins, drawn where they go. bare: the pieces before any joint was cut in them
+export type Drawing = { solids: Solid[]; pieces: Piece[]; checks: string[]; engineer: string; span: Vec; parts: Part[]; loose: string[]; missed: string[]; bare?: Solid[]; fixed?: Solid[]; joined?: Joined[]; charge?: Charge }; // missed: cut-outs with nothing under them. fixed: welds, bolts and pins, drawn where they go. bare: the pieces before any joint was cut in them
 
 // Something added by hand. x and y are its middle as seen in its view, z is how far in. All in mm.
 type Placed = { id: string; view: View; x: number; y: number; z: number; turn?: number; tilt?: [number, number]; like?: string }; // tilt: turned about its own across and up. like: a copy that follows the others with this name
@@ -433,18 +434,19 @@ export class Job {
     const w = Math.round(flat.width);
     const h = Math.round(flat.height);
     const sizes = [...new Map(flat.holes.map((hole) => [`${hole.d}${hole.kind ?? ''}`, hole])).values()];
-    const worked = flat.holes.some((hole) => hole.kind);
+    const cut = flat.holes.filter((hole) => !hole.joint); // the rest are charged with the joint they are for
+    const worked = cut.some((hole) => hole.kind);
     // Extra cutting beyond a plain rectangle, priced as round holes that take the same time to cut.
     const plain = flat.disc ? Math.PI * flat.width : 2 * (flat.width + flat.height);
-    const extra = Math.max(0, flat.loops ? flat.loops.reduce((sum, loop) => sum + lengthOf(loop), 0) - plain : 0) + flat.holes.reduce((sum, hole) => sum + Math.PI * hole.d, 0);
-    const openings = Math.min(200, Math.max(flat.holes.length + (flat.loops ? flat.loops.length - 1 : 0), extra > 1 ? 1 : 0));
+    const extra = Math.max(0, flat.loops ? flat.loops.reduce((sum, loop) => sum + lengthOf(loop), 0) - plain : 0) + cut.reduce((sum, hole) => sum + Math.PI * hole.d, 0);
+    const openings = Math.min(200, Math.max(cut.length + (flat.loops ? flat.loops.length - 1 : 0), extra > 1 ? 1 : 0));
     const across = openings ? Math.max(5, thickness, Math.round(extra / Math.PI / openings)) : 10;
     const name = material === 'steel' ? `${thickness}mm ${thickness <= 3 ? 'sheet' : 'plate'}` : isMetal(material) ? `${thickness}mm ${stuff[material].name.toLowerCase()} ${thickness <= 3 ? 'sheet' : 'plate'}` : `${thickness}mm ${stuff[material].name.toLowerCase()}`;
     const solidArea = flat.loops ? Math.abs(flat.loops.reduce((sum, loop) => sum + areaOf(loop), 0)) : Math.abs(areaOf(flat.outline));
     const net = Math.max(0, solidArea - flat.holes.reduce((sum, hole) => sum + (Math.PI * hole.d ** 2) / 4, 0));
     const shaved = flat.ease ? (2 - Math.PI / 2) * flat.ease ** 2 * (flat.loops ?? [flat.outline]).reduce((sum, loop) => sum + lengthOf(loop), 0) : 0; // off the edges, top and bottom
     const kg = (Math.max(0, net * thickness - shaved) * stuff[material].kgPerM3) / 1e9;
-    const line: CutLine | undefined = material === 'steel' && !flat.ease && !worked && sheetGauges.some((one) => one.thickness === thickness) ? { type: 'sheet', thickness, shape: flat.disc ? 'disc' : 'rectangle', width: Math.min(w, h), length: Math.max(w, h), holes: openings, holeDiameter: across, bends: flat.bends.length, quantity: 0 } : undefined;
+    const line: SheetLine | undefined = material === 'steel' && !flat.ease && !worked && sheetGauges.some((one) => one.thickness === thickness) ? { type: 'sheet', thickness, shape: flat.disc ? 'disc' : 'rectangle', width: Math.min(w, h), length: Math.max(w, h), holes: openings, holeDiameter: across, bends: flat.bends.length, quantity: 0 } : undefined;
     const extras = [flat.corner ? `corners rounded ${flat.corner}mm` : '', ...sizes.map(({ d, kind }) => { const n = flat.holes.filter((hole) => hole.d === d && hole.kind === kind).length; return `${n} ${n === 1 ? 'hole' : 'holes'} of ${round(d)}mm${kind ? `, ${kind}` : ''}`; }), flat.pattern && flat.pattern !== 'pattern' ? flat.pattern : '', flat.loops && !(flat.pattern && flat.outline.length === 4 && shapesOnly(flat)) ? 'cut to shape' : '', flat.bends.length ? `${flat.bends.length} ${flat.bends.length === 1 ? 'bend' : 'bends'}` : '', flat.ease ? (flat.ease === thickness / 2 ? 'edges fully rounded' : `edges rounded ${flat.ease}mm`) : ''].filter(Boolean).join(', ');
     return this.add(`${material}|${thickness}|${flat.disc}|${flat.corner}|${flat.ease ? `${flat.ease}|` : ''}${w}x${h}|${flat.holes.map((hole) => `${round(hole.x)},${round(hole.y)},${hole.d}${hole.kind ?? ''}`).join(';')}|${flat.bends.length}|${flat.loops ? JSON.stringify(flat.loops.map((loop) => loop.map(([x, y]) => [Math.round(x), Math.round(y)]))) : ''}`, { label, material, thickness, kg, open: flat.pattern ? 1 - net / Math.abs(areaOf(flat.loops?.[0] ?? flat.outline)) : undefined, size: `${name}, ${flat.disc ? `${w}mm across` : `${w} x ${h}mm`}${extras ? `, ${extras}` : ''}`, line, flat });
   }
@@ -533,12 +535,12 @@ export class Job {
     }
     if (this.plan) {
       this.solids = this.solids.map((solid) => { const joint = solid.part === undefined ? undefined : this.plan!.work.get(solid.part); return joint && (joint.less.length || joint.more.length) ? { ...solid, ...(joint.less.length ? { less: [...(solid.less ?? []), ...joint.less] } : {}), ...(joint.more.length ? { more: [...(solid.more ?? []), ...joint.more] } : {}) } : solid; });
-      for (const { label, size, n, kg } of this.plan.buy) this.pieces.set(`buy|${label}|${size}`, { key: `buy|${label}|${size}`, label, material: 'steel', size: `${size}, bought in`, quantity: n * this.units, kg, bought: true });
+      for (const { label, size, n, kg, extra } of this.plan.buy) this.pieces.set(`buy|${label}|${size}`, { key: `buy|${label}|${size}`, label, material: 'steel', size: `${size}, bought in`, quantity: n * this.units, kg, bought: true, ...(extra ? { extra } : {}) });
     }
     const pieces = [...this.pieces.values()].map((piece) => (piece.line ? { ...piece, line: { ...piece.line, quantity: piece.quantity } } : piece));
     const corners = this.solids.flatMap(cornersOf);
     const span = [0, 1, 2].map((i) => (corners.length ? round(Math.max(...corners.map((c) => c[i])) - Math.min(...corners.map((c) => c[i]))) : 0)) as Vec;
-    return { solids: this.solids, pieces, checks: this.checks, engineer: this.engineer, span, parts, loose: items.length || gone.length || Object.keys(moved).length ? looseParts(this.solids) : [], missed: this.through.filter((item) => !this.struck.has(item.id)).map((item) => item.id), ...(this.plan ? { fixed: this.plan.fixed, joined: this.plan.joined } : {}) };
+    return { solids: this.solids, pieces, checks: this.checks, engineer: this.engineer, span, parts, loose: items.length || gone.length || Object.keys(moved).length ? looseParts(this.solids) : [], missed: this.through.filter((item) => !this.struck.has(item.id)).map((item) => item.id), ...(this.plan ? { fixed: this.plan.fixed, joined: this.plan.joined, charge: { weld: this.plan.charge.weld * this.units, rivets: this.plan.charge.rivets * this.units, holes: this.plan.charge.holes * this.units, wood: this.plan.charge.wood * this.units, other: this.plan.charge.other } } : {}) };
   }
 }
 

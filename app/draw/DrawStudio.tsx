@@ -17,7 +17,7 @@ import { all, drop, find, fromFile, iAm, keep, keepVersion as keepHere, me, rest
 import { hasStep, stepFile } from '../lib/draw/step';
 import { holds, strongEnough, type Holds } from '../lib/draw/strength';
 import { routeBrief } from '../lib/route-brief';
-import { formatDay, formatNaira, lineErrors, quoteOrder, type CutLine, type OrderOptions } from '../lib/steel';
+import { formatDay, formatNaira, joiningCharge, lineErrors, quoteOrder, type CutLine, type OrderOptions } from '../lib/steel';
 import { canOrder } from '../lib/steel-order';
 import RequestForm from '../request/RequestForm';
 import { Field } from '../request/parts';
@@ -418,10 +418,12 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   const signed = approved(spec);
   const pulled = useRef<{ edits: Edits; drawing: Drawing } | null>(null);
   const inBrowser = useSyncExternalStore(never, () => true, () => false);
-  const lines = useMemo(() => drawing.pieces.flatMap((piece) => (piece.line ? [piece.line] : [])), [drawing]);
+  const { charge } = drawing;
+  const lines = useMemo((): CutLine[] => { const steel = drawing.pieces.flatMap((piece) => (piece.line ? [piece.line] : [])); const { weld = 0, rivets = 0, holes = 0, wood = 0 } = drawing.charge ?? {}; return steel.length && weld + rivets + holes + wood ? [...steel, { type: 'joining', weld, rivets, holes, wood, quantity: 1 }] : steel; }, [drawing]);
+  const joins = charge && charge.weld + charge.rivets + charge.holes + charge.wood ? joiningCharge(charge) : 0;
   const order = useMemo(() => quoteOrder(lines, { primer: false, delivery: 'collect', shared: true }), [lines]);
   const byHand = changedFrame(spec.edits);
-  const cutCount = lines.reduce((sum, line) => sum + line.quantity, 0);
+  const cutCount = lines.reduce((sum, line) => sum + (line.type === 'joining' ? 0 : line.quantity), 0);
   const other = swapped(spec.edits);
   const strength = byHand || other ? null : holds(model, spec.sizes);
   const barred = ['guard', 'railing', 'gate'].includes(model.id);
@@ -462,8 +464,8 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   const twice = doubled(drawing);
   const long = drawing.parts.filter((part) => part.kind !== 'board' && (part.run ?? (part.kind === 'tube' ? part.length : part.kind === 'form' ? 0 : Math.hypot(...part.to.map((n, i) => n - part.from[i])))) > 6000).map((part) => part.id);
   const tooLong = long.length > 0;
-  const payable = !tooLong && !crammed && used.every((id) => id === 'steel' || id === 'wood') && lines.length > 0 && drawing.pieces.every((piece) => piece.material !== 'steel' || piece.line) && lines.length <= 60 && !odd && !twice.length && !shut.length && !drawing.engineer && !weak && canOrder(order, lines.length) && toQuery({ ...spec, notes: undefined, locked: undefined }).length < 1700; // a longer drawing goes to the team with its files
-  const partly = !payable && lines.length > 0 && lines.length < drawing.pieces.length && !drawing.engineer && !tooLong && canOrder(order, lines.length);
+  const payable = !tooLong && !crammed && used.every((id) => id === 'steel' || id === 'wood') && lines.length > 0 && drawing.pieces.every((piece) => piece.material !== 'steel' || piece.line || piece.extra) && !charge?.other && !charge?.wood && lines.length <= 60 && !odd && !twice.length && !shut.length && !drawing.engineer && !weak && canOrder(order, lines.length) && toQuery({ ...spec, notes: undefined, locked: undefined }).length < 1700; // a longer drawing goes to the team with its files
+  const partly = !payable && lines.length > 0 && (drawing.pieces.some((piece) => !piece.line && !piece.extra) || Boolean(charge?.other || charge?.wood)) && !drawing.engineer && !tooLong && canOrder(order, lines.length);
   const whole = drawing.pieces.length === 1; // one cut part, nothing to weld
   const loose = [...new Set(drawing.loose.map((id) => drawing.parts.find((part) => part.id === id)?.label ?? ''))].filter(Boolean);
   const gapping = Boolean(widest && widest.d > 100 && model.id !== 'gate');
@@ -794,11 +796,12 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
           {!nothing && can === 'change' && <div className="draw-price">
             <div className="draw-pay">
               {payable && <p className={order.total >= 1e7 ? 'draw-total is-long' : 'draw-total'} aria-live="polite">{formatNaira(order.total)}</p>}
-              {payable ? <button type="button" className={notes.length ? 'secondary-button' : 'primary-button draw-go'} onClick={() => setWindow('order')}>{whole ? 'Order this' : 'Order the steel'}</button>
+              {payable ? <button type="button" className={notes.length ? 'secondary-button' : 'primary-button draw-go'} onClick={() => setWindow('order')}>{whole || joins ? 'Order this' : 'Order the steel'}</button>
                 : !team && <button type="button" className="primary-button draw-go" onClick={() => setTeam(true)}>{teamWords}</button>}
             </div>
-            {partly && <p className="draw-terms">The plain steel comes to {formatNaira(order.total)}. We price the rest.</p>}
-            {payable && <p className="draw-terms">{whole ? 'Made to this drawing.' : drawing.joined?.length ? 'Steel cut to size. The joining is priced with you.' : 'Steel cut to size, ready to weld.'}{hasBoard && ' Board not included.'} {inBrowser && (order.weightKg > 1000 ? 'Over a tonne, so we confirm the date.' : `Ready to send by ${formatDay(order.arrivalDate)}.`)} VAT included, plus delivery.</p>}
+            {partly && <p className="draw-terms">The plain steel{joins > 0 && ' and joining'} comes to {formatNaira(order.total)}. We price the rest.</p>}
+            {!payable && !partly && joins > 0 && <p className="draw-terms">The joining comes to {formatNaira(joins)}. We price the rest.</p>}
+            {payable && <p className="draw-terms">{whole ? 'Made to this drawing.' : joins ? 'Cut and joined as drawn.' : 'Steel cut to size, ready to weld.'}{hasBoard && ' Board not included.'}{drawing.pieces.some((piece) => piece.extra === 'out') && ' Bolts not included.'} {inBrowser && (order.weightKg > 1000 ? 'Over a tonne, so we confirm the date.' : `Ready to send by ${formatDay(order.arrivalDate)}.`)} VAT included, plus delivery.</p>}
             {payable && !team && !(whole && model.id !== 'box' && !notes.length) && <button type="button" className={notes.length ? 'primary-button draw-go draw-build' : 'secondary-button draw-build'} onClick={() => setTeam(true)}>{teamWords}</button>}
           </div>}
         </div>
@@ -810,7 +813,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
       {window_ === 'keys' && <Shortcuts all={every} onClose={() => setWindow('')} />}
       {window_ === 'order' && <Dialog title="Before we cut" onClose={() => setWindow('')}>
         <div className="draw-last"><Picture art={pictureArt(drawing, { x: 4, y: 4, w: 92, h: 72 }, 0.3)} box={{ x: 0, y: 0, w: 100, h: 80 }} /></div>
-        <p><strong>{name}</strong><br />{cutCount} {cutCount === 1 ? 'piece' : 'pieces'} of steel, {formatNaira(order.total)}.{signed && <><br />Approved by {spec.ok!.who}.</>}</p>
+        <p><strong>{name}</strong><br />{cutCount} {cutCount === 1 ? 'piece' : 'pieces'} of steel{joins > 0 && ', joined as drawn'}, {formatNaira(order.total)}.{signed && <><br />Approved by {spec.ok!.who}.</>}</p>
         {(alerts.length > 0 || waitingFor > 0) && <ul className="draw-notes is-alert">{waitingFor > 0 && <li>{waitingFor === 1 ? 'One comment is' : `${waitingFor} comments are`} not settled yet. <button type="button" className="text-button" onClick={() => { setWindow(''); setSide('comments'); }}>Read</button></li>}{alerts.map(({ words }) => <li key={words}>{words}</li>)}</ul>}
         <p>Steel is cut to this drawing and cannot be put back. Check the sizes.</p>
         <div className="draw-dialog-acts"><button type="button" className="primary-button draw-go" onClick={orderThis}>Yes, order it</button><button type="button" className="secondary-button" onClick={() => setWindow('')}>Change something</button></div>
