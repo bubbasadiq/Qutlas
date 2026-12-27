@@ -281,7 +281,9 @@ export function commands(kit: Kit): Command[] {
   if (some) add('See', 'fit-chosen', 'See what is chosen', 'Shift 2', { run: () => kit.act('fitChosen') });
   add('See', 'zoom-in', 'Zoom in', '+', { run: () => kit.act('zoomIn') });
   add('See', 'zoom-out', 'Zoom out', '-', { run: () => kit.act('zoomOut') });
-  add('See', 'full', kit.full ? 'Leave full screen' : 'Full screen', 'G G', { run: () => kit.act('full') });
+  add('See', 'pieces', 'Show or hide the pieces', 'G P', { also: 'layers panel left', run: () => kit.act('pieces') });
+  add('See', 'numbers', 'Show or hide the sizes', 'G N', { also: 'properties panel right', run: () => kit.act('numbers') });
+  add('See', 'full', kit.full ? 'Bring the panels back' : 'Only the drawing', 'Ctrl \\', { also: 'full screen hide panels', run: () => kit.act('full') });
   add('See', 'apart', kit.apart ? 'Put together' : 'Take apart', 'G T', { run: () => { kit.go('3D'); kit.act('apart'); } });
   add('See', 'slice', kit.slicing ? 'Whole again' : 'Cut through', 'G C', { run: () => { kit.go('3D'); kit.act('slice'); } });
   add('See', 'keys', 'All the keys', '?', { run: () => kit.act('keys') });

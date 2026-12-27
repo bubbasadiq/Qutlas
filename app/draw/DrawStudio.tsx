@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { keepWaiting, roomForLinks, waiting, without } from '../lib/draw/basket';
 import { pictureArt, viewArt, viewSize, type View } from '../lib/draw/art';
 import { mixing, choices, isMetal, stuff, thickOf, type Group } from '../lib/draw/stuff';
@@ -45,7 +45,7 @@ import Plan from './Plan';
 import { save } from './save';
 import Share, { type Can } from './Share';
 import Shortcuts from './Shortcuts';
-import CommandBar, { keyOf, NextKey, remember as lately, RightMenu } from './CommandBar';
+import CommandBar, { Key, keyOf, NextKey, remember as lately, RightMenu } from './CommandBar';
 import { carryOut, commands, everyCommand, groupOf, shortList, type Command, type Edge, type Face, type Kit } from './commands';
 import Num, { UnitContext } from './Num';
 import { canShape } from './Nodes';
@@ -62,6 +62,11 @@ import { closePage, crossPages, makingPages, patternPages } from '../lib/draw/sh
 import { isUnit, sum, type Unit } from '../lib/draw/sums';
 import type { Order } from '../lib/draw/typed';
 import { cross, dot, minus, scaled, size as longOf, type Vec } from '../lib/draw/vec';
+import Adds from './Adds';
+import { useLayout, useNarrow } from './panels';
+import Panel, { Tabs } from './Panel';
+import Speak from './Speak';
+import Tips from './Tips';
 import Versions from './Versions';
 import Yours from './Yours';
 
@@ -275,11 +280,10 @@ export default function DrawStudio() {
 
   return (
     <div className="draw" onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }} onDrop={(event) => { const file = [...event.dataTransfer.files].find((one) => /\.(qutlas|stl|step|stp|dxf|svg)$/i.test(one.name)); if (file) { event.preventDefault(); void openFile(file); } }}>
-      {can !== 'change' && spec ? <div className="draw-ask draw-visitor"><p>{can === 'look' ? 'You are looking at someone\'s drawing.' : 'You can comment on this drawing.'}</p><button type="button" className="secondary-button" onClick={() => copySpec(spec)}>Make my own copy</button></div> : <form className="draw-ask" onSubmit={(event: FormEvent) => { event.preventDefault(); say(text.trim()); }}>
-        <label htmlFor="draw-words" className="sr-only">{spec ? 'Say what to change' : 'Describe what you need'}</label>
-        <span className="draw-words"><input id="draw-words" value={text} onChange={(event) => setText(event.target.value)} placeholder={spec ? '200mm taller' : 'Table for 200kg'} autoComplete="off" enterKeyHint="go" /><Speak onHeard={(said, done) => { setText(said); if (done) say(said.trim()); }} /></span>
-        <button type="submit" className={spec ? 'secondary-button' : 'primary-button'}>{spec ? 'Change it' : 'Draw it'}</button>
-        {spec && <button type="button" className="text-button draw-again" onClick={() => { change(empty); setText(''); setLost(''); setCan('change'); }}>Draw something else</button>}
+      {!spec && <form className="draw-ask" onSubmit={(event: FormEvent) => { event.preventDefault(); say(text.trim()); }}>
+        <label htmlFor="draw-words" className="sr-only">Describe what you need</label>
+        <span className="draw-words"><input id="draw-words" value={text} onChange={(event) => setText(event.target.value)} placeholder="Table for 200kg" autoComplete="off" enterKeyHint="go" /><Speak onHeard={(said, done) => { setText(said); if (done) say(said.trim()); }} /></span>
+        <button type="submit" className="primary-button">Draw it</button>
       </form>}
 
       {lost && <p className="draw-lost" role="status">We cannot draw that from words yet. <button type="button" className="text-button" onClick={() => blank(lost)}>Draw it yourself</button> or <Link href={`${routeBrief(lost)}?brief=${encodeURIComponent(lost)}`}>send it to our team</Link></p>}
@@ -289,7 +293,7 @@ export default function DrawStudio() {
 
       <div ref={stage} className="draw-stage-top">
         {own ? <OwnShape onBack={() => setOwn(false)} /> : spec
-          ? <Net onBack={() => { if (past.length) undo(); else setState(empty); }}><Studio key={spec.id} live={live} room={where?.room} onShare={() => setKept(true)} spec={spec} notes={notes} hint={hint} asked={asked} can={can} full={full}
+          ? <Net onBack={() => { if (past.length) undo(); else setState(empty); }}><Studio key={spec.id} live={live} room={where?.room} onShare={() => setKept(true)} onLeave={() => { change(empty); setText(''); setLost(''); setCan('change'); }} onCopy={() => copySpec(spec)} spec={spec} notes={notes} hint={hint} asked={asked} can={can} full={full}
               setSpec={(next, remember, did, said) => change({ ...state, spec: next, hint: said ?? '' }, remember, did)} tell={(words) => setState((now) => ({ ...now, hint: words }))} history={[...past, state, ...ahead].map(told)} step={past.length} jump={jump} onSay={say} onFile={openFile} mark={mark}
               undo={past.length ? undo : undefined} redo={ahead.length ? redo : undefined} /></Net>
           : where && !wrong ? <div className="draw-studio"><div className="draw-nothing" role="status">{nameless ? <Join onDone={(name) => { iAm(name); setNamed(true); }} /> : <p>Opening the drawing</p>}</div></div>
@@ -306,31 +310,6 @@ function Join({ onDone }: { onDone: (name: string) => void }) {
 
 const fileName = (spec: Spec | null) => `Qutlas ${((spec?.name || (spec && findModel(spec.model)?.name)) ?? 'drawing').replace(/[^\p{L}\d ]/gu, '').trim() || 'drawing'}.qutlas`;
 const limitedTo = (limited: string[]) => (limited.length ? `${limited.join(', ')} set to the nearest we can make.` : '');
-
-// Speaking instead of typing, on phones and browsers that offer it.
-type Listener = { lang: string; interimResults: boolean; start: () => void; stop: () => void; onresult: (event: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void; onend: () => void; onerror: () => void };
-const listenerOf = () => { const page = window as unknown as Record<string, (new () => Listener) | undefined>; return page.SpeechRecognition ?? page.webkitSpeechRecognition; };
-function Speak({ onHeard }: { onHeard: (said: string, done: boolean) => void }) {
-  const can = useSyncExternalStore(never, () => Boolean(listenerOf()), () => false);
-  const [on, setOn] = useState(false);
-  const ear = useRef<Listener | null>(null);
-  const heard = useRef(onHeard);
-  useEffect(() => { heard.current = onHeard; });
-  useEffect(() => () => ear.current?.stop(), []);
-  if (!can) return null;
-  const toggle = () => {
-    if (on) { ear.current?.stop(); return; }
-    const listener = new (listenerOf()!)();
-    listener.lang = 'en-NG';
-    listener.interimResults = true;
-    listener.onresult = (event) => { const last = event.results[event.results.length - 1]; heard.current(last[0].transcript, last.isFinal); };
-    listener.onend = () => setOn(false);
-    listener.onerror = () => setOn(false);
-    ear.current = listener;
-    try { listener.start(); setOn(true); } catch { setOn(false); }
-  };
-  return <button type="button" className={on ? 'draw-speak is-on' : 'draw-speak'} aria-pressed={on} aria-label={on ? 'Stop listening' : 'Speak instead'} onClick={toggle}><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" /></svg></button>;
-}
 
 function Starts({ onBlank, onPick, onOwn }: { onBlank: () => void; onPick: (model: Model) => void; onOwn: () => void }) {
   const box = { x: 0, y: 0, w: 100, h: 80 };
@@ -359,9 +338,9 @@ const minePut = (): Mine[] => { try { const list = JSON.parse(window.localStorag
 const UNIT = 'qutlas-unit';
 const bytesOf = (url: string) => Uint8Array.from(atob(url.split(',')[1]), (letter) => letter.charCodeAt(0));
 
-type Side = 'sizes' | 'pieces' | 'comments';
+type Side = 'sizes' | 'comments';
 type Alert = { words: string; ids?: string[] };
-function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, notes, hint, asked, can, full: noRoom, tell, history, step, jump, onSay, onFile }: { tell: (words: string) => void; history: string[]; step: number; jump: (to: number) => void; onSay: (words: string) => void; onFile: (file: File) => void; live: Live | null; room?: string; onShare: () => void; spec: Spec; setSpec: (spec: Spec, remember?: boolean, did?: string, said?: string) => void; mark: () => void; undo?: () => void; redo?: () => void; notes: string[]; hint: string; asked: string; can: Can; full: boolean }) {
+function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, notes, hint, asked, can, full: noRoom, onLeave, onCopy, tell, history, step, jump, onSay, onFile }: { onLeave: () => void; onCopy: () => void; tell: (words: string) => void; history: string[]; step: number; jump: (to: number) => void; onSay: (words: string) => void; onFile: (file: File) => void; live: Live | null; room?: string; onShare: () => void; spec: Spec; setSpec: (spec: Spec, remember?: boolean, did?: string, said?: string) => void; mark: () => void; undo?: () => void; redo?: () => void; notes: string[]; hint: string; asked: string; can: Can; full: boolean }) {
   // Someone who may only comment, or only look, changes nothing else.
   const setSpec = (raw: Spec, remember?: boolean, did?: string) => {
     let next = raw;
@@ -383,7 +362,12 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   const [apart, setApart] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [view, setView] = useState<View>(['table', 'plate'].includes(model.id) ? 'top' : 'front');
-  const [full, setFull] = useState(false);
+  const [full, setFull] = useState(false); // nothing round the drawing
+  const [layout, setLayout] = useLayout();
+  const narrow = useNarrow();
+  const [sheet, setSheet] = useState<'left' | 'right' | null>(null); // on a phone, the panel that is up
+  const [shelf, setShelf] = useState<'pieces' | 'add'>('pieces');
+  const [pointed, setPointed] = useState<string | null>(null); // the piece under the pointer in the list
   const [side, setSide] = useState<Side>(can === 'note' ? 'comments' : 'sizes');
   const [pin, setPin] = useState<Pin | null>(null);
   const [openNote, setOpenNote] = useState<string | null>(null);
@@ -411,7 +395,6 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   const find_ = useRef<HTMLInputElement>(null);
   const opener = useRef<HTMLInputElement>(null);
   const again = useRef<{ id?: string; value?: string; order?: Order } | null>(null);
-  const [wide, setWide] = useState(false); // the numbers put away, for a bigger drawing
   const written = spec.notes ?? [];
   const waitingFor = written.filter((note) => !note.done).length;
   const locked = (spec.locked ?? []).filter((id) => drawing.parts.some((part) => part.id === id) || itemOf(spec.edits ?? {}, id));
@@ -482,7 +465,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
     gapping ? [{ words: `Widest opening: ${widest!.d}mm. A small child can get through more than 100mm.` }] : [],
     weak ? [{ words: `Too weak for ${spec.load}kg. Make it shorter, or ask us.` }] : [],
     noRoom ? [{ words: 'This device has no room to save it. Save it as a file.' }] : []);
-  const facts = [hint, ...(nothing ? [] : [`About ${weightOf(weight)}${spec.units > 1 ? ' each' : ''}.`]), ...(nothing ? [] : mixing(used)), ...(own && !nothing ? ['Strength not checked. Ask us if people or heavy things depend on it.'] : []), ...(widest && !gapping ? [`Widest opening: ${widest.d}mm.`] : []), ...((byHand || other) && holds(model, spec.sizes) ? [other ? 'Strength is only estimated in plain steel and board.' : 'Changed by hand, so its strength is not estimated.'] : []), ...drawing.checks.filter((check) => !(widest && check.startsWith('Clear gap')))].filter(Boolean);
+  const facts = [...(nothing ? [] : [`About ${weightOf(weight)}${spec.units > 1 ? ' each' : ''}.`]), ...(nothing ? [] : mixing(used)), ...(own && !nothing ? ['Strength not checked. Ask us if people or heavy things depend on it.'] : []), ...(widest && !gapping ? [`Widest opening: ${widest.d}mm.`] : []), ...((byHand || other) && holds(model, spec.sizes) ? [other ? 'Strength is only estimated in plain steel and board.' : 'Changed by hand, so its strength is not estimated.'] : []), ...drawing.checks.filter((check) => !(widest && check.startsWith('Clear gap')))].filter(Boolean);
   const here = picked.filter((id) => drawing.parts.some((part) => part.id === id) || itemOf(spec.edits ?? {}, id));
   // Hidden pieces are still made and counted. They are only out of the way.
   const hidden = spec.edits?.more?.hidden;
@@ -532,16 +515,16 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
     setSpec({ ...spec, sizes: { ...spec.sizes, holes: 0 }, holes: undefined, edits: { ...spec.edits, items: [...(spec.edits?.items ?? []), ...holes] } });
   };
   const mustHold = (value: number) => setSpec({ ...spec, load: value || undefined, sizes: value ? strongEnough(model.id, spec.sizes, value) : spec.sizes });
-  const makePdf = (crosses: { axis: 0 | 1 | 2; cross: Cross }[] = []) => pdf(drawingPages({ ...drawing, checks: [...[...alerts.map((one) => one.words), ...facts.slice(hint ? 1 : 0), ...(signed ? [`Approved by ${spec.ok!.who}, ${whenWas(spec.ok!.at)}.`] : [])], ...(strength ? [strengthWords(strength)] : [])] }, { title: name, about: model.params.filter((param) => !model.order.includes(param.key) && !(spec.holes && param.key === 'holes') && !(own && !spec.sizes[param.key])).map((param) => `${called(param)} ${shown(param, spec.sizes[param.key])}`).join(', '), date: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date()), block: spec.edits?.more?.sheet, dims: Object.values(spec.edits?.more?.dims ?? {}), more: [...crossPages(crosses), ...closePage(drawing, Object.values(spec.edits?.more?.close ?? {}), Object.values(spec.edits?.more?.dims ?? {})), ...makingPages(drawing, spec.edits?.more ?? {})], places: hasEdits(spec.edits) }));
+  const makePdf = (crosses: { axis: 0 | 1 | 2; cross: Cross }[] = []) => pdf(drawingPages({ ...drawing, checks: [...[...alerts.map((one) => one.words), ...facts, ...(signed ? [`Approved by ${spec.ok!.who}, ${whenWas(spec.ok!.at)}.`] : [])], ...(strength ? [strengthWords(strength)] : [])] }, { title: name, about: model.params.filter((param) => !model.order.includes(param.key) && !(spec.holes && param.key === 'holes') && !(own && !spec.sizes[param.key])).map((param) => `${called(param)} ${shown(param, spec.sizes[param.key])}`).join(', '), date: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date()), block: spec.edits?.more?.sheet, dims: Object.values(spec.edits?.more?.dims ?? {}), more: [...crossPages(crosses), ...closePage(drawing, Object.values(spec.edits?.more?.close ?? {}), Object.values(spec.edits?.more?.dims ?? {})), ...makingPages(drawing, spec.edits?.more ?? {})], places: hasEdits(spec.edits) }));
 
   // The page that opens the drawing, on this site or wherever it is running.
   const linkOf = (one: Spec, more: Record<string, string> = {}) => `${window.location.origin}${window.location.pathname}#${toQuery(one)}${Object.entries(more).filter(([, value]) => value).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}`;
   const setNotes = (list: Note[]) => setSpec({ ...spec, notes: list.length ? list : undefined }, false);
   const approve = (who: string | null) => setSpec({ ...spec, ok: who ? { who, at: nowAt(), key: printOf(designOf(spec)) } : undefined }, false);
   const saveFile = () => save(fileName(spec), toFile(toQuery(spec), find(spec.id)?.versions), 'application/json');
-  const showIds = (ids: string[]) => { setSide('sizes'); setPicked(ids); setTool('select'); setTab('Edit'); };
+  const showIds = (ids: string[]) => { setSide('sizes'); setSheet(null); setPicked(ids); setTool('select'); setTab('Edit'); };
   // Touching one of a group takes all of it. Touching it again, inside the group, takes just that one.
-  const pick = (ids: string[]) => { const all = together(spec.edits?.more, ids); const inside = ids.length === 1 && here.length > 1 && here.includes(ids[0]); setPicked(inside ? ids : all); if (all.length) setSide((now) => (now === 'pieces' ? now : 'sizes')); };
+  const pick = (ids: string[]) => { const all = together(spec.edits?.more, ids); const inside = ids.length === 1 && here.length > 1 && here.includes(ids[0]); setPicked(inside ? ids : all); if (all.length) setSide('sizes'); };
 
   // ---- everything that can be done, and the ways of asking for it
   const setUnit = (to: Unit) => { setUnitNow(to); try { window.localStorage.setItem(UNIT, to); } catch { /* for this visit only */ } };
@@ -563,24 +546,29 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   const stlOut = async () => { const stl = await stlOf(drawing); if (stl) save(`${file}.stl`, stl, 'model/stl'); };
   const pngOut = () => { const png = pngOf(pictureArt(drawing, { x: 0, y: 0, w: 100, h: 72 }, 0.13), title, name.replace(`${title}, `, '')); if (png) save(`${file}.png`, png, 'image/png'); };
   const pdfOut = async () => { const crosses: { axis: 0 | 1 | 2; cross: Cross }[] = []; if (shaped) await loadKernel(); if (slice) { const all = drawing.solids.flatMap(cornersOf).map((p) => p[slice.axis]); const [lo, hi] = [Math.min(...all), Math.max(...all)]; const cut = await askKernel('cross', { drawing, axis: slice.axis, at: slice.axis === 2 ? hi - (hi - lo) * slice.at : lo + (hi - lo) * slice.at }); if (cut) crosses.push({ axis: slice.axis, cross: cut }); } save(`${file}.pdf`, makePdf(crosses), 'application/pdf'); };
+  const left = !folded && (narrow ? sheet === 'left' : layout.showLeft && !full);
+  const right = narrow ? sheet === 'right' : layout.showRight && !full;
+  const showAll = () => { setFull(false); if (!layout.showLeft && !layout.showRight) setLayout({ showLeft: true, showRight: true }); };
+  const toggle = (which: 'left' | 'right') => { if (narrow) { setSheet(sheet === which ? null : which); return; } const [key, open] = which === 'left' ? ['showLeft' as const, left] : ['showRight' as const, right]; if (full) { setFull(false); setLayout({ showLeft: which === 'left', showRight: which === 'right' }); } else setLayout({ [key]: !open }); };
+  const talk = () => { setSide('comments'); if (narrow) setSheet('right'); else if (!right) toggle('right'); };
   const act: Kit['act'] = (what) => {
     const inEdit = (work: (now: Pad) => void) => { if (pad.current) work(pad.current); else { setTab('Edit'); window.setTimeout(() => { if (pad.current) work(pad.current); }, 60); } };
     const solo = tab === '3D' && view3.current;
     ({
       undo: () => undo?.(), redo: () => redo?.(), copy: () => inEdit((now) => now.copy()), cut: () => inEdit((now) => now.cut()), paste: () => inEdit((now) => now.paste(touch?.spot ?? undefined)),
       fit: () => (solo ? view3.current!.fit() : inEdit((now) => now.fit())), fitChosen: () => inEdit((now) => now.fitChosen()), zoomIn: () => (solo ? view3.current!.zoom(1.25) : inEdit((now) => now.zoom(0.8))), zoomOut: () => (solo ? view3.current!.zoom(0.8) : inEdit((now) => now.zoom(1.25))),
-      full: () => setFull(!full), apart: () => { setSlice(null); setApart(!apart); }, slice: () => { setApart(false); setSlice(slice ? null : { axis: 0, at: 0.5 }); }, keys: () => setWindow('keys'), say: () => document.getElementById('draw-words')?.focus(), shapes: () => inEdit((now) => now.open('shapes')), letters: () => inEdit((now) => now.open('letters')),
+      full: () => (full ? showAll() : setFull(true)), apart: () => { setSlice(null); setApart(!apart); }, slice: () => { setApart(false); setSlice(slice ? null : { axis: 0, at: 0.5 }); }, keys: () => setWindow('keys'), say: () => setBar({}), shapes: () => inEdit((now) => now.open('shapes')), letters: () => inEdit((now) => now.open('letters')),
       pdf: () => void pdfOut(), dxf: () => (flatPieces(drawing.pieces).length ? dxfOut() : tell('Nothing here is cut from sheet.')), step: () => void stepOut(), stl: () => void stlOut(), png: pngOut, csv: () => save(`${file} cut list.csv`, cutListCsv(drawing.pieces), 'text/csv'), file: () => saveFile(), picture: photo,
       templates: () => { const pages = patternPages(drawing.pieces); if (pages.length) save(`${file} full size.pdf`, pdf(pages), 'application/pdf'); else tell('Nothing here needs a pattern.'); },
-      open: () => opener.current?.click(), share: () => { onShare(); setWindow('share'); }, versions: () => setWindow('versions'), history: () => setWindow('history'), order: () => setWindow('order'), names: () => setWindow('names'), rules: () => setWindow('rules'), sheet: () => setWindow('sheet'), steps: () => setWindow('steps'), joints: () => setWindow('joints'), fix: () => openJoint(), swing: () => { setTab('3D'); setSwinging(true); }, numbers: () => setWide(!wide), pieces: () => setSide('pieces'),
-      search: () => { setWide(false); setSide('pieces'); window.setTimeout(() => find_.current?.focus(), 60); }, comment: () => { if (touch?.spot) { setPin({ view: touch.view ?? view, x: touch.spot[0], y: touch.spot[1] }); setOpenNote(null); setSide('comments'); } else { setTab('Edit'); setTool('comment'); } }, stuff: () => setWindow('stuff'),
+      open: () => opener.current?.click(), share: () => { onShare(); setWindow('share'); }, versions: () => setWindow('versions'), history: () => setWindow('history'), order: () => setWindow('order'), names: () => setWindow('names'), rules: () => setWindow('rules'), sheet: () => setWindow('sheet'), steps: () => setWindow('steps'), joints: () => setWindow('joints'), fix: () => openJoint(), swing: () => { setTab('3D'); setSwinging(true); }, numbers: () => toggle('right'), pieces: () => toggle('left'),
+      search: () => { setShelf('pieces'); if (narrow) setSheet('left'); else { setFull(false); setLayout({ showLeft: true }); } window.setTimeout(() => find_.current?.focus(), 60); }, comment: () => { if (touch?.spot) { setPin({ view: touch.view ?? view, x: touch.spot[0], y: touch.spot[1] }); setOpenNote(null); talk(); } else { setTab('Edit'); setTool('comment'); } }, stuff: () => setWindow('stuff'),
       move3: () => setHand('move'), turn3: () => setHand('turn'), stretch3: () => setHand('stretch'), dim: () => setTool('size'),
       keep: () => { const items = lift(spec.edits ?? {}, drawing, here); if (!items.length) return; const words = (here.length === 1 ? drawing.parts.find((part) => part.id === here[0])?.label : spec.edits?.more?.called?.[groupOf({ edits: spec.edits ?? {}, ids: here }) ?? '']) ?? `${here.length} pieces`; const list = [{ name: words, items }, ...mine.filter((one) => one.name !== words)].slice(0, 40); setMine(list); try { window.localStorage.setItem(MINE, JSON.stringify(list)); tell(`${words} is kept. Add it to any drawing with N M.`); } catch { tell('This device has no room to keep it.'); } },
     } as Record<typeof what, () => void>)[what]?.();
   };
   const kit: Kit = {
     drawing: seen, edits: spec.edits ?? {}, ids: here, view: touch?.view ?? view, tab, own: true, spot: touch?.spot ?? null, node, edge: touch?.edge ?? null, face: touch?.face ?? null, shaping, unit, can, can_undo: Boolean(undo), can_redo: Boolean(redo), tool, full, apart, slicing: Boolean(slice), hiding: Boolean(hidden), locked, clip: canPaste, mine, tube: spec.sizes.tube ?? 40,
-    change: (edits, did) => setEdits(edits, true, did), choose: (ids) => { setPicked(ids); if (ids.length && tool === 'draw') setTool('select'); }, go: (to) => { if (to === 'Edit') startEdit(); setTab(to); if (to !== 'Edit' && to !== '3D') setFull(false); }, setView, setTool, shape, setNode, setUnit, lock, act, say: tell,
+    change: (edits, did) => setEdits(edits, true, did), choose: (ids) => { setPicked(ids); if (ids.length && tool === 'draw') setTool('select'); }, go: (to) => { if (to === 'Edit') startEdit(); setTab(to); }, setView, setTool, shape, setNode, setUnit, lock, act, say: tell,
   };
   const done = () => { setBar(null); setMenu(null); setTouch(null); };
   const closeMenu = useCallback(() => { setMenu(null); setTouch(null); }, []);
@@ -678,6 +666,8 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   // eslint-disable-next-line react-hooks/refs -- the same
   const short = menu ? shortList(kit, listed) : [];
   // eslint-disable-next-line react-hooks/refs -- the same
+  const adds = left && shelf === 'add' ? commands({ ...kit, spot: null }) : [];
+  // eslint-disable-next-line react-hooks/refs -- the same
   const every = window_ === 'keys' ? everyCommand(kit) : [];
   const dimOff: Command[] = menu?.dim ? [{ id: 'dim-off', words: 'Take this size off', group: 'Sizes', bad: true, run: () => setEdits(putIn(spec.edits ?? {}, 'dims', menu.dim!, undefined), true, 'Took a size off') }] : [];
   const broken = spec.edits?.more?.rules ? applyRules(spec.edits, spec.sizes).broken : [];
@@ -701,20 +691,9 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
     }
     router.push('/materials/steel/');
   };
-  return (
-    <UnitContext.Provider value={unit}>
-      <div className={full ? 'draw-studio is-full' : wide ? 'draw-studio is-wide' : 'draw-studio'}>
-        <div className="draw-top">
-          <div className="draw-tabs">
-            {tabs.map((item) => <button key={item} type="button" aria-pressed={tab === item} onClick={() => { if (item === 'Edit') startEdit(); setTab(item); if (item !== 'Edit') setFull(false); }}>{item}</button>)}
-          </div>
-          <div className="draw-steps">
-            {live && <Crew live={live} />}
-            {can === 'change' && <><button type="button" onClick={undo} disabled={!undo} aria-label="Undo" title="Undo, Ctrl Z"><Icon name="undo" /></button>
-            <button type="button" onClick={redo} disabled={!redo} aria-label="Redo" title="Redo, Ctrl Shift Z"><Icon name="redo" /></button></>}
-            {can === 'change' && <button type="button" onClick={() => setBar({})} aria-label="Commands" title="Commands, Ctrl K"><Icon name="command" /></button>}
-            {!nothing && !full && <button type="button" className="draw-wide" aria-pressed={wide} aria-label={wide ? 'Show the numbers' : 'Hide the numbers'} title={wide ? 'Show the numbers' : 'Hide the numbers'} onClick={() => setWide(!wide)}><Icon name="panel" /></button>}
-            {!nothing && <Menu label="File" icon="file">
+  const terms = <>{whole ? 'Made to this drawing.' : joins ? 'Cut and joined as drawn.' : 'Steel cut to size, ready to weld.'}{hasBoard && ' Board not included.'}{drawing.pieces.some((piece) => piece.extra === 'out') && ' Bolts not included.'} {inBrowser && (order.weightKg > 1000 ? 'Over a tonne, so we confirm the date.' : `Ready to send by ${formatDay(order.arrivalDate)}.`)} VAT included, plus delivery.</>;
+  const fileMenu = (
+    <Menu label="File" icon="file">
               <button type="button" onClick={saveFile}>Save as a file<i>Qutlas</i></button>
               {can === 'change' && <button type="button" onClick={() => act('open')}>Open or bring in<i>DXF, SVG, STEP</i></button>}
               <button type="button" onClick={() => setWindow('versions')}>Versions</button>
@@ -728,11 +707,43 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
               {hasStep(drawing) && <button type="button" onClick={() => void stepOut()}>3D file<i>STEP</i></button>}
               <button type="button" onClick={() => void stlOut()}>3D print<i>STL</i></button>
               <button type="button" onClick={() => act('csv')}>Cut list<i>CSV</i></button>
-            </Menu>}
-            {!nothing && can !== 'look' && !(live && can === 'note') && <button type="button" className="draw-share" onClick={() => { onShare(); setWindow('share'); }} aria-label={can === 'note' ? 'Send it back' : 'Share'} title={can === 'note' ? 'Send it back' : 'Share'}><Icon name="share" /><span>{can === 'note' ? 'Send back' : 'Share'}</span></button>}
+            </Menu>
+  );
+  return (
+    <UnitContext.Provider value={unit}>
+      <div className="draw-studio" style={{ '--ws-left': `${layout.left}px`, '--ws-right': `${layout.right}px` } as CSSProperties}>
+        <header className="ws-bar">
+          <div>
+            <button type="button" className="ws-icon ws-home" aria-label="All drawings" data-tip="All drawings" onClick={onLeave}>{narrow ? <Icon name="back" /> : <img src="/icon_logo.png" alt="" height="15" />}</button>
+            {narrow ? null : own && can === 'change' ? <input className="ws-title" aria-label="What is it" placeholder="What is it?" maxLength={60} value={spec.name ?? ''} onChange={(event) => setSpec({ ...spec, name: event.target.value || undefined }, false)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur(); }} /> : <strong className="ws-title">{title}</strong>}
+            {!nothing && !narrow && fileMenu}
           </div>
-        </div>
-        <div className="draw-stage">
+          <div className="draw-tabs">
+            {tabs.map((item) => <button key={item} type="button" aria-pressed={tab === item} onClick={() => { if (item === 'Edit') startEdit(); setTab(item); }}>{item}</button>)}
+          </div>
+          <div className="draw-steps">
+            {live && <Crew live={live} />}
+            {can === 'change' && <><button type="button" className="ws-icon" onClick={undo} disabled={!undo} aria-label="Undo" data-tip="Undo, Ctrl Z"><Icon name="undo" /></button>
+            <button type="button" className="ws-icon" onClick={redo} disabled={!redo} aria-label="Redo" data-tip="Redo, Ctrl Shift Z"><Icon name="redo" /></button>
+            <button type="button" className="ws-find ws-only-big" aria-label="Commands" data-tip="Say it, or find anything, Ctrl K" onClick={() => setBar({})}><Icon name="search" /><span>Say it or find it</span><Key of="Ctrl K" /></button>
+            <button type="button" className="ws-icon ws-only-small" aria-label="Commands" onClick={() => setBar({})}><Icon name="search" /></button></>}
+            {can !== 'change' && <button type="button" className="secondary-button" onClick={onCopy}>Make my own copy</button>}
+            {!folded && <button type="button" className="ws-icon" aria-pressed={left} aria-label="Pieces" data-tip={`${left ? 'Hide' : 'Show'} the pieces, G P`} onClick={() => toggle('left')}><Icon name="left" /></button>}
+            <button type="button" className="ws-icon" aria-pressed={right} aria-label="Sizes" data-tip={`${right ? 'Hide' : 'Show'} the sizes, G N`} onClick={() => toggle('right')}><Icon name={narrow ? 'sliders' : 'right'} /></button>
+            {!nothing && narrow && fileMenu}
+            {!nothing && can !== 'look' && !(live && can === 'note') && <button type="button" className="draw-share" onClick={() => { onShare(); setWindow('share'); }} aria-label={can === 'note' ? 'Send it back' : 'Share'}><span>{can === 'note' ? 'Send back' : 'Share'}</span></button>}
+            {!right && !narrow && !nothing && can === 'change' && <button type="button" className="primary-button draw-go ws-order" onClick={() => (payable ? setWindow('order') : setTeam(true))}>{payable ? formatNaira(order.total) : teamWords}</button>}
+          </div>
+        </header>
+
+        {left && <Panel side="left" label="Pieces" wide={layout.left} onWide={(wide) => setLayout({ left: wide })} onClose={narrow ? () => setSheet(null) : undefined}
+          tabs={<Tabs label="On the left" now={shelf} list={can === 'change' ? [['pieces', 'Pieces'], ['add', 'Add']] : [['pieces', 'Pieces']]} onPick={setShelf} />}>
+          {shelf === 'add' && can === 'change' ? <Adds all={adds} mine={mine.map((one) => one.name)} onPick={(command) => { if (narrow) setSheet(null); run(command); }} onMine={(name) => { const one = mine.find((each) => each.name === name); if (!one) return; if (narrow) setSheet(null); const made = putDown(spec.edits ?? {}, one.items); setEdits(made.edits, true, `Added ${name.toLowerCase()}`); setPicked(made.ids); }} />
+            : nothing ? <p className="ws-quiet">What you draw is listed here.</p>
+              : <Pieces drawing={drawing} edits={spec.edits ?? {}} chosen={here} setChosen={(ids) => { setPicked(ids); if (tab !== '3D') setTab('Edit'); }} onPoint={setPointed} onEdits={(edits, did) => setEdits(edits, true, did)} onMenu={(x, y) => { setTouch(null); setNode(null); setMenu({ x, y }); }} find={find_} locked={locked} setLocked={(ids) => setSpec({ ...spec, locked: ids.length ? ids : undefined }, false)} can={can === 'change'} />}
+        </Panel>}
+
+        <main className="draw-stage">
           {can === 'change' && !nothing && !taught && tab === 'Edit' && !shaping && !here.length && <p className="draw-tip"><span>{coarse ? 'Hold a finger on a piece for what you can do to it.' : <>Right click a piece for what you can do to it. <kbd>Ctrl K</kbd> finds everything.</>}</span><button type="button" className="text-button" onClick={() => { setTaught(true); try { window.localStorage.setItem('qutlas-taught', '1'); } catch { /* shown again next time */ } }}>Got it</button></p>}
           {nothing && tab !== 'Edit' && <div className="draw-nothing"><p>Nothing drawn yet.</p><button type="button" className="secondary-button" onClick={() => setTab('Edit')}>Start drawing</button></div>}
           {tab === '3D' && !nothing && (
@@ -746,19 +757,22 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
                 {() => <Picture art={pictureArt(drawing, { x: 8, y: 8, w: 84, h: 64 })} box={{ x: 0, y: 0, w: 100, h: 80 }} />}
               </Model3D>
               {chosen && <p className="draw-chosen" role="status"><strong>{drawing.parts.find((part) => part.id === here[0])?.label}</strong>{chosen.size}</p>}
-              {can === 'change' && here.length > 0 && !folded && <div className="draw-3d-hand draw-switch" role="group" aria-label="By hand">{([['move', 'Move', 'T M'], ['turn', 'Turn', 'T R'], ['stretch', 'Stretch', 'T S']] as [HandMode, string, string][]).map(([how, words, key]) => <button key={how} type="button" aria-pressed={hand === how} title={`${words}, ${key}`} onClick={() => setHand(hand === how ? null : how)}><Icon name={how} />{words}</button>)}</div>}
               {(swinging || Object.keys(spec.edits?.more?.swings ?? {}).length > 0) && can === 'change' && <Swings drawing={drawing} edits={spec.edits ?? {}} change={(edits, did) => setEdits(edits, true, did)} ids={swinging ? here : []} angles={angles} setAngles={setAngles} />}
-              {!chosen && <div className="draw-3d-tools">
-                {drawing.solids.length > 1 && !folded && !slice && <button type="button" className="draw-apart" aria-pressed={apart} onClick={() => setApart(!apart)}>{apart ? 'Put together' : 'Take apart'}</button>}
-                <button type="button" className="draw-apart" aria-pressed={plain} onClick={() => setPlain(!plain)}>{plain ? 'Show textures' : 'Plain'}</button>
-                {!apart && <button type="button" className="draw-apart" aria-pressed={Boolean(slice)} onClick={() => setSlice(slice ? null : { axis: 0, at: 0.5 })}>{slice ? 'Whole again' : 'Cut through'}</button>}
-                {slice && <div className="draw-knife"><div className="draw-switch" role="group" aria-label="Cut from">{(['Side', 'Top', 'Front'] as const).map((words, axis) => <button key={words} type="button" aria-pressed={slice.axis === axis} onClick={() => setSlice({ ...slice, axis: axis as Slice['axis'] })}>{words}</button>)}</div><input type="range" min="2" max="100" value={Math.round(slice.at * 100)} aria-label="How far through" onChange={(event) => setSlice({ ...slice, at: Number(event.target.value) / 100 })} /></div>}
-              </div>}
+              <div className="draw-dock">
+                {slice && <div className="draw-options"><div className="draw-knife"><div className="draw-switch" role="group" aria-label="Cut from">{(['Side', 'Top', 'Front'] as const).map((words, axis) => <button key={words} type="button" aria-pressed={slice.axis === axis} onClick={() => setSlice({ ...slice, axis: axis as Slice['axis'] })}>{words}</button>)}</div><input type="range" min="2" max="100" value={Math.round(slice.at * 100)} aria-label="How far through" onChange={(event) => setSlice({ ...slice, at: Number(event.target.value) / 100 })} /></div></div>}
+                <div className="draw-tools" role="toolbar" aria-label="Tools">
+                  {can === 'change' && !folded && <>{([['move', 'Move', 'T M'], ['turn', 'Turn', 'T R'], ['stretch', 'Stretch', 'T S']] as [HandMode, string, string][]).map(([how, words, key]) => <button key={how} type="button" disabled={!here.length} aria-pressed={here.length > 0 && hand === how} aria-label={words} data-tip={here.length ? `${words}, ${key}` : `Choose a piece to ${words.toLowerCase()} it`} onClick={() => setHand(hand === how ? null : how)}><Icon name={how} /><span>{words}</span></button>)}<i aria-hidden="true" /></>}
+                  <button type="button" aria-label="See it all" data-tip="See it all, Shift 1" onClick={() => view3.current?.fit()}><Icon name="fit" /><span>Fit</span></button>
+                  <button type="button" aria-pressed={plain} aria-label="Plain" data-tip={plain ? 'Show the materials' : 'Plain colours'} onClick={() => setPlain(!plain)}><Icon name="plain" /><span>Plain</span></button>
+                  {drawing.solids.length > 1 && !folded && <button type="button" aria-pressed={apart} aria-label={apart ? 'Put together' : 'Take apart'} data-tip={`${apart ? 'Put together' : 'Take apart'}, G T`} onClick={() => { setSlice(null); setApart(!apart); }}><Icon name="apart" /><span>Apart</span></button>}
+                  <button type="button" aria-pressed={Boolean(slice)} aria-label={slice ? 'Whole again' : 'Cut through'} data-tip={`${slice ? 'Whole again' : 'Cut through'}, G C`} onClick={() => { setApart(false); setSlice(slice ? null : { axis: 0, at: 0.5 }); }}><Icon name="knife" /><span>Cut</span></button>
+                </div>
+              </div>
             </div>
           )}
           {tab === 'Edit' && (flat
             ? <HoleEditor flat={flat} thickness={spec.sizes.thickness} size={spec.sizes.hole ?? 10} onChange={(holes) => setSpec({ ...spec, holes: holes.map((hole) => ({ ...hole, x: Math.round(hole.x), y: Math.round(hole.y) })) })} />
-            : <Editor pad={pad} onJoin={() => openJoint()} onMenu={onTouch2} shaping={shaping} setShaping={(id) => { if (id) shape(id); else { setShaping(null); setNode(null); } }} node={node} setNode={setNode} canPaste={setCanPaste} live={live} drawing={seen} edits={spec.edits ?? {}} view={view} setView={setView} chosen={here} setChosen={pick} locked={locked} can={can} notes={written} openNote={openNote} onNote={(id) => { setOpenNote(id); setSide('comments'); }} pin={pin} onPin={(spot) => { setPin(spot); setOpenNote(null); setSide('comments'); }} onChange={setEdits} mark={mark} full={full} onFull={() => setFull(!full)} widest={widest}
+            : <Editor pointed={pointed} pad={pad} onJoin={() => openJoint()} onMenu={onTouch2} shaping={shaping} setShaping={(id) => { if (id) shape(id); else { setShaping(null); setNode(null); } }} node={node} setNode={setNode} canPaste={setCanPaste} live={live} drawing={seen} edits={spec.edits ?? {}} view={view} setView={setView} chosen={here} setChosen={pick} locked={locked} can={can} notes={written} openNote={openNote} onNote={(id) => { setOpenNote(id); talk(); }} pin={pin} onPin={(spot) => { setPin(spot); setOpenNote(null); talk(); }} onChange={setEdits} mark={mark} full={full} onFull={() => (full ? showAll() : setFull(true))} widest={widest}
                 tube={own ? spec.sizes.tube : Math.min(40, ...drawing.parts.flatMap((part) => (part.kind === 'tube' ? [part.size] : [])))} tool={tool} setTool={setTool} underlay={underlay} setUnderlay={setUnderlay} />)}
           {tab === 'Drawing' && !nothing && <div className="draw-views">{(['front', 'side', 'top'] as View[]).map((view) => <Sheet key={view} drawing={drawing} view={view} />)}</div>}
           {tab === 'Cut list' && !nothing && (
@@ -767,15 +781,15 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
               <tbody>{drawing.pieces.map((piece) => <tr key={piece.key}><td>{piece.label}</td><td>{piece.size}</td><td>{piece.quantity}</td></tr>)}</tbody>
             </table><Plan pieces={drawing.pieces} /></div>
           )}
-        </div>
+          {hint && <Said key={hint} words={hint} />}
+        </main>
 
-        <div className="draw-side">
+        {right && <Panel side="right" label="Sizes" wide={layout.right} onWide={(wide) => setLayout({ right: wide })} onClose={narrow ? () => setSheet(null) : undefined}
+          tabs={<Tabs label="On the right" now={side} list={[['sizes', here.length && !folded && (tab === 'Edit' || tab === '3D') ? 'Piece' : 'Design'], ['comments', waitingFor ? `Comments ${waitingFor}` : 'Comments']]} onPick={setSide} />}>
           <div className="draw-panel">
-            {!nothing && <div className="draw-switch" role="group" aria-label="Show">{([['sizes', 'Sizes'], ...(folded ? [] : [['pieces', 'Pieces']]), ['comments', waitingFor ? `Comments ${waitingFor}` : 'Comments']] as [Side, string][]).map(([key, words]) => <button key={key} type="button" aria-pressed={side === key} onClick={() => setSide(key)}>{words}</button>)}</div>}
             {side === 'comments' && !nothing ? <Comments notes={written} setNotes={setNotes} pin={pin} setPin={setPin} open={openNote} setOpen={setOpenNote} show={(note) => { if (note.view) { setView(note.view); setTab('Edit'); } }} ok={spec.ok} valid={signed} approve={approve} can={can !== 'look'} />
-              : side === 'pieces' && !nothing && !folded ? <Pieces drawing={drawing} edits={spec.edits ?? {}} chosen={here} setChosen={(ids) => { setPicked(ids); if (tab !== '3D') setTab('Edit'); }} onEdits={(edits, did) => setEdits(edits, true, did)} onMenu={(x, y) => { setTouch(null); setNode(null); setMenu({ x, y }); }} find={find_} locked={locked} setLocked={(ids) => setSpec({ ...spec, locked: ids.length ? ids : undefined }, false)} can={can === 'change'} />
                 : <fieldset className="draw-fields" disabled={can !== 'change'}>{here.length > 0 && !folded && (tab === 'Edit' || tab === '3D') ? <Inspect key={here.join()} onShape={() => shape(here[0])} onAsk={(id) => { const one = commands(kit).find((each) => each.id === id); if (one) run(one); }} onJoint={openJoint} model={model.id} drawing={drawing} edits={spec.edits ?? {}} ids={here} view={view} deep={own && spec.sizes.deep > 0} onChange={setEdits} setChosen={setPicked} onLock={() => { setSpec({ ...spec, locked: [...new Set([...locked, ...here])] }, false); setPicked([]); }} /> : <>
-              {own ? <input className="draw-name" aria-label="What is it" placeholder="What is it?" maxLength={60} value={spec.name ?? ''} onChange={(event) => setSpec({ ...spec, name: event.target.value || undefined }, false)} /> : <h2>{model.name}</h2>}
+              {narrow && (own && can === 'change' ? <input className="draw-name" aria-label="What is it" placeholder="What is it?" maxLength={60} value={spec.name ?? ''} onChange={(event) => setSpec({ ...spec, name: event.target.value || undefined }, false)} /> : <h2>{title}</h2>)}
               <div className="draw-rows">
             {own && !nothing && <><Size param={{ key: '@w', label: 'Width', min: 60, max: 12000, step: 10, start: 0, unit: 'mm' }} value={whole3[0]} onChange={(value) => change('@w', value)} /><Size param={{ key: '@h', label: 'Height', min: 60, max: 12000, step: 10, start: 0, unit: 'mm' }} value={whole3[1]} onChange={(value) => change('@h', value)} /></>}
             {model.params.filter((param) => !(own && nothing && param.key === 'deep')).filter((param) => !(boardOf && param.key === 'thickness')).filter((param) => !(param.key === 'hole' && !spec.sizes.holes && !spec.holes)).filter((param) => !(param.key === 'holes' && (spec.holes || (!spec.sizes.holes && spec.edits?.items?.some((item) => item.type === 'shape' && item.cut)))) && !(spec.sizes.shape === 1 && ['width', 'corner'].includes(param.key))).map((param) => <Size key={param.key} param={['top', 'deck'].includes(param.key) && param.names ? { ...param, names: param.names.map((words) => (words === 'Board' ? stuff[spec.edits?.made?.wood ?? 'wood'].name : words)) } : param.key === 'length' && spec.sizes.shape === 1 ? { ...param, label: 'Across' } : { ...param, label: called(param) }} value={spec.sizes[param.key]} onChange={(value) => change(param.key, value)} />)}
@@ -792,20 +806,21 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
             {strength && !weak && <p className="draw-strong"><strong>{strengthWords(strength).split('. ')[0]}.</strong> Our estimate, not an engineer&apos;s check.</p>}
             {facts.length > 0 && <ul className="draw-notes">{[...new Set(facts)].map((note) => <li key={note}>{note}</li>)}</ul>}
           </div>
+        </Panel>}
 
-          {!nothing && can === 'change' && <div className="draw-price">
+        {!nothing && can === 'change' && <div className="draw-price">
             <div className="draw-pay">
               {payable && <p className={order.total >= 1e7 ? 'draw-total is-long' : 'draw-total'} aria-live="polite">{formatNaira(order.total)}</p>}
               {payable ? <button type="button" className={notes.length ? 'secondary-button' : 'primary-button draw-go'} onClick={() => setWindow('order')}>{whole || joins ? 'Order this' : 'Order the steel'}</button>
                 : !team && <button type="button" className="primary-button draw-go" onClick={() => setTeam(true)}>{teamWords}</button>}
             </div>
-            {partly && <p className="draw-terms">The plain steel{joins > 0 && ' and joining'} comes to {formatNaira(order.total)}. We price the rest.</p>}
-            {!payable && !partly && joins > 0 && <p className="draw-terms">The joining comes to {formatNaira(joins)}. We price the rest.</p>}
-            {payable && <p className="draw-terms">{whole ? 'Made to this drawing.' : joins ? 'Cut and joined as drawn.' : 'Steel cut to size, ready to weld.'}{hasBoard && ' Board not included.'}{drawing.pieces.some((piece) => piece.extra === 'out') && ' Bolts not included.'} {inBrowser && (order.weightKg > 1000 ? 'Over a tonne, so we confirm the date.' : `Ready to send by ${formatDay(order.arrivalDate)}.`)} VAT included, plus delivery.</p>}
+            {partly && <p className="draw-terms is-needed">The plain steel{joins > 0 && ' and joining'} comes to {formatNaira(order.total)}. We price the rest.</p>}
+            {!payable && !partly && joins > 0 && <p className="draw-terms is-needed">The joining comes to {formatNaira(joins)}. We price the rest.</p>}
+            {payable && <p className="draw-terms">{terms}</p>}
             {payable && !team && !(whole && model.id !== 'box' && !notes.length) && <button type="button" className={notes.length ? 'primary-button draw-go draw-build' : 'secondary-button draw-build'} onClick={() => setTeam(true)}>{teamWords}</button>}
-          </div>}
-        </div>
+        </div>}
       </div>
+      <Tips />
 
       {window_ === 'share' && <Share live={live} room={room} title={title} back={can === 'note'} linkFor={(allow, from) => linkOf(spec, { can: allow === 'change' ? '' : allow, from })} onSent={() => keepVersion(spec.id!, 'Shared', toQuery(spec))} onFile={saveFile} onClose={() => setWindow('')} />}
       {window_ === 'versions' && <Versions live={live} id={spec.id!} now={toQuery(spec)} can={can === 'change'} onUse={(link) => { const got = fromQuery(new URLSearchParams(link)); if (!got) return; keepVersion(spec.id!, 'Before going back', toQuery(spec)); setPicked([]); setSpec({ ...got, id: spec.id, notes: spec.notes, locked: spec.locked, ok: got.ok ?? spec.ok }); setWindow(''); }} onClose={() => setWindow('')} />}
@@ -814,11 +829,12 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
       {window_ === 'order' && <Dialog title="Before we cut" onClose={() => setWindow('')}>
         <div className="draw-last"><Picture art={pictureArt(drawing, { x: 4, y: 4, w: 92, h: 72 }, 0.3)} box={{ x: 0, y: 0, w: 100, h: 80 }} /></div>
         <p><strong>{name}</strong><br />{cutCount} {cutCount === 1 ? 'piece' : 'pieces'} of steel{joins > 0 && ', joined as drawn'}, {formatNaira(order.total)}.{signed && <><br />Approved by {spec.ok!.who}.</>}</p>
-        {(alerts.length > 0 || waitingFor > 0) && <ul className="draw-notes is-alert">{waitingFor > 0 && <li>{waitingFor === 1 ? 'One comment is' : `${waitingFor} comments are`} not settled yet. <button type="button" className="text-button" onClick={() => { setWindow(''); setSide('comments'); }}>Read</button></li>}{alerts.map(({ words }) => <li key={words}>{words}</li>)}</ul>}
+        {(alerts.length > 0 || waitingFor > 0) && <ul className="draw-notes is-alert">{waitingFor > 0 && <li>{waitingFor === 1 ? 'One comment is' : `${waitingFor} comments are`} not settled yet. <button type="button" className="text-button" onClick={() => { setWindow(''); talk(); }}>Read</button></li>}{alerts.map(({ words }) => <li key={words}>{words}</li>)}</ul>}
+        <p>{terms}</p>
         <p>Steel is cut to this drawing and cannot be put back. Check the sizes.</p>
         <div className="draw-dialog-acts"><button type="button" className="primary-button draw-go" onClick={orderThis}>Yes, order it</button><button type="button" className="secondary-button" onClick={() => setWindow('')}>Change something</button></div>
       </Dialog>}
-      {team && <TeamForm link={linkOf({ ...spec, locked: undefined })} said={written.map((note) => `${note.done ? 'Settled. ' : ''}${note.who}: ${note.text}${(note.re ?? []).map((re) => ` / ${re.who}: ${re.text}`).join('')}`).join('\n')} signed={signed ? `${spec.ok!.who}, ${whenWas(spec.ok!.at)}` : ''} onSent={(reference) => keepVersion(spec.id!, `Sent ${reference}`, toQuery(spec), `Sent, ${reference}`)} model={model} name={name} drawing={drawing} load={spec.load} makeFiles={() => [new File([makePdf() as BlobPart], `${file}.pdf`, { type: 'application/pdf' })]} asked={asked} />}
+      {team && <Dialog wide title="We build it from this drawing." onClose={() => setTeam(false)}><TeamForm link={linkOf({ ...spec, locked: undefined })} said={written.map((note) => `${note.done ? 'Settled. ' : ''}${note.who}: ${note.text}${(note.re ?? []).map((re) => ` / ${re.who}: ${re.text}`).join('')}`).join('\n')} signed={signed ? `${spec.ok!.who}, ${whenWas(spec.ok!.at)}` : ''} onSent={(reference) => keepVersion(spec.id!, `Sent ${reference}`, toQuery(spec), `Sent, ${reference}`)} model={model} name={name} drawing={drawing} load={spec.load} makeFiles={() => [new File([makePdf() as BlobPart], `${file}.pdf`, { type: 'application/pdf' })]} asked={asked} /></Dialog>}
       {window_ === 'history' && <History steps={history} now={step} onGo={(to) => { setWindow(''); setShaping(null); jump(to); }} onClose={() => setWindow('')} />}
       {window_ === 'names' && <Names edits={spec.edits ?? {}} sizes={spec.sizes} change={(edits, did) => setEdits(edits, true, did)} onClose={() => setWindow('')} />}
       {window_ === 'rules' && <Rules drawing={drawing} edits={spec.edits ?? {}} broken={broken} change={(edits, did) => setEdits(edits, true, did)} onClose={() => setWindow('')} />}
@@ -839,19 +855,23 @@ const strengthWords = ({ kg, where }: Holds) => `Holds about ${kg.toLocaleString
 // The drawing goes to the team with the request, so nobody has to describe it twice.
 function TeamForm({ link, said, signed, onSent, model, name, drawing, load, makeFiles, asked }: { link: string; said: string; signed: string; onSent: (reference: string) => void; model: Model; name: string; drawing: Drawing; load?: number; makeFiles: () => File[]; asked: string }) {
   const [extra, setExtra] = useState('');
-  const top = useRef<HTMLDivElement>(null);
-  useEffect(() => { top.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, []);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the files follow the drawing
   const files = useMemo(makeFiles, [drawing, name, load]);
   const route = { name: `${model.id === 'own' ? 'Own design' : model.name} to make`, prefix: 'QD', button: drawing.engineer ? 'Send for checking' : 'Get my price', done: 'Drawing received. The price comes next.', next: 'We check it can be made, then reply within one working day with a price and a date.' };
   return (
-    <section className="draw-team" ref={top}>
-      <h2>We build it from this drawing.</h2>
+    <section className="draw-team">
       <RequestForm route={route} problem="" files={files} fields={{ Drawing: name, 'What they asked for': asked, 'Must hold': load ? `${load}kg` : '', 'Cut list': drawing.pieces.map((piece) => `${piece.quantity} x ${piece.label}: ${piece.size}`).join('\n'), Notes: extra, Comments: said, 'Approved by': signed, 'Open the drawing': link }} onSent={onSent}>
         <Field label="Anything else? Colour, load, fixing" optional><textarea rows={3} value={extra} onChange={(event) => setExtra(event.target.value)} /></Field>
       </RequestForm>
     </section>
   );
+}
+
+// What just happened, for a moment, over the drawing.
+function Said({ words }: { words: string }) {
+  const [on, setOn] = useState(true);
+  useEffect(() => { const timer = window.setTimeout(() => setOn(false), Math.max(3500, words.length * 90)); return () => window.clearTimeout(timer); }, [words]);
+  return on ? <p className="ws-said" role="status">{words}</p> : null;
 }
 
 const viewNames: Record<View, string> = { front: 'Front', side: 'Side', top: 'From above' };

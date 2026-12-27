@@ -16,6 +16,7 @@ const paths = {
   redo: 'M15.5 5 20 9.5 15.5 14M19.5 9.500H10a5.5 5.5 0 0 0 0 11h3',
   download: 'M12 4v11M7.5 11 12 15.5 16.5 11M4.5 19.500h15',
   share: 'M12 15.500V4M7.5 8.5 12 4l4.5 4.500M5 12.500v7h14v-7',
+  group: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 9h6v6H9z',
   copy: 'M9 9h11v11H9zM15 9V4H4v11h5',
   mirror: 'M12 3.500v17M9 7v10H3.500zM15 7v10h5.500z',
   repeat: 'M3.5 5h4v14h-4zM10 5h4v14h-4zM16.5 5h4v14h-4z',
@@ -47,9 +48,20 @@ const paths = {
   move: 'M12 3v18M3 12h18M9.500 5.500L12 3l2.500 2.500M9.500 18.500L12 21l2.500-2.500M5.500 9.500L3 12l2.500 2.500M18.500 9.500L21 12l-2.500 2.500',
   stretch: 'M4 20L20 4M13.500 4H20v6.500M4 13.500V20h6.500',
   down: 'M6 9.500l6 6 6-6',
+  back: 'M14.500 5.500L8 12l6.500 6.500',
+  left: 'M4 4.500h16v15H4zM9.500 4.500v15',
+  right: 'M4 4.500h16v15H4zM14.500 4.500v15',
+  search: 'M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM15.500 15.500L20 20',
+  sliders: 'M4 7.500h9M17 7.500h3M15 9.500a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM4 16.500h3M11 16.500h9M9 18.500a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+  plain: 'M12 3.500l7.500 4.200v8.600L12 20.500l-7.500-4.200V7.700zM4.500 7.700L12 12l7.500-4.300M12 12v8.500',
+  apart: 'M4 4h6v6H4zM14 14h6v6h-6zM14 4h6v6h-6zM4 14h6v6H4z',
+  knife: 'M4 7h16v13H4zM12 3v18',
+  bar: 'M3.500 14.500L16 5.500l4.500 1.500L8 16.500zM3.500 14.500v3L8 19.500v-3M20.500 7v3L8 19.500',
+  board: 'M4 6h16v12H4zM4 14.500h16',
+  hole: 'M4 4h16v16H4zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
 } as const;
 
 export type IconName = keyof typeof paths;
 export default function Icon({ name }: { name: IconName }) {
-  return <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>;
+  return <svg className="draw-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>;
 }

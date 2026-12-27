@@ -1,12 +1,16 @@
 'use client';
 
-import { ChangeEvent, useMemo, useRef, useState } from 'react';
+import { ChangeEvent, CSSProperties, useMemo, useRef, useState } from 'react';
 import { trace, traceFile } from '../lib/draw/trace';
 import { sheetGauges } from '../lib/steel';
 import RequestForm from '../request/RequestForm';
 import { Choices, Field } from '../request/parts';
+import Dialog from './Dialog';
 import Icon from './Icon';
+import Panel, { Tabs } from './Panel';
+import { useLayout, useNarrow } from './panels';
 import { save } from './save';
+import Tips from './Tips';
 
 type Picture = { pixels: Uint8ClampedArray; w: number; h: number; file: File };
 const route = { name: 'Own shape to cut', prefix: 'QS', button: 'Get my price', done: 'Shape received. The price comes next.', next: 'We check it can be cut, then reply within one working day with a price and a date.' };
@@ -21,6 +25,9 @@ export default function OwnShape({ onBack }: { onBack: () => void }) {
   const [thickness, setThickness] = useState(3);
   const [quantity, setQuantity] = useState('1');
   const [team, setTeam] = useState(false);
+  const [layout, setLayout] = useLayout();
+  const [sheet, setSheet] = useState(false);
+  const narrow = useNarrow();
   const traced = useMemo(() => (picture ? trace(picture.pixels, picture.w, picture.h, swap) : null), [picture, swap]);
   const width = Math.min(2400, Math.max(20, Number(wide) || 400));
   const tall = traced?.width ? Math.round((traced.height / traced.width) * width) : 0;
@@ -63,37 +70,47 @@ export default function OwnShape({ onBack }: { onBack: () => void }) {
           <button type="button" className="text-button" onClick={onBack}>Draw something else</button>
         </div>
       ) : (
-        <div className="draw-studio">
-          <div className="draw-top">
-            <div className="draw-tabs"><button type="button" onClick={onBack}>Back</button></div>
-            <div className="draw-steps">
-              <button type="button" className="is-words" onClick={() => setSwap(!swap)}>Swap steel and space</button>
-              <button type="button" className="is-words" onClick={() => input.current?.click()}>Another picture</button>
-              {seen && <button type="button" onClick={() => save('Qutlas shape.dxf', dxf(), 'application/dxf')} aria-label="Download the cutting file, DXF" title="Download the cutting file, DXF"><Icon name="download" /></button>}
+        <div className="draw-studio" style={{ '--ws-right': `${layout.right}px` } as CSSProperties}>
+          <header className="ws-bar">
+            <div>
+              <button type="button" className="ws-icon ws-home" aria-label="All drawings" data-tip="All drawings" onClick={onBack}>{narrow ? <Icon name="back" /> : <img src="/icon_logo.png" alt="" height="15" />}</button>
+              <strong className="ws-title">Your shape</strong>
             </div>
-          </div>
-          <div className="draw-stage"><div className="draw-own">{seen && <svg viewBox={`${-traced.width * 0.05} ${-traced.height * 0.05} ${traced.width * 1.1} ${traced.height * 1.1}`} role="img" aria-label="Your shape, cut from steel"><path d={path} fillRule="evenodd" /></svg>}</div></div>
-          <div className="draw-side">
+            <div className="draw-steps">
+              {seen && <button type="button" className="ws-icon" onClick={() => save('Qutlas shape.dxf', dxf(), 'application/dxf')} aria-label="Download the cutting file, DXF" data-tip="Cutting file, DXF"><Icon name="download" /></button>}
+              {narrow && <button type="button" className="ws-icon" aria-label="Sizes" aria-pressed={sheet} onClick={() => setSheet(!sheet)}><Icon name="sliders" /></button>}
+            </div>
+          </header>
+          <main className="draw-stage">
+            <div className="draw-own">{seen && <svg viewBox={`${-traced.width * 0.05} ${-traced.height * 0.05} ${traced.width * 1.1} ${traced.height * 1.1}`} role="img" aria-label="Your shape, cut from steel"><path d={path} fillRule="evenodd" /></svg>}</div>
+            <div className="draw-dock"><div className="draw-tools" role="toolbar" aria-label="Tools">
+              <button type="button" aria-label="Swap steel and space" data-tip="Swap steel and space" aria-pressed={swap} onClick={() => setSwap(!swap)}><Icon name="cut" /><span>Swap</span></button>
+              <button type="button" aria-label="Another picture" data-tip="Another picture" onClick={() => input.current?.click()}><Icon name="trace" /><span>Picture</span></button>
+            </div></div>
+          </main>
+          {(!narrow || sheet) && <Panel side="right" label="Sizes" wide={layout.right} onWide={(right) => setLayout({ right })} onClose={narrow ? () => setSheet(false) : undefined} tabs={<Tabs label="On the right" now="sizes" list={[['sizes', 'Design']]} onPick={() => {}} />}>
             <div className="draw-panel">
-              <h2>Your shape</h2>
               <div className="draw-rows">
                 <Field label="Width" unit="mm"><input inputMode="numeric" value={wide} maxLength={5} onChange={(event) => setWide(event.target.value.replace(/\D/g, ''))} onBlur={() => setWide(String(width))} /></Field>
                 {seen && <p className="draw-row"><span>Height</span><b>{tall} mm</b></p>}
                 <Field label="Thickness"><select value={thickness} onChange={(event) => setThickness(Number(event.target.value))}>{sheetGauges.map((gauge) => <option key={gauge.thickness} value={gauge.thickness}>{gauge.thickness} mm</option>)}</select></Field>
                 <Field label="How many"><input inputMode="numeric" value={quantity} maxLength={4} onChange={(event) => setQuantity(event.target.value.replace(/\D/g, ''))} onBlur={() => setQuantity(String(Math.max(1, Number(quantity) || 1)))} /></Field>
               </div>
-              <ul className="draw-notes is-alert" role="status">
-                {!seen && <li>We cannot see a shape in that picture. Try one with more contrast.</li>}
-                {traced.parts > 1 && <li>It comes out as {traced.parts} loose pieces. Join them, or mount them on a backing plate.</li>}
-                {tooBig && <li>Bigger than a full sheet of steel, 2440 x 1220mm. Make it smaller.</li>}
-                {problem && <li>{problem}</li>}
-              </ul>
             </div>
-            {!team && seen && !tooBig && <div className="draw-price"><div className="draw-pay"><button type="button" className="primary-button draw-go" onClick={() => setTeam(true)}>Get my price</button></div></div>}
+          </Panel>}
+          <div className="draw-price">
+            <ul className="draw-notes is-alert" role="status">
+              {!seen && <li>We cannot see a shape in that picture. Try one with more contrast.</li>}
+              {traced.parts > 1 && <li>It comes out as {traced.parts} loose pieces. Join them, or mount them on a backing plate.</li>}
+              {tooBig && <li>Bigger than a full sheet of steel, 2440 x 1220mm. Make it smaller.</li>}
+              {problem && <li>{problem}</li>}
+            </ul>
+            {seen && !tooBig && <div className="draw-pay"><button type="button" className="primary-button draw-go" onClick={() => setTeam(true)}>Get my price</button></div>}
           </div>
+          <Tips />
         </div>
       )}
-      {team && traced && picture && <Send name={name} quantity={quantity} files={[new File([dxf()], 'shape.dxf', { type: 'application/dxf' }), picture.file]} />}
+      {team && traced && picture && <Dialog wide title="We cut it from this outline." onClose={() => setTeam(false)}><Send name={name} quantity={quantity} files={[new File([dxf()], 'shape.dxf', { type: 'application/dxf' }), picture.file]} /></Dialog>}
     </>
   );
 }
@@ -102,8 +119,7 @@ const finishes = ['Bare steel', 'Primed', 'Painted', 'Not sure'] as const;
 function Send({ name, quantity, files }: { name: string; quantity: string; files: File[] }) {
   const [finish, setFinish] = useState<(typeof finishes)[number]>('Not sure');
   return (
-    <section className="draw-team" ref={(element) => { if (element && !element.dataset.seen) { element.dataset.seen = '1'; element.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }}>
-      <h2>We cut it from this outline.</h2>
+    <section className="draw-team">
       <RequestForm route={route} problem={Number(quantity) >= 1 ? '' : 'Add how many you need.'} files={files} fields={{ Drawing: name, Quantity: quantity, Finish: finish }}>
         <Choices label="Finish" options={finishes} value={finish} onChange={setFinish} />
       </RequestForm>

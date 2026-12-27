@@ -67,8 +67,8 @@ function shadow(solid: Solid, view: View): Loop[] {
   return [[...half(points), ...half([...points].reverse())]];
 }
 
-export default function Editor({ drawing, edits, view, setView, chosen, setChosen, onChange, mark, full, onFull, widest, tube, tool, setTool, underlay, setUnderlay, locked, can, notes, openNote, onNote, pin, onPin, live, pad, onMenu, onJoin, shaping, setShaping, node, setNode, canPaste }: {
-  pad: React.RefObject<Pad | null>; onMenu: (touched: Touched) => void; onJoin: () => void; shaping: string | null; setShaping: (id: string | null) => void; node: Spot | null; setNode: (node: Spot | null) => void; canPaste: (can: boolean) => void;
+export default function Editor({ drawing, edits, view, setView, chosen, setChosen, onChange, mark, full, onFull, widest, tube, tool, setTool, underlay, setUnderlay, locked, can, notes, openNote, onNote, pin, onPin, live, pad, onMenu, onJoin, pointed, shaping, setShaping, node, setNode, canPaste }: {
+  pad: React.RefObject<Pad | null>; onMenu: (touched: Touched) => void; onJoin: () => void; pointed: string | null; shaping: string | null; setShaping: (id: string | null) => void; node: Spot | null; setNode: (node: Spot | null) => void; canPaste: (can: boolean) => void;
   live: Live | null; drawing: Drawing; edits: Edits; view: View; setView: (view: View) => void; chosen: string[]; setChosen: (ids: string[]) => void;
   onChange: (edits: Edits, remember?: boolean) => void; mark: () => void; full: boolean; onFull: () => void; widest: { d: number; x: number; y: number } | null;
   tube: number; tool: ToolName; setTool: (tool: ToolName) => void; locked: string[]; can: Can; notes: Note[]; openNote: string | null; onNote: (id: string) => void; pin: Pin | null; onPin: (spot: Pin) => void; underlay: Underlay | null; setUnderlay: (underlay: Underlay | null) => void;
@@ -539,8 +539,8 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
             <g transform={`translate(${area[0] / 2 - look.x / k} ${area[1] / 2 + look.y / k}) scale(${1 / k})`}>
               {art.map((item, index) => (item.k === 'poly' ? <path key={index} d={`M${item.pts.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L')}${item.open ? '' : 'Z'}`} fill={item.fill ?? 'none'} stroke={item.stroke} strokeWidth="1.1" vectorEffect="non-scaling-stroke" strokeLinejoin="round" /> : null))}
               {cuts.map((item) => <path key={item.id} d={outlineIn(item, view)} className="draw-cut" vectorEffect="non-scaling-stroke" />)}
-              {shadows.map(({ id, d }, index) => <path key={index} d={d} data-part={id} fillRule="evenodd" className={chosen.includes(id) ? 'draw-hit is-chosen' : 'draw-hit'} vectorEffect="non-scaling-stroke" />)}
-              {cuts.map((item) => <path key={item.id} d={outlineIn(item, view)} data-part={item.id} className={chosen.includes(item.id) ? 'draw-hit is-chosen' : 'draw-hit'} vectorEffect="non-scaling-stroke" />)}
+              {shadows.map(({ id, d }, index) => <path key={index} d={d} data-part={id} fillRule="evenodd" className={chosen.includes(id) ? 'draw-hit is-chosen' : pointed === id ? 'draw-hit is-pointed' : 'draw-hit'} vectorEffect="non-scaling-stroke" />)}
+              {cuts.map((item) => <path key={item.id} d={outlineIn(item, view)} data-part={item.id} className={chosen.includes(item.id) ? 'draw-hit is-chosen' : pointed === item.id ? 'draw-hit is-pointed' : 'draw-hit'} vectorEffect="non-scaling-stroke" />)}
             </g>
             {lines_.map(([id, one]) => <line key={id} className="draw-ruler" {...(one.way === 'x' ? { x1: X(one.at), x2: X(one.at), y1: 0, y2: area[1] } : { x1: 0, x2: area[0], y1: Y(one.at), y2: Y(one.at) })} />)}
             {Object.entries(edits.more?.dims ?? {}).filter(([, one]) => one.view === view).map(([id, one]) => <g key={id} className="draw-dim">{dimArt(one, ([x, y]) => [X(x), Y(y)], 13, say).map((part_, i) => (part_.k === 'poly' ? <path key={i} data-dim={id} d={`M${part_.pts.map((p) => p.join(' ')).join('L')}`} /> : part_.k === 'text' ? <text key={i} data-dim={id} x={part_.x} y={part_.y} transform={part_.turn ? `rotate(-90 ${part_.x} ${part_.y})` : undefined}>{part_.s}</text> : null))}</g>)}
@@ -581,7 +581,7 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
         <Tool label="Zoom out" icon="minus" onClick={() => zoom(1.3)} />
         <Tool label="Zoom in" icon="plus" onClick={() => zoom(1 / 1.3)} />
         <Tool label="See it all" icon="fit" onClick={() => fit()} />
-        <Tool label={full ? 'Leave full screen' : 'Full screen'} icon={full ? 'small' : 'full'} onClick={onFull} />
+        <Tool label={full ? 'Bring the panels back, Ctrl \\' : 'Only the drawing, Ctrl \\'} icon={full ? 'small' : 'full'} onClick={onFull} />
       </div>
       {empty && !drag && !underlay && tool === 'draw' && <p className="draw-hello">Draw a line, a box or a circle.</p>}
 
@@ -706,7 +706,7 @@ function Grid({ look, area }: { look: Look; area: [number, number] }) {
 }
 
 function Tool({ label, words, icon, on, onClick }: { label: string; words?: string; icon: IconName; on?: boolean; onClick: () => void }) {
-  return <button type="button" aria-label={label} title={label} aria-pressed={on} onClick={onClick}><Icon name={icon} />{words && <span>{words}</span>}</button>;
+  return <button type="button" aria-label={label.replace(/, [^,]*$/, (key) => (/^, (Ctrl |[A-Z]$)/.test(key) ? '' : key))} data-tip={label} aria-pressed={on} className={words ? undefined : 'ws-icon'} onClick={onClick}><Icon name={icon} />{words && <span>{words}</span>}</button>;
 }
 
 function AddOrCut({ cut, setCut }: { cut: boolean; setCut: (cut: boolean) => void }) {
@@ -720,7 +720,7 @@ function Shapes({ canCut, onPick, children }: { canCut: boolean; onPick: (thing:
       {children}
       {canCut && <AddOrCut cut={cut} setCut={setCut} />}
       <div className="draw-shapes">{shapeList.map((shape) => (
-        <button key={shape} type="button" aria-label={shapeNames[shape]} title={shapeNames[shape]} onClick={() => onPick({ type: 'shape', shape, cut })}>
+        <button key={shape} type="button" aria-label={shapeNames[shape]} data-tip={shapeNames[shape]} onClick={() => onPick({ type: 'shape', shape, cut })}>
           <svg viewBox="-4 -44 48 48" aria-hidden="true"><path d={pathOf(shapeOutline({ shape, w: shape === 'spear' || shape === 'leaf' ? 22 : 40, h: shape === 'wave' ? 14 : 40, band: cut ? (['scroll', 'curl', 'wave'].includes(shape) ? 4 : 0) : 4 }).flat().map((loop) => loop.map(([x, y]) => [x + (shape === 'spear' || shape === 'leaf' ? 9 : 0), y + (shape === 'wave' ? 13 : 0)] as [number, number])))} fillRule="evenodd" /></svg>
         </button>
       ))}</div>
