@@ -140,7 +140,7 @@ export default function SteelPricer() {
     setDraft(kind === 'sheet' ? { ...newSheet(), thickness: (draft as SheetLine).thickness } : { ...newLength(kind as SectionKind), sectionId: (draft as LengthLine).sectionId });
     setStage({ kind: 'idle' });
   };
-  const removeLine = (index: number) => setLines((current) => current.filter((_, position) => position !== index));
+  const removeLine = (index: number) => setLines((current) => { const left = current.filter((_, position) => position !== index); return left.some((line) => line.type !== 'joining') ? left : []; }); // joining goes with the steel it joins
 
   const orderText = (reference: string) => describeOrder(order, options, reference);
 

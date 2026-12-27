@@ -14,13 +14,14 @@ import { fieldNames, splitKey, type Field as RuleField } from '../lib/draw/rules
 import { kinds, profileOf } from '../lib/draw/section';
 import { asSection } from './commands';
 import { lengthTo } from './Editor';
+import { Joints } from './Join';
 import Num from './Num';
 import Icon, { type IconName } from './Icon';
 
 const sides: [Side, IconName, string][] = [['left', 'alignLeft', 'Line up the left sides'], ['centre', 'alignCentre', 'Line up the middles, across'], ['right', 'alignRight', 'Line up the right sides'], ['top', 'alignTop', 'Line up the tops'], ['middle', 'alignMiddle', 'Line up the middles, up and down'], ['bottom', 'alignBottom', 'Line up the bottoms']];
 
 // Everything about the chosen piece, as numbers. What you type is what gets cut.
-export default function Inspect({ model, drawing, edits, ids, view, deep, onChange, setChosen, onLock, onShape, onAsk }: { onShape: () => void; onAsk: (id: string) => void; model: string; drawing: Drawing; edits: Edits; ids: string[]; view: View; deep: boolean; onChange: (edits: Edits) => void; setChosen: (ids: string[]) => void; onLock: () => void }) {
+export default function Inspect({ model, drawing, edits, ids, view, deep, onChange, setChosen, onLock, onShape, onAsk, onJoint }: { onShape: () => void; onAsk: (id: string) => void; onJoint: (key: string) => void; model: string; drawing: Drawing; edits: Edits; ids: string[]; view: View; deep: boolean; onChange: (edits: Edits) => void; setChosen: (ids: string[]) => void; onLock: () => void }) {
   const [many, setMany] = useState(3);
   const [repeating, setRepeating] = useState(false);
   const rects = partRects(drawing, view);
@@ -32,6 +33,7 @@ export default function Inspect({ model, drawing, edits, ids, view, deep, onChan
 
   const id = ids.length === 1 ? ids[0] : null;
   const item = id ? itemOf(edits, id) : undefined;
+  const joints = Object.entries(edits.more?.joints ?? {}).filter(([, one]) => one.a === id || one.b === id);
   const part = drawing.parts.find((one) => one.id === id);
   const whole = wholeRect(drawing, view);
   const rect = list[0];
@@ -78,6 +80,7 @@ export default function Inspect({ model, drawing, edits, ids, view, deep, onChan
       <div className="draw-inspect-head">{id ? <input className="draw-name" aria-label="Name of this piece" placeholder={plainName} maxLength={60} defaultValue={name} key={`${id}${name}`} onBlur={(event) => { const words = event.target.value.trim(); if (words !== name) onChange(put(edits, 'names', id, words && words !== plainName ? words : undefined)); }} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /> : <h2>{ids.length} pieces</h2>}<button type="button" className="text-button" onClick={() => setChosen([])}>Done</button></div>
 
       <div className="draw-acts">
+        {ids.length > 1 && <Act icon="join" words="Join" onClick={() => onAsk('fix')} />}
         <Act icon="copy" words="Copy" onClick={() => take(repeat(edits, drawing, ids, view, 1, 40, view === 'top' ? 40 : 0))} />
         <Act icon="mirror" words="Mirror" onClick={() => take(mirror(edits, drawing, ids, view))} />
         <Act icon="repeat" words="Repeat" on={repeating} onClick={() => setRepeating(!repeating)} />
@@ -155,6 +158,8 @@ export default function Inspect({ model, drawing, edits, ids, view, deep, onChan
       {id && <textarea className="draw-part-note" key={`${id}${edits.more?.notes?.[id] ?? ''}`} aria-label="Note for the workshop" placeholder="Note for the workshop" rows={1} maxLength={400} defaultValue={edits.more?.notes?.[id] ?? ''} onBlur={(event) => { const words = event.target.value.trim(); if (words !== (edits.more?.notes?.[id] ?? '')) onChange(put(edits, 'notes', id, words || undefined)); }} />}
       {id && item && Object.entries(edits.more?.rules ?? {}).some(([key]) => splitKey(key)[0] === id) && <ul className="draw-rules">{Object.entries(edits.more!.rules!).filter(([key]) => splitKey(key)[0] === id).map(([key, words]) => <li key={key}><span>{fieldNames[splitKey(key)[1] as RuleField]} = {sayRule(words, drawing, edits)}</span><button type="button" className="text-button" onClick={() => onChange(put(edits, 'rules', key, undefined))}>Let go</button></li>)}</ul>}
 
+      {id && joints.length > 0 && <Joints drawing={drawing} edits={edits} change={onChange} list={joints} onOpen={onJoint} />}
+
       {!id && group && (
         <div className="draw-rows">
           <Num label="Width" value={group.w} least={20} most={12000} onChange={(w) => onChange(resize(edits, drawing, ids, view, { w }))} />
@@ -172,7 +177,7 @@ function Act({ icon, words, bad, on, onClick }: { icon: IconName; words: string;
 }
 
 // The few things people do most, beside the drawing on a phone.
-export function Quick({ drawing, edits, ids, view, onChange, setChosen }: { drawing: Drawing; edits: Edits; ids: string[]; view: View; onChange: (edits: Edits) => void; setChosen: (ids: string[]) => void }) {
+export function Quick({ drawing, edits, ids, view, onChange, setChosen, onJoin }: { drawing: Drawing; edits: Edits; ids: string[]; view: View; onChange: (edits: Edits) => void; setChosen: (ids: string[]) => void; onJoin: () => void }) {
   const id = ids.length === 1 ? ids[0] : null;
   const item = id ? itemOf(edits, id) : undefined;
   const part = drawing.parts.find((one) => one.id === id);
@@ -183,6 +188,7 @@ export function Quick({ drawing, edits, ids, view, onChange, setChosen }: { draw
       {id && long !== null ? <Num key={id} label="Length" value={long} least={20} most={6000} onChange={(length) => onChange(lengthTo(edits, drawing, id, view, length))} />
         : id && item?.type === 'shape' ? <Num key={id} label="Width" value={item.w} least={10} most={2440} onChange={(w) => onChange(setItem(edits, id, (item.shape === 'own' || item.shape === 'circle' ? { w, h: Math.round((w * item.h) / item.w) } : { w }) as Partial<Item>))} />
           : <strong>{id ? part?.label : `${ids.length} pieces`}</strong>}
+      {ids.length > 1 && <button type="button" aria-label="Join them" onClick={onJoin}><Icon name="join" /></button>}
       <button type="button" aria-label="Copy it" onClick={() => take(repeat(edits, drawing, ids, view, 1, 40, view === 'top' ? 40 : 0))}><Icon name="copy" /></button>
       <button type="button" aria-label="Mirror it" onClick={() => take(mirror(edits, drawing, ids, view))}><Icon name="mirror" /></button>
       <button type="button" className="is-bad" aria-label="Remove it" onClick={() => { onChange(remove(edits, ids)); setChosen([]); }}><Icon name="remove" /></button>

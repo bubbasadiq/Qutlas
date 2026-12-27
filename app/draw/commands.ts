@@ -4,7 +4,7 @@ import { align, asItem, even, itemOf, mirror, partRects, putDown, remove, repeat
 import { bought, formNames, type FormName } from '../lib/draw/forms';
 import { endsOf } from '../lib/draw/joints';
 import { draw, findModel, nameOf, startSizes, type BarItem, type Drawing, type Edits, type FormItem, type Item, type ShapeItem, type View } from '../lib/draw/models';
-import { colours, finishes, newKeyIn, put, putAll, sayLook, type Finish, type Look, type Op, type Weld } from '../lib/draw/more';
+import { colours, finishes, newKeyIn, put, putAll, sayLook, type Finish, type Look, type Op } from '../lib/draw/more';
 import { addNode, dropNode, roomAt, setBow, setCorner, smoothed, straightened, type Node, type Spot } from '../lib/draw/outline';
 import { tie, ties, type Tie } from '../lib/draw/rules';
 import { kinds, profileOf } from '../lib/draw/section';
@@ -21,7 +21,7 @@ export type Kit = {
   unit: Unit; can: 'change' | 'note' | 'look'; can_undo: boolean; can_redo: boolean; tool: ToolName; full: boolean; apart: boolean; slicing: boolean; hiding: boolean; locked: string[]; clip: boolean; mine: { name: string; items: NewItem[] }[]; tube: number;
   change: (edits: Edits, did?: string) => void; choose: (ids: string[]) => void; go: (tab: '3D' | 'Edit' | 'Drawing' | 'Cut list') => void;
   setView: (view: View) => void; setTool: (tool: ToolName) => void; shape: (id: string | null) => void; setNode: (node: Spot | null) => void; setUnit: (unit: Unit) => void; lock: (ids: string[]) => void;
-  act: (what: 'undo' | 'redo' | 'copy' | 'cut' | 'paste' | 'fit' | 'fitChosen' | 'zoomIn' | 'zoomOut' | 'full' | 'apart' | 'slice' | 'keys' | 'say' | 'shapes' | 'letters' | 'pdf' | 'dxf' | 'step' | 'stl' | 'png' | 'csv' | 'file' | 'picture' | 'templates' | 'open' | 'share' | 'versions' | 'history' | 'order' | 'names' | 'rules' | 'sheet' | 'steps' | 'swing' | 'welds' | 'numbers' | 'pieces' | 'search' | 'comment' | 'stuff' | 'move3' | 'turn3' | 'stretch3' | 'dim' | 'keep') => void;
+  act: (what: 'undo' | 'redo' | 'copy' | 'cut' | 'paste' | 'fit' | 'fitChosen' | 'zoomIn' | 'zoomOut' | 'full' | 'apart' | 'slice' | 'keys' | 'say' | 'shapes' | 'letters' | 'pdf' | 'dxf' | 'step' | 'stl' | 'png' | 'csv' | 'file' | 'picture' | 'templates' | 'open' | 'share' | 'versions' | 'history' | 'order' | 'names' | 'rules' | 'sheet' | 'steps' | 'swing' | 'joints' | 'fix' | 'numbers' | 'pieces' | 'search' | 'comment' | 'stuff' | 'move3' | 'turn3' | 'stretch3' | 'dim' | 'keep') => void;
   say: (words: string) => void;
 };
 export type Command = {
@@ -210,6 +210,7 @@ export function commands(kit: Kit): Command[] {
       const holes = shapes.filter((each) => each.cut && each.shape === 'circle');
       if (holes.length) add('Shape', 'hole-kind', 'Tap or countersink', 'S K', { pick: () => ([['Plain hole', undefined], ['Tapped, with a thread', 'tapped'], ['Countersunk', 'countersunk']] as [string, ShapeItem['hole']][]).map(([words, hole]) => ({ words, run: () => kit.change(holes.reduce((next, each) => setItem(next, each.id, { hole } as Partial<Item>), edits), words) })) });
       if (ids.length > 1) {
+        add('Join', 'fix', ids.length > 2 ? `Join these ${ids.length}` : 'Join these two', 'J W', { also: 'weld rivet bolt screw nail glue solder fold dovetail tenon joinery', run: () => kit.act('fix') });
         const op = (kind: Op['op'], words: string, id: string, key: string) => add('Shape', id, words, key, { run: () => { kit.change(put(edits, 'ops', ids[0], { op: kind, with: ids.slice(1) }), words); kit.choose([ids[0]]); } });
         op('cut', `Cut the others out of ${labelOf(kit, ids[0]).toLowerCase()}`, 'op-cut', 'S C');
         op('add', 'Make them one piece', 'op-add', 'S A');
@@ -221,7 +222,6 @@ export function commands(kit: Kit): Command[] {
       if (one && edits.more?.ops?.[one]) add('Shape', 'op-off', 'Take it apart again', 'S U', { run: () => kit.change(put(edits, 'ops', one, undefined), 'Took it apart') });
       if (ids.length === 2) {
         const [a, b] = ids;
-        add('Join', 'weld', 'Weld these two', 'J W', { pick: () => ([['Fillet', 'fillet'], ['Butt', 'butt'], ['Spot', 'spot']] as [string, Weld['kind']][]).flatMap(([words, kind]) => [3, 5, 8].map((size) => ({ words: `${words}, ${size}mm`, run: () => kit.change(put(edits, 'welds', newKeyIn(edits.more?.welds, 'w'), { a, b, kind, size, round: true }), 'Added a weld') }))) });
         const [own, to] = ids.map((id) => itemOf(edits, id));
         if (own && to) add('Sizes', 'tie', `Make ${labelOf(kit, a).toLowerCase()} follow ${labelOf(kit, b).toLowerCase()}`, 'R R', { pick: () => (Object.keys(ties) as Tie[]).flatMap((kind) => { const rule = tie(kind, own, to); return rule ? [{ words: ties[kind], run: () => kit.change(put(edits, 'rules', ...rule), 'Added a rule') }] : []; }) });
       }
@@ -262,7 +262,7 @@ export function commands(kit: Kit): Command[] {
     add('Sizes', 'guide-y', spot ? 'Level guide here' : 'Level guide', 'M L', { ask: { label: 'From the floor', start: mm(Math.round(spot?.[1] ?? 0)), go: (at) => kit.change(put(edits, 'guides', newKeyIn(edits.more?.guides, 'l'), { view, way: 'y', at }), 'Added a guide') } });
     if (edits.more?.guides) add('Sizes', 'guides-off', 'Clear the guides', 'M X', { run: () => kit.change({ ...edits, more: { ...edits.more, guides: undefined } }, 'Cleared the guides') });
     if (edits.more?.dims) add('Sizes', 'dims-off', 'Clear the sizes put on it', 'M C', { run: () => kit.change({ ...edits, more: { ...edits.more, dims: undefined } }, 'Cleared the sizes') });
-    if (edits.more?.welds) add('Join', 'welds', 'See the welds', 'J L', { run: () => kit.act('welds') });
+    if (edits.more?.joints) add('Join', 'joints', 'See the joints', 'J L', { run: () => kit.act('joints') });
     if (edits.more?.steps) add('Join', 'steps', 'See the steps', 'J V', { run: () => kit.act('steps') });
   }
   add('Sizes', 'measure', 'Measure', 'M', { run: () => { kit.go('Edit'); kit.setTool('measure'); } });
@@ -354,7 +354,7 @@ const shortLists = {
   flat: ['rename', 'shape', 'round-all', 'hole', 'slot', 'fold', 'solid', 'finish', 'made', 'double', 'mirror', 'hide', 'remove'],
   hole: ['rename', 'hole-kind', 'double', 'around', 'repeat', 'mirror', 'remove'],
   form: ['rename', 'shape', 'section', 'finish', 'made', 'double', 'mirror', 'hide', 'remove'],
-  many: ['group', 'ungroup', 'rename', 'op-cut', 'op-add', 'op-keep', 'weld', 'tie', 'join', 'even', 'mirror', 'finish', 'made', 'hide', 'only', 'remove'],
+  many: ['fix', 'group', 'ungroup', 'rename', 'op-cut', 'op-add', 'op-keep', 'tie', 'join', 'even', 'mirror', 'finish', 'made', 'hide', 'only', 'remove'],
   none: ['paste', 'bar', 'plate', 'hole', 'mine', 'finish', 'colour', 'all', 'show', 'unlock', 'guide-x', 'guide-y', 'comment', 'fit'],
 };
 export function shortList(kit: Kit, all: Command[]): Command[] {

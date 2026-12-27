@@ -29,7 +29,7 @@ export function orderText(order: OrderQuote, options: OrderOptions, reference: s
 
 export function costCheck(order: OrderQuote) {
   return [
-    ...order.lines.map((line, index) => `${index + 1}. steel ${formatNaira(line.materialCost)}, machine work ${formatNaira(line.processCost)} (cost)`),
+    ...order.lines.map((line, index) => (line.title.startsWith('Joining') ? `${index + 1}. joining ${formatNaira(line.processCost)} (what we charge before VAT, not a cost)` : `${index + 1}. steel ${formatNaira(line.materialCost)}, machine work ${formatNaira(line.processCost)} (cost)`)),
     `Market trip, handling and bookings: ${formatNaira(order.setupCost)} (cost)`,
     `Estimated cost for the tracker: ${formatNaira(order.setupCost + order.lines.reduce((sum, line) => sum + line.materialCost + line.processCost, 0))}`,
     order.cutDay ? `SHARED CUT DAY ${formatDay(order.cutDay)}. This customer paid ${Math.round(order.dayShare * 100)}% of the trip and bookings. Hold it for that day and cut it with the others.` : 'Own booking.',
@@ -64,6 +64,9 @@ export function parseOrder(body: unknown): { lines: CutLine[]; options: OrderOpt
         || !num(raw.holes, 0, 10000) || !num(raw.quantity, 1, 100000)) return null;
       const line: LengthLine = { type: 'length', sectionId: raw.sectionId as string, length: raw.length as number, ends: raw.ends as LengthLine['ends'], holes: raw.holes as number, quantity: raw.quantity as number };
       clean.push(line);
+    } else if (raw.type === 'joining') {
+      if (![raw.weld, raw.rivets, raw.holes, raw.wood].every((n) => num(n, 0, 1e7)) || raw.quantity !== 1) return null;
+      clean.push({ type: 'joining', weld: raw.weld as number, rivets: raw.rivets as number, holes: raw.holes as number, wood: raw.wood as number, quantity: 1 });
     } else return null;
   }
   const o = options as Record<string, unknown> | undefined;

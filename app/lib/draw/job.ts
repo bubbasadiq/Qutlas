@@ -2,10 +2,11 @@
 import type { MultiPolygon, Polygon } from 'polygon-clipping';
 import { combine } from './combine.ts';
 import { canEase } from './ease.ts';
-import { sections, sheetGauges, type CutLine } from '../steel.ts';
+import { sections, sheetGauges, type LengthLine, type SheetLine } from '../steel.ts';
 import { bodyOf, type Body } from './body.ts';
 import { blend, bought, formNames, saddle, skin, type FormName, type Params } from './forms.ts';
 import { fromEnds, partLines, solveJoints, type Joint } from './joints.ts';
+import type { Charge, Joined, Plan, Work } from './joinery.ts';
 import { sayLook, type More } from './more.ts';
 import { loopsOf, offset, type Node } from './outline.ts';
 import { kinds, plainTube, profileOf, reachIn, spun } from './section.ts';
@@ -22,16 +23,17 @@ export type Piece = {
   material: Material;
   size: string;
   quantity: number; // for all the units asked for
-  line?: CutLine; // steel is priced from this
+  line?: SheetLine | LengthLine; // steel is priced from this
   flat?: Flat; // anything cut from sheet or board has a cutting file
   thickness?: number;
   kg: number; // one of them, about
   bar?: { sectionId: string; length: number }; // what it is cut from, when it is not priced by the length
   ends?: { d: number; on: number; degrees: number }[]; // pipe ends shaped to sit on another, for a paper pattern
   bought?: boolean; // comes ready made
+  extra?: 'in' | 'out'; // bought for a joint: part of its price, or for the customer to buy
   open?: number; // how much of it is holes, from 0 to 1, once a pattern is cut in it
 };
-export type Drawing = { solids: Solid[]; pieces: Piece[]; checks: string[]; engineer: string; span: Vec; parts: Part[]; loose: string[]; missed: string[] }; // missed: cut-outs with nothing under them
+export type Drawing = { solids: Solid[]; pieces: Piece[]; checks: string[]; engineer: string; span: Vec; parts: Part[]; loose: string[]; missed: string[]; bare?: Solid[]; fixed?: Solid[]; joined?: Joined[]; charge?: Charge }; // missed: cut-outs with nothing under them. fixed: welds, bolts and pins, drawn where they go. bare: the pieces before any joint was cut in them
 
 // Something added by hand. x and y are its middle as seen in its view, z is how far in. All in mm.
 type Placed = { id: string; view: View; x: number; y: number; z: number; turn?: number; tilt?: [number, number]; like?: string }; // tilt: turned about its own across and up. like: a copy that follows the others with this name
@@ -52,7 +54,7 @@ export type Part = { id: string; label: string; item?: Item; run?: number; m?: S
   | { kind: 'tube'; size: number; at: Vec; axis: 0 | 1 | 2; length: number; holes: number; mitre?: Vec }
   | { kind: 'slant'; size: number; from: Vec; to: Vec; side: Vec; lean?: [number, number]; up?: Vec; section?: string; roll?: number; on?: (string | undefined)[] } // lean: how far each end slopes for each mm across
   | { kind: 'form'; size: number; material: Material; t: number; at: Vec }
-  | { kind: 'board'; material: Material; t: number; at: Vec; u: Vec; v: Vec; holes: Hole[]; cut: Cut; loops?: Loop[]; fill?: Fill; ease?: number }
+  | { kind: 'board'; material: Material; t: number; at: Vec; u: Vec; v: Vec; holes: Hole[]; cut: Cut; loops?: Loop[]; fill?: Fill; ease?: number; off?: [number, number] } // off: how far its corner has moved, once a joint has made it bigger
 );
 type Bare<T> = T extends Part ? Omit<T, 'id'> : never;
 
@@ -74,7 +76,8 @@ export class Job {
   private counts = new Map<string, number>();
   private struck = new Set<string>();
   private through: ShapeItem[] = []; // cut-outs that miss every board, so they go through the bars they cross
-  constructor(units: number, edits: Edits = {}) { this.units = units; this.edits = edits; }
+  private plan?: Plan; // what the joints do
+  constructor(units: number, edits: Edits = {}, plan?: Plan) { this.units = units; this.edits = edits; this.plan = plan; }
 
   private with = { key: '', words: '', unpriced: false }; // what the piece being shown has done to it besides its shape
   private aside: Solid[] | null = null; // where the shapes that only cut others are put
@@ -363,7 +366,7 @@ export class Job {
     for (const item of cuts) {
       if (item.on ? item.on !== part : !reaches(item, at, w)) continue;
       const local = (p: Vec): [number, number] => [dot(minus(p, at), U), dot(minus(p, at), V)];
-      const onFace = ([x, y]: [number, number]): [number, number] => { const [a, b] = turned([x - item.w / 2, y - item.h / 2], item.turn ?? 0); return [item.x + a, item.y + b]; };
+      const onFace = ([x, y]: [number, number]): [number, number] => { const [a, b] = turned([x - item.w / 2, y - item.h / 2], item.turn ?? 0); return [item.x + a - (board.off?.[0] ?? 0), item.y + b - (board.off?.[1] ?? 0)]; };
       const loops = item.on ? stencil(outlineIn(item)).map((polygon) => polygon.map((loop) => loop.map(onFace))) : worldLoops(item).map((polygon) => polygon.map((loop) => loop.map(local)));
       const middle = item.on ? [item.x, item.y] : local(worldAt(item, 0, 0));
       if (item.hole === 'countersunk') { // a cone down from the side you look at, as wide again as the hole
@@ -431,18 +434,19 @@ export class Job {
     const w = Math.round(flat.width);
     const h = Math.round(flat.height);
     const sizes = [...new Map(flat.holes.map((hole) => [`${hole.d}${hole.kind ?? ''}`, hole])).values()];
-    const worked = flat.holes.some((hole) => hole.kind);
+    const cut = flat.holes.filter((hole) => !hole.joint); // the rest are charged with the joint they are for
+    const worked = cut.some((hole) => hole.kind);
     // Extra cutting beyond a plain rectangle, priced as round holes that take the same time to cut.
     const plain = flat.disc ? Math.PI * flat.width : 2 * (flat.width + flat.height);
-    const extra = Math.max(0, flat.loops ? flat.loops.reduce((sum, loop) => sum + lengthOf(loop), 0) - plain : 0) + flat.holes.reduce((sum, hole) => sum + Math.PI * hole.d, 0);
-    const openings = Math.min(200, Math.max(flat.holes.length + (flat.loops ? flat.loops.length - 1 : 0), extra > 1 ? 1 : 0));
+    const extra = Math.max(0, flat.loops ? flat.loops.reduce((sum, loop) => sum + lengthOf(loop), 0) - plain : 0) + cut.reduce((sum, hole) => sum + Math.PI * hole.d, 0);
+    const openings = Math.min(200, Math.max(cut.length + (flat.loops ? flat.loops.length - 1 : 0), extra > 1 ? 1 : 0));
     const across = openings ? Math.max(5, thickness, Math.round(extra / Math.PI / openings)) : 10;
     const name = material === 'steel' ? `${thickness}mm ${thickness <= 3 ? 'sheet' : 'plate'}` : isMetal(material) ? `${thickness}mm ${stuff[material].name.toLowerCase()} ${thickness <= 3 ? 'sheet' : 'plate'}` : `${thickness}mm ${stuff[material].name.toLowerCase()}`;
     const solidArea = flat.loops ? Math.abs(flat.loops.reduce((sum, loop) => sum + areaOf(loop), 0)) : Math.abs(areaOf(flat.outline));
     const net = Math.max(0, solidArea - flat.holes.reduce((sum, hole) => sum + (Math.PI * hole.d ** 2) / 4, 0));
     const shaved = flat.ease ? (2 - Math.PI / 2) * flat.ease ** 2 * (flat.loops ?? [flat.outline]).reduce((sum, loop) => sum + lengthOf(loop), 0) : 0; // off the edges, top and bottom
     const kg = (Math.max(0, net * thickness - shaved) * stuff[material].kgPerM3) / 1e9;
-    const line: CutLine | undefined = material === 'steel' && !flat.ease && !worked && sheetGauges.some((one) => one.thickness === thickness) ? { type: 'sheet', thickness, shape: flat.disc ? 'disc' : 'rectangle', width: Math.min(w, h), length: Math.max(w, h), holes: openings, holeDiameter: across, bends: flat.bends.length, quantity: 0 } : undefined;
+    const line: SheetLine | undefined = material === 'steel' && !flat.ease && !worked && sheetGauges.some((one) => one.thickness === thickness) ? { type: 'sheet', thickness, shape: flat.disc ? 'disc' : 'rectangle', width: Math.min(w, h), length: Math.max(w, h), holes: openings, holeDiameter: across, bends: flat.bends.length, quantity: 0 } : undefined;
     const extras = [flat.corner ? `corners rounded ${flat.corner}mm` : '', ...sizes.map(({ d, kind }) => { const n = flat.holes.filter((hole) => hole.d === d && hole.kind === kind).length; return `${n} ${n === 1 ? 'hole' : 'holes'} of ${round(d)}mm${kind ? `, ${kind}` : ''}`; }), flat.pattern && flat.pattern !== 'pattern' ? flat.pattern : '', flat.loops && !(flat.pattern && flat.outline.length === 4 && shapesOnly(flat)) ? 'cut to shape' : '', flat.bends.length ? `${flat.bends.length} ${flat.bends.length === 1 ? 'bend' : 'bends'}` : '', flat.ease ? (flat.ease === thickness / 2 ? 'edges fully rounded' : `edges rounded ${flat.ease}mm`) : ''].filter(Boolean).join(', ');
     return this.add(`${material}|${thickness}|${flat.disc}|${flat.corner}|${flat.ease ? `${flat.ease}|` : ''}${w}x${h}|${flat.holes.map((hole) => `${round(hole.x)},${round(hole.y)},${hole.d}${hole.kind ?? ''}`).join(';')}|${flat.bends.length}|${flat.loops ? JSON.stringify(flat.loops.map((loop) => loop.map(([x, y]) => [Math.round(x), Math.round(y)]))) : ''}`, { label, material, thickness, kg, open: flat.pattern ? 1 - net / Math.abs(areaOf(flat.loops?.[0] ?? flat.outline)) : undefined, size: `${name}, ${flat.disc ? `${w}mm across` : `${w} x ${h}mm`}${extras ? `, ${extras}` : ''}`, line, flat });
   }
@@ -505,13 +509,14 @@ export class Job {
       const look = more.looks?.[part.id] ?? more.looks?.[own] ?? more.looks?.all;
       this.look = look;
       const op = work.find(([id]) => id === part.id)?.[1];
+      const joint = this.plan?.work.get(part.id);
       const with_ = op ? op.with.map((id) => parts.find((one) => one.id === id)?.label.toLowerCase()).filter(Boolean).join(' and ') : '';
-      const said = [op && with_ ? { cut: `cut to the shape of ${with_}`, keep: `only what it shares with ${with_}`, add: `made as one with ${with_}` }[op.op] : '', sayLook(look), more.notes?.[part.id] ?? ''].filter(Boolean);
-      this.with = said.length ? { key: `|${op ? part.id : ''}${said.join('|')}`, words: said.map((one) => `, ${one}`).join(''), unpriced: Boolean(op || (look && look.f !== 'raw')) } : { key: '', words: '', unpriced: false };
+      const said = [op && with_ ? { cut: `cut to the shape of ${with_}`, keep: `only what it shares with ${with_}`, add: `made as one with ${with_}` }[op.op] : '', sayLook(look), ...(joint ? [...tally(joint.words), joint.grown && part.kind !== 'board' && part.kind !== 'form' ? `cut ${Math.round((part.kind === 'tube' ? part.length : longOf(minus(part.to, part.from))) + joint.grown)}mm long to allow for the joints` : ''] : []), more.notes?.[part.id] ?? ''].filter(Boolean);
+      this.with = said.length ? { key: `|${op ? part.id : ''}${said.join('|')}`, words: said.map((one) => `, ${one}`).join(''), unpriced: Boolean(op || joint?.own || (look && look.f !== 'raw')) } : { key: '', words: '', unpriced: false };
       if (part.kind === 'tube') this.showTube(part);
       else if (part.kind === 'slant') this.showSlant(part);
       else if (part.kind === 'form') this.showForm(part);
-      else this.showBoard(part, cuts);
+      else this.showBoard(joint ? worked(part, joint) : part, cuts);
     }
     this.aside = null;
     // What a round bar takes out of another's end: a hair bigger than itself, so two of one size do not meet at a knife edge.
@@ -528,12 +533,32 @@ export class Job {
       const list = op.with.flatMap((one) => tools.get(one) ?? []);
       if (list.length) this.solids = this.solids.map((solid) => (solid.part === id ? { ...solid, [{ cut: 'less', keep: 'only', add: 'more' }[op.op]]: [...(op.op === 'cut' ? solid.less ?? [] : []), ...list] } : solid));
     }
+    if (this.plan) {
+      this.solids = this.solids.map((solid) => { const joint = solid.part === undefined ? undefined : this.plan!.work.get(solid.part); return joint && (joint.less.length || joint.more.length) ? { ...solid, ...(joint.less.length ? { less: [...(solid.less ?? []), ...joint.less] } : {}), ...(joint.more.length ? { more: [...(solid.more ?? []), ...joint.more] } : {}) } : solid; });
+      for (const { label, size, n, kg, extra } of this.plan.buy) this.pieces.set(`buy|${label}|${size}`, { key: `buy|${label}|${size}`, label, material: 'steel', size: `${size}, bought in`, quantity: n * this.units, kg, bought: true, ...(extra ? { extra } : {}) });
+    }
     const pieces = [...this.pieces.values()].map((piece) => (piece.line ? { ...piece, line: { ...piece.line, quantity: piece.quantity } } : piece));
     const corners = this.solids.flatMap(cornersOf);
     const span = [0, 1, 2].map((i) => (corners.length ? round(Math.max(...corners.map((c) => c[i])) - Math.min(...corners.map((c) => c[i]))) : 0)) as Vec;
-    return { solids: this.solids, pieces, checks: this.checks, engineer: this.engineer, span, parts, loose: items.length || gone.length || Object.keys(moved).length ? looseParts(this.solids) : [], missed: this.through.filter((item) => !this.struck.has(item.id)).map((item) => item.id) };
+    return { solids: this.solids, pieces, checks: this.checks, engineer: this.engineer, span, parts, loose: items.length || gone.length || Object.keys(moved).length ? looseParts(this.solids) : [], missed: this.through.filter((item) => !this.struck.has(item.id)).map((item) => item.id), ...(this.plan ? { fixed: this.plan.fixed, joined: this.plan.joined, charge: { weld: this.plan.charge.weld * this.units, rivets: this.plan.charge.rivets * this.units, holes: this.plan.charge.holes * this.units, wood: this.plan.charge.wood * this.units, other: this.plan.charge.other } } : {}) };
   }
 }
+
+// The same words said twice become one, with how many.
+const tally = (words: string[]) => { const count = new Map<string, number>(); for (const one of words) count.set(one, (count.get(one) ?? 0) + 1); return [...count].map(([one, n]) => (n > 1 ? `${n} times: ${one}` : one)); };
+// A board with its joints cut: tabs and tenons added to its outline, slots and holes taken out.
+function worked(board: Extract<Part, { kind: 'board' }>, { add, cut, holes }: Work): Extract<Part, { kind: 'board' }> {
+  if (!add.length && !cut.length) return holes.length ? { ...board, holes: [...board.holes, ...holes] } : board;
+  const [w, h] = [longOf(board.u), longOf(board.v)];
+  const plain = asPolygons(board.loops ?? [outlineOf(w, h, board.cut)]);
+  const bigger = add.length ? combine('union', plain, ...add.map((loop): Polygon => [loop])) : plain;
+  const left = cut.length ? combine('difference', bigger, ...cut.map((loop): Polygon => [loop])) : bigger;
+  const loops = left.flat().map((loop) => tidy(loop as Loop));
+  const box = boxOf(loops);
+  return { ...board, at: plus(plus(board.at, scaled(board.u, box.x / w)), scaled(board.v, box.y / h)), u: scaled(board.u, box.w / w), v: scaled(board.v, box.h / h), cut: {}, loops: loops.map((loop) => loop.map(([x, y]): [number, number] => [x - box.x, y - box.y])), holes: [...board.holes, ...holes].map((hole) => ({ ...hole, x: hole.x - box.x, y: hole.y - box.y })), off: [box.x, box.y] };
+}
+// Without the closing point, or points in the middle of a straight side.
+const tidy = (loop: Loop): Loop => { const open = loop.length > 1 && Math.hypot(loop[0][0] - loop[loop.length - 1][0], loop[0][1] - loop[loop.length - 1][1]) < 1e-6 ? loop.slice(0, -1) : loop; return open.filter(([x, y], i) => { const [a, b] = [open[(i - 1 + open.length) % open.length], open[(i + 1) % open.length]]; return Math.abs((x - a[0]) * (b[1] - y) - (y - a[1]) * (b[0] - x)) > 1e-6; }); };
 
 // Whether a cut-out faces this board and is as deep as it. `w` is the way through the board.
 const reaches = ({ view, z }: ShapeItem, at: Vec, w: Vec) => { const { into } = ways[view]; return Math.abs(w[into]) >= Math.hypot(...w) * 0.99 && z >= Math.min(at[into], at[into] + w[into]) - 1 && z <= Math.max(at[into], at[into] + w[into]) + 1; };

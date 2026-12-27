@@ -1,6 +1,7 @@
 // The things Qutlas can draw by itself. Each model turns a few sizes into real pieces: what to show, what to cut, what to check.
 // Pure functions, no network. All sizes are in millimetres. x runs left to right, y up, z front to back.
 import { sheetGauges } from '../steel.ts';
+import { planJoints, type Plan } from './joinery.ts';
 import { Job, outlineOf, spread, type Drawing, type Edits, type Flat } from './job.ts';
 import type { Hole } from './solid.ts';
 import { plus, scaled, type Vec } from './vec.ts';
@@ -435,4 +436,10 @@ export const crowded = (flat: Flat, thickness: number) => flat.holes.some((hole,
     || flat.holes.slice(index + 1).some((other) => Math.hypot(hole.x - other.x, hole.y - other.y) < (hole.d + other.d) * 0.75);
 });
 
-export const draw = (model: Model, sizes: Sizes, units: number, holes?: Hole[], edits?: Edits) => model.build(settle(model, sizes), new Job(Math.max(1, Math.round(units)), edits), holes);
+export function draw(model: Model, sizes: Sizes, units: number, holes?: Hole[], edits?: Edits): Drawing {
+  const build = (plan?: Plan) => model.build(settle(model, sizes), new Job(Math.max(1, Math.round(units)), edits, plan), holes);
+  const bare = build();
+  // Joints are worked out from the pieces as drawn, then the pieces are made again with the joints cut in them.
+  const joints = edits?.more?.joints;
+  return joints && Object.keys(joints).length ? { ...build(planJoints(bare, joints)), bare: bare.solids, loose: bare.loose } : bare;
+}

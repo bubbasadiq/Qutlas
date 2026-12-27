@@ -258,6 +258,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
     const moving = grabbed ? grip.matrix.clone().multiply(rest.clone().invert()) : null;
     if (moving) { const off = new THREE.Matrix4().makeTranslation(model.position); moving.multiply(off).premultiply(off.clone().invert()); }
     for (const child of model.children) {
+      if (child.userData.fixed) { child.visible = !moving && !last.apart && !last.swing?.some((one) => one.deg); continue; }
       const id = child.userData.piece as string | undefined;
       const swing = last.swing?.find((one) => one.deg && id && one.ids.includes(id));
       const go = moving && id && last.picked.includes(id) ? moving : null;
@@ -347,6 +348,8 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
           model.add(core);
           if (!solid.seam) { const lines = new THREE.LineSegments(new THREE.EdgesGeometry(shape, 30), edge); lines.userData = { piece: mesh.userData.piece, middle: mesh.userData.middle }; model.add(lines); }
         }
+        // Welds, bolts and pins. They cannot be chosen, and step aside when it is taken apart.
+        for (const solid of look.drawing.fixed ?? []) { const mesh = new THREE.Mesh(shapeOf(THREE, solid), looks.of(solid, false, Boolean(look.plain))); mesh.userData = { solid, fixed: true }; mesh.raycast = () => {}; model.add(mesh); }
         box = new THREE.Box3().setFromObject(model);
         box.getCenter(home).negate();
         if (held) model.position.copy(anchor).sub(box.min);

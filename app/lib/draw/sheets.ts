@@ -81,17 +81,19 @@ function clipLine(a: Point, b: Point, x0: number, x1: number, y0: number, y1: nu
 export function makingPages(drawing: Drawing, more: More): Art[][] {
   const labels = new Map(drawing.parts.map((part) => [part.id, part.label]));
   const pages: Art[][] = [];
-  const welds = Object.values(more.welds ?? {}).filter((one) => labels.has(one.a) && labels.has(one.b));
-  if (welds.length) {
+  const joints = (drawing.joined ?? []).filter((one) => labels.has(one.a) && labels.has(one.b));
+  if (joints.length) {
     let page: Art[] = [];
     let y = Infinity;
     const count = new Map<string, number>();
-    for (const one of welds) { const names = [labels.get(one.a)!, labels.get(one.b)!].sort(); const key = `${names[0]} to ${names[1]}|${one.size}mm ${one.kind}${one.round ? ', all round' : ''}`; count.set(key, (count.get(key) ?? 0) + 1); }
+    for (const one of joints) { const key = `${labels.get(one.a)!} to ${labels.get(one.b)!.toLowerCase()}|${one.words}`; count.set(key, (count.get(key) ?? 0) + 1); }
     for (const [key, n] of count) {
-      if (y + 6 > bottom) { page = [text(edge, edge + 6, 'Welds', 6, { bold: true })]; pages.push(page); y = edge + 14; }
       const [where, what] = key.split('|');
-      page.push({ k: 'poly', open: true, pts: [[edge, y], [W - edge, y]], stroke: '#ccd4db', w: 0.2 }, text(edge, y + 5, where.slice(0, 70), 3.6), text(edge + 150, y + 5, what, 3.6), text(W - edge, y + 5, String(n), 3.6, { anchor: 'end', bold: true }));
-      y += 7.5;
+      const [left, right] = [wrap(where, 52), wrap(what, 66)];
+      const tall = Math.max(left.length, right.length) * 4.6 + 2.9;
+      if (y + tall > bottom) { page = [text(edge, edge + 6, 'Joints', 6, { bold: true })]; pages.push(page); y = edge + 14; }
+      page.push({ k: 'poly', open: true, pts: [[edge, y], [W - edge, y]], stroke: '#ccd4db', w: 0.2 }, ...left.map((line, i) => text(edge, y + 5 + i * 4.6, line, 3.6)), ...right.map((line, i) => text(edge + 110, y + 5 + i * 4.6, line, 3.6)), text(W - edge, y + 5, String(n), 3.6, { anchor: 'end', bold: true }));
+      y += tall;
     }
   }
   const steps = Object.values(more.steps ?? {}).sort((a, b) => a.at - b.at);

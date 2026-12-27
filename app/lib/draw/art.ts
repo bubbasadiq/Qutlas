@@ -271,7 +271,7 @@ function paint(drawing: Drawing, view: View | 'picture', place: (p: Vec) => Poin
   let edges: Art[] = [];
   let held: { art: Art; box: [number, number, number, number]; mid: Vec; face: object; deep: number }[] = [];
   const boxed = (pts: Point[]): [number, number, number, number] => { const [xs, ys] = [pts.map((p) => p[0]), pts.map((p) => p[1])]; return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
-  for (const side of inOrder(drawing.solids.flatMap((solid) => sidesOf(solid, camera, view !== 'picture')))) {
+  for (const side of inOrder([...drawing.solids, ...(view === 'picture' ? drawing.fixed ?? [] : [])].flatMap((solid) => sidesOf(solid, camera, view !== 'picture')))) {
     if (side.face !== face) { art.push(...edges); edges = []; face = side.face; }
     const pts = side.pts.map(place);
     if (held.length) { // lines this side is in front of go down first
