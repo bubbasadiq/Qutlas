@@ -36,7 +36,7 @@ export default function CommandBar({ all, start, unit, onOrder, onSay, onRun, on
     const row = (command: Command): Row => ({ key: command.id, words: command.words, keys: command.key, bad: command.bad, more: !command.run, go: () => choose(command) });
     if (!wanted.length) { const mine = recent().flatMap((id) => all.find((one) => one.id === id) ?? []); return [...mine, ...groups.flatMap((group) => all.filter((one) => one.group === group && !mine.includes(one)))].map(row); }
     const order = typed(text, unit);
-    const found = all.map((command, i) => ({ command, i, n: Math.max(score(command.words) * 2, score(`${command.words} ${command.group}`)) })).filter(({ n }) => n).sort((a, b) => b.n - a.n || a.i - b.i).map(({ command }) => row(command));
+    const found = all.map((command, i) => ({ command, i, n: Math.max(score(command.words) * 2, score(`${command.words} ${command.group} ${command.also ?? ''}`)) })).filter(({ n }) => n).sort((a, b) => b.n - a.n || a.i - b.i).map(({ command }) => row(command));
     return [...(order ? [{ key: 'typed', words: order.words, go: () => done(() => onOrder(order.order, order.words)) }] : []), ...found, ...(onSay && !order && wanted.length > 1 ? [{ key: 'say', words: `Say it: ${text.trim()}`, go: () => done(() => onSay(text.trim())) }] : [])];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text, step, all, unit]);
@@ -76,6 +76,7 @@ export default function CommandBar({ all, start, unit, onOrder, onSay, onRun, on
 export function RightMenu({ x, y, title, list, onPick, onMore, onClose }: { x: number; y: number; title: string; list: Command[]; onPick: (command: Command) => void; onMore: () => void; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
+  const pressed = useRef(false); // the finger that opened it is still coming up, and must not choose what it lands on
   useEffect(() => { const { offsetWidth: w, offsetHeight: h } = box.current!; setPlace({ left: Math.max(8, Math.min(x, window.innerWidth - w - 8)), top: Math.max(8, Math.min(y, window.innerHeight - h - 8)) }); }, [x, y, list.length]);
   useEffect(() => { if (place) box.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true }); }, [place]);
   useEffect(() => {
@@ -86,7 +87,7 @@ export function RightMenu({ x, y, title, list, onPick, onMore, onClose }: { x: n
     return () => { document.removeEventListener('pointerdown', away, true); window.removeEventListener('resize', onClose); document.removeEventListener('scroll', onClose, true); };
   }, [onClose]);
   return (
-    <div ref={box} className="draw-menu-list draw-context" role="menu" aria-label={title} style={place ?? { left: 0, top: 0, visibility: 'hidden' }} onContextMenu={(event) => event.preventDefault()}
+    <div ref={box} className="draw-menu-list draw-context" role="menu" aria-label={title} style={place ?? { left: 0, top: 0, visibility: 'hidden' }} onContextMenu={(event) => event.preventDefault()} onPointerDownCapture={() => { pressed.current = true; }} onClickCapture={(event) => { if (!pressed.current && event.detail > 0) { event.preventDefault(); event.stopPropagation(); } }}
       onKeyDown={(event) => {
         event.stopPropagation();
         const all = [...box.current!.querySelectorAll<HTMLButtonElement>('button')];

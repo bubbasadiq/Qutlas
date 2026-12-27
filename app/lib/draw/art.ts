@@ -3,7 +3,7 @@ import earcut from 'earcut';
 import type { MultiPolygon } from 'polygon-clipping';
 import { combine } from './combine.ts';
 import { cornersOf, ways, type Drawing, type Flat, type Material, type Solid, type Vec, type View } from './models.ts';
-import { areaOf } from './shapes.ts';
+import { areaOf, hullOf } from './shapes.ts';
 import { carved, kernelReady } from './kernel.ts';
 import { finishes, type Finish, type Look } from './more.ts';
 import { isMetal, stuff } from './stuff.ts';
@@ -77,6 +77,35 @@ function skinSides({ points, faces }: { points: number[]; faces: number[][] }, e
   return out;
 }
 
+// The two directions a flat view does not look along, and back again.
+const levelWith = (eye: Vec): [0 | 1 | 2, 0 | 1 | 2] => (Math.abs(eye[2]) > 0.5 ? [0, 1] : Math.abs(eye[0]) > 0.5 ? [2, 1] : [0, 2]);
+const liftTo = ([x, y]: Point, eye: Vec, deep: number): Vec => { const [a, b] = levelWith(eye); const p: Vec = [0, 0, 0]; const c = 3 - a - b; p[a] = x; p[b] = y; p[c] = deep * eye[c]; return p; };
+// What a round bar covers from here: a pipe, straight or bent. Null for anything that is not one shape carried along.
+const covered = new WeakMap<Solid, Map<string, Point[][][] | null>>();
+function outlineFrom(solid: Solid, eye: Vec): Point[][][] | null {
+  const views = covered.get(solid) ?? covered.set(solid, new Map()).get(solid)!;
+  const key = eye.join();
+  if (!views.has(key)) views.set(key, workOutline(solid, eye));
+  return views.get(key)!;
+}
+function workOutline(solid: Solid, eye: Vec): Point[][][] | null {
+  const [a, b] = levelWith(eye);
+  const flat = (p: Vec): Point => [p[a], p[b]];
+  // Anticlockwise as the eye sees it, which is what the painting below counts as facing you.
+  const side = cross(unitOf(a), unitOf(b));
+  const facing = (loop: Point[], way: number) => (areaOf(loop) * dot(side, eye) * way < 0 ? [...loop].reverse() : loop);
+  if (solid.face && solid.face.length > 20 && !solid.made && Math.abs(dot(unit(solid.w), eye)) < 0.001) return [[facing(hullOf(cornersOf(solid).map(flat)), 1)]];
+  const rings = solid.made?.rings;
+  if (!rings || rings[0] < 12) return null;
+  const [n, m] = rings;
+  const points = cornersOf(solid).slice(0, n * m).map(flat);
+  const closed = Math.abs(points.length / n - m) < 1e-9 && solid.made!.faces.some((face) => { const spots = face.map((i) => Math.floor(i / n)); return spots.includes(0) && spots.includes(m - 1) && m > 2; });
+  const hulls = Array.from({ length: closed ? m : m - 1 }, (_, i) => [hullOf([...points.slice(i * n, (i + 1) * n), ...points.slice(((i + 1) % m) * n, ((i + 1) % m) * n + n)])]);
+  const all = hulls.length > 1 ? combine('union', hulls[0], ...hulls.slice(1)) : [hulls[0]];
+  return all.map((polygon) => polygon.map((loop, i) => facing(loop.length > 1 && loop[0][0] === loop[loop.length - 1][0] && loop[0][1] === loop[loop.length - 1][1] ? (loop.slice(0, -1) as Point[]) : (loop as Point[]), i ? -1 : 1)));
+}
+const unitOf = (axis: number): Vec => [axis === 0 ? 1 : 0, axis === 1 ? 1 : 0, axis === 2 ? 1 : 0];
+
 function sidesOf(solid: Solid, { eye }: Camera, flatView: boolean): Side[] {
   const { at, u, v, w } = solid;
   const U = unit(u);
@@ -86,6 +115,9 @@ function sidesOf(solid: Solid, { eye }: Camera, flatView: boolean): Side[] {
   const place = ([x, y]: Point, far: boolean): Vec => [0, 1, 2].map((i) => at[i] + U[i] * x + V[i] * y + (far ? w[i] : 0)) as Vec;
   const [light, mid, dark] = tonesOf(solid.material, solid.look);
   const shade = (n: Vec) => (flatView ? (solid.material === 'panel' ? mid : light) : n[1] > 0.6 ? light : n[0] > -n[2] ? dark : mid);
+  // Seen square on, something round is one flat shape with a line round it. A pipe cut to sit on another goes behind it.
+  const plain = flatView && !solid.bites?.length && !solid.only?.length && !solid.more?.length && (!solid.less?.length || solid.coped) ? outlineFrom(solid, eye) : null;
+  if (plain) { const deep = Math.max(...cornersOf(solid).map((p) => dot(p, eye))) - (solid.coped ?? 0) * 0.5; const [tone] = tonesOf(solid.material, solid.look); return plain.flatMap(([outer_, ...inner_]) => { const face = {}; return plainPieces(outer_, inner_).map(({ pts, real }) => ({ face, pts: pts.map((p) => liftTo(p, eye, deep)), real, normal: eye, off: deep, fill: tone })); }); }
   const skin = skinIn(solid);
   if (skin) { const all = skinSides(skin, eye, shade); return solid.made && solid.bites?.length ? all.flatMap((side) => bitten(side, solid.bites!)) : all; }
   const out: Side[] = [];
@@ -101,7 +133,9 @@ function sidesOf(solid: Solid, { eye }: Camera, flatView: boolean): Side[] {
       out.push({ face: {}, pts, real: pts.map(() => true), normal, off, fill: flatView ? '#ffffff' : '#4f5667', hole: true });
     }
   }
-  for (const loop of [outer, ...(solid.inner ?? [])]) loop.forEach((a, i) => {
+  // Looking square on at a pipe, none of the inside of it can be seen.
+  const shut = (solid.face?.length ?? 0) > 20 && Math.abs(dot(W, eye)) < 0.001;
+  for (const loop of [outer, ...(shut ? [] : solid.inner ?? [])]) loop.forEach((a, i) => {
     if (solid.seam && i % 2 === 0) return; // between two slices of the same bend
     const b = loop[(i + 1) % loop.length];
     const [dx, dy] = [b[0] - a[0], b[1] - a[1]];

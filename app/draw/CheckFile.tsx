@@ -51,7 +51,7 @@ export default function CheckFile({ file, onClose }: { file: File; onClose: () =
   return (
     <Dialog title={name} onClose={onClose}>
       {found === undefined ? <p role="status">Measuring it.</p> : !found ? <p role="alert">We could not make a solid out of that file.</p> : <>
-        {seen && <div className="draw-file-3d"><Model3D drawing={seen} name={name} shape={name} picked={[]} apart={false} slice={null} handles={[]} onPick={() => {}} onEdit={() => {}} onMenu={() => {}} onMoved={() => {}} onPull={() => {}} onPulled={() => {}}>{null}</Model3D></div>}
+        {seen && <div className="draw-file-3d"><Model3D drawing={seen} name={name} shape={name} picked={[]} apart={false} slice={null} handles={[]} onPick={() => {}} onEdit={() => {}} onMenu={() => {}} onMoved={() => {}} onPull={() => {}} onPulled={() => {}} /></div>}
         <p role="status">{size}mm. {found.gaps ? `It had ${found.gaps} ${found.gaps === 1 ? 'gap' : 'gaps'}. We closed ${found.gaps === 1 ? 'it' : 'them'}.` : found.parts.length > 1 ? `${found.parts.length} closed solids.` : 'It is one closed solid.'}</p>
         <table className="draw-weights"><tbody>{Object.values(stuff).map((one) => <tr key={one.name}><th scope="row">{one.name}</th><td>{weightOf((found.cm3 * one.kgPerM3) / 1e6)}</td></tr>)}</tbody></table>
         <div className="draw-dialog-acts">

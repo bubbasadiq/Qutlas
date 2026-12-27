@@ -30,7 +30,7 @@ export function barPlans(pieces: Piece[]): BarPlan[] {
 // Parts laid in rows, tallest first, each turned whichever way fits best. Simple to cut, close to the least waste.
 export function sheetPlans(pieces: Piece[]): SheetPlan[] {
   const groups = new Map<string, { w: number; h: number }[]>();
-  for (const { flat, material, thickness, quantity } of pieces) if (flat && (isMetal(material) || material === 'wood' || material === 'plywood')) { // timber and stone do not come in one sheet size
+  for (const { flat, material, thickness, quantity } of pieces) if (flat && thickness && (material !== 'steel' || sheetGauges.some((gauge) => gauge.thickness === thickness)) && (isMetal(material) || material === 'wood' || material === 'plywood')) { // timber and stone do not come in one sheet size
     const name = material === 'steel' ? sheetGauges.find((gauge) => gauge.thickness === thickness)!.label : `${thickness}mm ${nameOfStuff(material)}`;
     groups.set(name, [...(groups.get(name) ?? []), ...Array<{ w: number; h: number }>(quantity).fill({ w: Math.max(flat.width, flat.height), h: Math.min(flat.width, flat.height) })]);
   }

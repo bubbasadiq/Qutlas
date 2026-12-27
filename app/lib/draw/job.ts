@@ -249,7 +249,7 @@ export class Job {
       if ('made' in bit) {
         const points = bit.made.points.flatMap((_, i, all) => (i % 3 ? [] : place([all[i], all[i + 1], all[i + 2]])));
         const box = [0, 1, 2].map((k) => { const all = points.filter((_, i) => i % 3 === k); return [Math.min(...all), Math.max(...all)]; });
-        this.show({ label, material, at: box.map((one) => one[0]) as Vec, u: [box[0][1] - box[0][0], 0, 0], v: [0, box[1][1] - box[1][0], 0], w: [0, 0, box[2][1] - box[2][0]], made: { points, faces: bit.made.faces }, part: part.id }, key);
+        this.show({ label, material, at: box.map((one) => one[0]) as Vec, u: [box[0][1] - box[0][0], 0, 0], v: [0, box[1][1] - box[1][0], 0], w: [0, 0, box[2][1] - box[2][0]], made: { points, faces: bit.made.faces, rings: bit.made.rings }, part: part.id }, key);
         continue;
       }
       const edge = boxOf([bit.loops[0]]);
@@ -454,7 +454,9 @@ export class Job {
       const [U, V] = [scaled(side, 1 / longOf(side)), cross(way, scaled(side, 1 / longOf(side)))];
       return { label: '', material: 'steel', at: minus(minus(from, scaled(U, r)), scaled(V, r)), u: scaled(U, 2 * r), v: scaled(V, 2 * r), w: scaled(way, long), face: Array.from({ length: 96 }, (_, i) => [r + r * Math.cos((i * Math.PI) / 48), r + r * Math.sin((i * Math.PI) / 48)]) };
     });
-    for (const { at, less } of this.after) this.solids[at] = { ...this.solids[at], coped: true, less: [...(this.solids[at].less ?? []), ...less.flatMap(round_)] };
+    const rank = new Map<string, number>();
+    for (let pass = 0; pass < 6; pass += 1) for (const { at, less } of this.after) rank.set(this.solids[at].part!, 1 + Math.max(0, ...less.map((id) => (id === this.solids[at].part ? 0 : Math.min(rank.get(id) ?? 0, 5)))));
+    for (const { at, less } of this.after) this.solids[at] = { ...this.solids[at], coped: rank.get(this.solids[at].part!), less: [...(this.solids[at].less ?? []), ...less.flatMap(round_)] };
     for (const [id, op] of work) {
       const list = op.with.flatMap((one) => tools.get(one) ?? []);
       if (list.length) this.solids = this.solids.map((solid) => (solid.part === id ? { ...solid, [{ cut: 'less', keep: 'only', add: 'more' }[op.op]]: [...(op.op === 'cut' ? solid.less ?? [] : []), ...list] } : solid));

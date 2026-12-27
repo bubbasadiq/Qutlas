@@ -63,7 +63,7 @@ function build({ form, section, roll, p, line, runs, turns, loops }: FormShape):
   if (form === 'blend') {
     const made = blend(p);
     // Stood up, so its length runs from the floor.
-    const stood = { points: made.points.flatMap((_, i, all) => (i % 3 ? [] : [all[i], all[i + 2], -all[i + 1]])), faces: made.faces };
+    const stood = { points: made.points.flatMap((_, i, all) => (i % 3 ? [] : [all[i], all[i + 2], -all[i + 1]])), faces: made.faces, rings: made.rings };
     const cone = coneFlat(p);
     const box = cone && boxOf([cone]);
     const end = (w: number, h: number, square: number) => (square ? `${mm(w)} x ${mm(h)}mm` : Math.abs(w - h) < 0.1 ? `${mm(w)}mm round` : `${mm(w)} x ${mm(h)}mm oval`);

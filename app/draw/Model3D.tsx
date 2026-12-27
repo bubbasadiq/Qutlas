@@ -24,7 +24,7 @@ type Stage = { show: (look: Look) => void; hold: (axis: number, event: PointerEv
 // three.js is only fetched when this first appears. Until then, or where a device cannot show 3D, the drawn picture stays up.
 export default function Model3D({ drawing, name, shape, picked, apart, slice, plain, hand, basis, swing, view3, handles, onPick, onEdit, onMenu, onMoved, onPull, onPulled, children }: Look & {
   view3?: React.RefObject<View3 | null>; onEdit: (piece: string) => void; onMenu: (touch: Touch) => void; onMoved: (moved: Moved) => void;
-  name: string; handles: Handle[]; onPick: (piece: string | null, more: boolean) => void; onPull: (key: string, value: number) => void; onPulled: () => void; children: React.ReactNode;
+  name: string; handles: Handle[]; onPick: (piece: string | null, more: boolean) => void; onPull: (key: string, value: number) => void; onPulled: () => void; children?: () => React.ReactNode; // children: what to show until 3D is there
 }) {
   const holder = useRef<HTMLDivElement>(null);
   const stage = useRef<Stage | null>(null);
@@ -51,7 +51,7 @@ export default function Model3D({ drawing, name, shape, picked, apart, slice, pl
   return (
     <div className={pulling >= 0 ? 'draw-3d is-pulling' : 'draw-3d'}>
       <div ref={holder} className={ready ? 'draw-canvas is-ready' : 'draw-canvas'} role="img" aria-label={`${name} in 3D. Drag to turn it.`} />
-      {!ready && children}
+      {!ready && children?.()}
       {ready && handles.map((handle, axis) => handle && (
         <button key={handle.key} ref={(element) => { pills.current[axis] = element; }} type="button" className={pulling === axis ? 'draw-pull is-held' : 'draw-pull'} hidden={apart || Boolean(slice) || Boolean(hand)}
           aria-label={`${handle.label}, ${handle.value} millimetres. Drag to change, or use the arrow keys.`}
@@ -296,8 +296,18 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
       renderer.setPixelRatio(1);
       const wide = Math.min(2800, renderer.capabilities.maxTextureSize);
       renderer.setSize(wide, Math.round(wide * 0.7), false);
+      const tall = Math.round(wide * 0.7);
       camera.aspect = 1 / 0.7;
       camera.updateProjectionMatrix();
+      // Close in on the thing itself, and put it in the middle.
+      const edges = new THREE.Box2();
+      const corner = new THREE.Vector3();
+      model.updateMatrixWorld(true);
+      camera.updateMatrixWorld(true);
+      for (const child of model.children) if (child instanceof THREE.Mesh && !child.userData.inside) { const { min, max } = child.geometry.boundingBox as Three.Box3; for (let i = 0; i < 8; i += 1) { corner.set(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z).applyMatrix4(child.matrixWorld).project(camera); edges.expandByPoint(new THREE.Vector2(corner.x, corner.y)); } }
+      const zoom = 1.76 / Math.max(edges.max.x - edges.min.x, edges.max.y - edges.min.y, 0.1);
+      camera.zoom = zoom;
+      camera.setViewOffset(wide, tall, ((edges.min.x + edges.max.x) / 4) * zoom * wide, (-(edges.min.y + edges.max.y) / 4) * zoom * tall, wide, tall);
       renderer.render(scene, camera);
       const url = renderer.domElement.toDataURL('image/png');
       scene.background = null;
@@ -305,6 +315,8 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
       renderer.setPixelRatio(ratio);
       renderer.setSize(size.x, size.y);
       camera.aspect = was;
+      camera.zoom = 1;
+      camera.clearViewOffset();
       camera.updateProjectionMatrix();
       wake();
       return url;

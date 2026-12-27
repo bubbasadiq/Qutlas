@@ -4,7 +4,7 @@ import earcut from 'earcut';
 import type { Loop } from './shapes.ts';
 import { cross, dot, minus, plus, scaled, size, type Vec } from './vec.ts';
 
-export type Made = { points: number[]; faces: number[][] }; // a closed skin: corners, and each side as the numbers of its corners, anticlockwise from outside
+export type Made = { points: number[]; faces: number[][]; rings?: [number, number] }; // rings: how many corners each ring along it has, and how many rings, when it is one shape carried along a line // a closed skin: corners, and each side as the numbers of its corners, anticlockwise from outside
 export type FormName = 'path' | 'ring' | 'roll' | 'fold' | 'blend' | 'spin' | 'bolt' | 'hinge' | 'castor' | 'foot' | 'handle' | 'lock';
 export const formNames: Record<FormName, string> = { path: 'Bent bar', ring: 'Ring', roll: 'Rolled sheet', fold: 'Folded sheet', blend: 'Taper', spin: 'Turned part', bolt: 'Bolt', hinge: 'Hinge', castor: 'Wheel', foot: 'Foot', handle: 'Handle', lock: 'Lock' };
 export const bought: FormName[] = ['bolt', 'hinge', 'castor', 'foot', 'handle', 'lock'];
@@ -17,7 +17,8 @@ export const formStart: Record<FormName, Params> = {
 const clean = (n: number) => Math.round(n * 1e6) / 1e6;
 type Rings = Vec[][];
 // Rings of the same number of corners joined into one skin. inner: the same again for the hollow inside.
-export function skin(outer: Rings, inner: Rings | null, closed: boolean, fan = false): Made {
+export function skin(outer: Rings, inner: Rings | null, closed: boolean, fan = false): Made { return { ...welded(skinned(outer, inner, closed, fan)), rings: [outer[0].length, outer.length] }; }
+function skinned(outer: Rings, inner: Rings | null, closed: boolean, fan: boolean): Made {
   const points: number[] = [];
   const faces: number[][] = [];
   const put = (rings: Rings) => { const from = points.length / 3; for (const ring of rings) for (const p of ring) points.push(...p.map(clean)); return from; };
@@ -53,6 +54,12 @@ export function skin(outer: Rings, inner: Rings | null, closed: boolean, fan = f
     put3(ids);
   }
   return outward({ points, faces });
+}
+// Corners in the same place made one, and any side that shrinks to a line left out.
+function welded({ points, faces }: Made): Made {
+  const first = new Map<string, number>();
+  const same = Array.from({ length: points.length / 3 }, (_, i) => { const key = `${points[i * 3]},${points[i * 3 + 1]},${points[i * 3 + 2]}`; const found = first.get(key); if (found === undefined) first.set(key, i); return found ?? i; });
+  return { points, faces: faces.map((face) => face.map((i) => same[i])).filter(([a, b, c]) => a !== b && b !== c && c !== a) };
 }
 const cornerAt = (points: number[], i: number): Vec => [points[i * 3], points[i * 3 + 1], points[i * 3 + 2]];
 function flatWay(ring: Vec[]): [Vec, Vec] {

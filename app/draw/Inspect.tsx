@@ -122,11 +122,7 @@ export default function Inspect({ model, drawing, edits, ids, view, deep, onChan
         </div>
       )}
 
-      {!shape?.cut && <div className="draw-rows">
-        <Field label="Finish"><select value={look?.f ?? 'raw'} onChange={(event) => { const f = event.target.value as Finish; finish({ f, ...(finishes[f].colour ? { c: look?.c ?? (f === 'stained' ? '#6e2f22' : '#17181c') } : {}) }); }}>{(Object.keys(finishes) as Finish[]).filter((f) => (isMetal(madeOf) ? finishes[f].metal : finishes[f].wood)).map((f) => <option key={f} value={f}>{finishes[f].name}</option>)}</select></Field>
-        {look?.f === 'painted' && <Field label="Shine"><select value={String(look.gloss ?? 0.5)} onChange={(event) => finish({ ...look, gloss: Number(event.target.value) })}><option value="0.15">Matt</option><option value="0.5">Satin</option><option value="0.9">Gloss</option></select></Field>}
-        {look && finishes[look.f].colour && <Swatches value={look.c} onPick={(c) => finish({ ...look, c })} />}
-      </div>}
+      {!shape?.cut && <div className="draw-rows"><Finishing look={look} metal={isMetal(madeOf)} onPick={finish} /></div>}
 
       {fill && (
         <div className="draw-rows draw-repeat">
@@ -196,6 +192,15 @@ export function Quick({ drawing, edits, ids, view, onChange, setChosen }: { draw
 
 // A rule in words, with the names of pieces instead of their numbers.
 export const sayRule = (words: string, drawing: Drawing, edits: Edits) => words.replace(/\{([^{}]+)\}/g, (_, ref: string) => { const [id, field] = splitKey(ref); const part = drawing.parts.find((one) => one.id === id); const item = itemOf(edits, id); return `${(part?.label ?? (item ? nameOf(item) : 'something gone')).toLowerCase()} ${({ w: 'width', h: 'height', t: 'thickness', x: 'middle, across', y: 'middle, up', wide: 'width', tall: 'height' } as Record<string, string>)[field] ?? field}`; });
+
+// The finish, its shine and its colour.
+export function Finishing({ look, metal, onPick }: { look?: Look; metal: boolean; onPick: (look: Look) => void }) {
+  return <>
+    <Field label="Finish"><select value={look?.f ?? 'raw'} onChange={(event) => { const f = event.target.value as Finish; onPick({ f, ...(finishes[f].colour ? { c: look?.c ?? (f === 'stained' ? '#6e2f22' : '#17181c') } : {}) }); }}>{(Object.keys(finishes) as Finish[]).filter((f) => f === look?.f || (metal ? finishes[f].metal : finishes[f].wood)).map((f) => <option key={f} value={f}>{finishes[f].name}</option>)}</select></Field>
+    {look?.f === 'painted' && <Field label="Shine"><select value={String(look.gloss ?? 0.5)} onChange={(event) => onPick({ ...look, gloss: Number(event.target.value) })}><option value="0.15">Matt</option><option value="0.5">Satin</option><option value="0.9">Gloss</option></select></Field>}
+    {look && finishes[look.f].colour && <Swatches value={look.c} onPick={(c) => onPick({ ...look, c })} />}
+  </>;
+}
 
 export function Swatches({ value, onPick }: { value?: string; onPick: (colour: string) => void }) {
   return <div className="draw-swatches" role="group" aria-label="Colour">{colours.map(([name, c]) => <button key={c} type="button" aria-label={name} title={name} aria-pressed={value === c} style={{ background: c }} onClick={() => onPick(c)} />)}<label title="Any colour" style={{ background: value && !colours.some(([, c]) => c === value) ? value : undefined }}><input type="color" aria-label="Any colour" value={value ?? '#888888'} onChange={(event) => onPick(event.target.value.toLowerCase())} /></label></div>;

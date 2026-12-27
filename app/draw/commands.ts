@@ -31,6 +31,7 @@ export type Command = {
   text?: { label: string; start: string; go: (words: string) => void };
   pick?: () => { words: string; hint?: string; colour?: string; run: () => void }[];
   bad?: boolean;
+  also?: string; // other words people look for it by
 };
 export const groups = ['Do', 'Edges', 'Bars', 'Sheet', 'Shape', 'Join', 'Look', 'Sizes', 'Order', 'Add', 'See', 'File'];
 
@@ -161,16 +162,16 @@ export function commands(kit: Kit): Command[] {
       add('Do', 'cut', 'Cut', 'Ctrl X', { run: () => kit.act('cut') });
       add('Do', 'double', 'Copy beside it', 'Ctrl D', { run: () => take(repeat(edits, drawing, ids, view, 1, 40, view === 'top' ? 40 : 0), 'Copied it') });
       add('Do', 'mirror', 'Mirror', 'D M', { run: () => take(mirror(edits, drawing, ids, view), 'Mirrored it') });
-      add('Do', 'repeat', 'Repeat in a row', 'D R', { text: { label: 'How many, and how far apart', start: '4 every 100', go: (words) => { const [, n, every] = /(\d+)\D+([\d.]+)/.exec(words) ?? []; if (n) carryOut(kit, { do: 'copy', count: Math.min(100, Number(n)), every: Number(every) * units[unit].mm, way: 'across' }); } } });
+      add('Do', 'repeat', 'Repeat in a row', 'D R', { also: 'array pattern', text: { label: 'How many, and how far apart', start: '4 every 100', go: (words) => { const [, n, every] = /(\d+)\D+([\d.]+)/.exec(words) ?? []; if (n) carryOut(kit, { do: 'copy', count: Math.min(100, Number(n)), every: Number(every) * units[unit].mm, way: 'across' }); } } });
       add('Do', 'repeat-up', 'Repeat going up', 'D U', { text: { label: 'How many, and how far apart', start: '4 every 100', go: (words) => { const [, n, every] = /(\d+)\D+([\d.]+)/.exec(words) ?? []; if (n) carryOut(kit, { do: 'copy', count: Math.min(100, Number(n)), every: Number(every) * units[unit].mm, way: 'up' }); } } });
-      add('Do', 'around', 'Repeat round a circle', 'D C', { ask: { label: spot ? 'How many, round the spot you touched' : 'How many', plain: true, start: '6', go: (n) => carryOut(kit, { do: 'around', count: Math.max(2, Math.min(100, Math.round(n))), whole: 360 }) } });
+      add('Do', 'around', 'Repeat round a circle', 'D C', { also: 'polar array pattern', ask: { label: spot ? 'How many, round the spot you touched' : 'How many', plain: true, start: '6', go: (n) => carryOut(kit, { do: 'around', count: Math.max(2, Math.min(100, Math.round(n))), whole: 360 }) } });
       const lines = (edits.items ?? []).filter((each): each is FormItem => each.type === 'form' && each.form === 'path' && !ids.includes(each.id) && each.view === view);
       if (lines.length) add('Do', 'along', 'Repeat along a bent bar', 'D A', { ask: { label: 'How many', plain: true, start: '6', go: (n) => { const made = atSpots(edits, drawing, ids, view, alongLine(lineOf(lines[lines.length - 1]), Math.max(2, Math.min(100, Math.round(n))))); take(made, 'Copied along a line'); } } });
       if (ids.some((id) => itemOf(edits, id))) add('Do', 'linked', 'Copy that follows this one', 'D L', { run: () => { let next = edits; const made: string[] = []; for (const id of ids) { const from = itemOf(next, id); if (!from) continue; const like = from.like ?? newKeyIn(undefined, 'c'); next = setItem(next, id, { like }); const done = putDown(next, [{ ...itemOf(next, id)! } as NewItem]); next = shift(done.edits, done.ids, view, 40, view === 'top' ? 40 : 0); made.push(...done.ids); } take({ edits: next, ids: made }, 'Made a linked copy'); } });
       if (ids.some((id) => itemOf(edits, id)?.like)) add('Do', 'unlink', 'Stop following the others', 'D N', { run: () => kit.change(ids.reduce((next, id) => (itemOf(next, id) ? setItem(next, id, { like: undefined }) : next), edits), 'Unlinked it') });
       if (ids.length > 1) add('Do', 'group', 'Group', 'Ctrl G', { run: () => { const key = newKeyIn(edits.more?.called, 'g'); kit.change(putAll(edits, 'groups', ids.map((id) => [id, key])), 'Grouped them'); } });
       if (ids.some((id) => edits.more?.groups?.[id])) add('Do', 'ungroup', 'Ungroup', 'Ctrl Shift G', { run: () => kit.change(putAll(edits, 'groups', ids.map((id) => [id, undefined])), 'Ungrouped them') });
-      add('Do', 'alike', 'Choose all like this', 'Ctrl Shift A', { run: () => { const keys = new Set(drawing.solids.filter((solid) => ids.includes(solid.part ?? '')).map((solid) => solid.piece)); const like = [...new Set(drawing.solids.filter((solid) => keys.has(solid.piece)).map((solid) => solid.part!))].filter(Boolean); kit.choose(like.length ? like : ids); } });
+      add('Do', 'alike', 'Choose all like this', 'Ctrl Shift A', { also: 'select similar', run: () => { const keys = new Set(drawing.solids.filter((solid) => ids.includes(solid.part ?? '')).map((solid) => solid.piece)); const like = [...new Set(drawing.solids.filter((solid) => keys.has(solid.piece)).map((solid) => solid.part!))].filter(Boolean); kit.choose(like.length ? like : ids); } });
       add('Do', 'hide', 'Hide', 'H H', { run: () => { kit.change(putAll(edits, 'hidden', ids.map((id) => [id, 1])), 'Hid it'); kit.choose([]); } });
       add('Do', 'only', 'Show only this', 'H O', { run: () => kit.change(putAll(edits, 'hidden', drawing.parts.filter((each) => !ids.includes(each.id)).map((each) => [each.id, 1])), 'Hid the rest') });
       add('Do', 'lock', 'Lock', 'Ctrl Shift L', { run: () => { kit.lock([...new Set([...kit.locked, ...ids])]); kit.choose([]); } });
@@ -179,7 +180,7 @@ export function commands(kit: Kit): Command[] {
       add('Do', 'remove', 'Remove', kit.node ? undefined : 'Delete', { run: () => { kit.change(remove(edits, ids), 'Removed it'); kit.choose([]); }, bad: true });
 
       if (bars.length) {
-        add('Bars', 'section', 'Change the section', 'B S', { pick: () => sectionPicks((section) => kit.change(ids.reduce((next, id) => (itemOf(next, id) || bars.some((bar) => bar.id === id) ? asSection(next, drawing, id, section) : next), edits), 'Changed the section')) });
+        add('Bars', 'section', 'Change the section', 'B S', { also: 'angle channel beam pipe tube profile', pick: () => sectionPicks((section) => kit.change(ids.reduce((next, id) => (itemOf(next, id) || bars.some((bar) => bar.id === id) ? asSection(next, drawing, id, section) : next), edits), 'Changed the section')) });
         if (one) {
           add('Bars', 'bend', spot ? 'Bend it here' : 'Bend it', 'B B', { ask: { label: 'Degrees', plain: true, start: '90', go: (n) => carryOut(kit, { do: 'bend', angle: Math.max(-175, Math.min(175, n)) }) } });
           add('Bars', 'split', spot ? 'Cut in two here' : 'Cut in two', 'B C', { run: () => take(split(edits, drawing, one, spot?.[0], spot?.[1]), 'Cut it in two') });
@@ -196,13 +197,13 @@ export function commands(kit: Kit): Command[] {
         add('Bars', 'roll', 'Turn it about itself', 'B R', { run: () => kit.change(ids.reduce((next, id) => { const own = asSection(next, drawing, id); const now = itemOf(own, id); return now?.type === 'bar' ? setItem(own, id, { roll: ((now.roll ?? 0) + 1) % 4 }) : own; }, edits), 'Turned it about itself') });
       }
       if (flat && one) {
-        add('Edges', 'round-all', 'Round the corners', 'E O', { ask: { label: 'Radius', start: mm(10), go: (by) => carryOut(kit, { do: 'corner', by }) } });
-        add('Edges', 'cut-all', 'Cut the corners off', 'E T', { ask: { label: 'How much', start: mm(10), go: (by) => carryOut(kit, { do: 'corner', by: -by }) } });
+        add('Edges', 'round-all', 'Round the corners', 'E O', { also: 'fillet radius', ask: { label: 'Radius', start: mm(10), go: (by) => carryOut(kit, { do: 'corner', by }) } });
+        add('Edges', 'cut-all', 'Cut the corners off', 'E T', { also: 'chamfer bevel', ask: { label: 'How much', start: mm(10), go: (by) => carryOut(kit, { do: 'corner', by: -by }) } });
         const mine = (work: (edits: Edits, id: string) => { edits: Edits; ids: string[] }, did: string) => { const made = ownShape(edits, drawing, one); if (made.ids[0]) take(work(made.edits, made.ids[0]), did); };
         add('Edges', 'offset', 'Offset the edge', 'E I', { ask: { label: 'Out by, or in with a minus', start: mm(10), go: (by) => mine((next, id) => offsetShape(next, id, by), 'Offset the edge') } });
-        add('Shape', 'solid', 'Pull it into a solid', 'S P', { ask: { label: 'How thick', start: mm(100), go: (t) => mine((next, id) => ({ edits: setItem(next, id, { t }), ids: [id] }), 'Pulled it into a solid') } });
-        add('Shape', 'spin', 'Spin it into a round part', 'S S', { run: () => mine((next, id) => spinShape(next, id), 'Spun it round') });
-        add('Shape', 'hollow', 'Hollow it out', 'S H', { ask: { label: 'Wall thickness', start: mm(5), go: (by) => mine((next, id) => ({ edits: setItem(next, id, { shell: by } as Partial<Item>), ids: [id] }), 'Hollowed it out') } });
+        add('Shape', 'solid', 'Pull it into a solid', 'S P', { also: 'extrude thicken', ask: { label: 'How thick', start: mm(100), go: (t) => mine((next, id) => ({ edits: setItem(next, id, { t }), ids: [id] }), 'Pulled it into a solid') } });
+        add('Shape', 'spin', 'Spin it into a round part', 'S S', { also: 'revolve lathe turn', run: () => mine((next, id) => spinShape(next, id), 'Spun it round') });
+        add('Shape', 'hollow', 'Hollow it out', 'S H', { also: 'shell', ask: { label: 'Wall thickness', start: mm(5), go: (by) => mine((next, id) => ({ edits: setItem(next, id, { shell: by } as Partial<Item>), ids: [id] }), 'Hollowed it out') } });
         add('Sheet', 'fold', 'Fold it', 'W F', { ask: { label: 'Degrees', plain: true, start: '90', go: (n) => mine((next, id) => foldOf(next, id, n), 'Folded it') } });
         add('Sheet', 'roll-up', 'Roll it up', 'W R', { ask: { label: 'Inside, across', start: mm(100), go: (d) => mine((next, id) => rollOf(next, id, d), 'Rolled it') } });
       }
@@ -227,13 +228,13 @@ export function commands(kit: Kit): Command[] {
       if (one && item && Object.keys(edits.more?.rules ?? {}).some((key) => key.startsWith(`${one}.`))) add('Sizes', 'untie', 'Let go of its rules', 'R U', { run: () => kit.change(putAll(edits, 'rules', Object.keys(edits.more!.rules!).filter((key) => key.startsWith(`${one}.`)).map((key) => [key, undefined])), 'Took its rules off') });
       add('Join', 'swing', 'Make it swing', 'J S', { run: () => kit.act('swing') });
       add('Join', 'step', 'Add as the next step', 'J T', { text: { label: 'What to do', start: '', go: (words) => { const at = Math.max(0, ...Object.values(edits.more?.steps ?? {}).map((each) => each.at)) + 1; kit.change(put(edits, 'steps', newKeyIn(edits.more?.steps, 's'), { at, ids, ...(words.trim() ? { words: words.trim().slice(0, 200) } : {}) }), 'Added a step'); } } });
-      add('Look', 'made', 'Make it of', 'F M', { pick: () => madePicks(kit) });
+      add('Look', 'made', 'Make it of', 'F M', { also: 'material wood steel mahogany timber', pick: () => madePicks(kit) });
       add('Sizes', 'move-by', 'Move by', 'Alt M', { text: { label: 'Across, up, back', start: '0, 0, 0', go: (words) => { const [x = 0, y = 0, z = 0] = words.split(/[, ]+/).map((n) => Number(n) * units[unit].mm); if ([x, y, z].every(Number.isFinite)) kit.change(shift(edits, ids, view, x, y, z), 'Moved it'); } } });
       if (turnable(kit).length) { add('Sizes', 'turn', 'Turn it', 'Alt R', { ask: { label: 'Degrees', plain: true, start: '45', go: (by) => carryOut(kit, { do: 'turn', by }) } }); add('Sizes', 'quarter', 'Quarter turn', 'R Q', { run: () => carryOut(kit, { do: 'turn', by: 90 }) }); add('Sizes', 'lean', 'Lean it back', 'R L', { ask: { label: 'Degrees', plain: true, start: '15', go: (by) => kit.change(turnable(kit).reduce((next, each) => setItem(next, each.id, { tilt: [((each.tilt?.[0] ?? 0) + by) % 360, each.tilt?.[1] ?? 0] }), edits), 'Leaned it') } }); add('Sizes', 'swivel', 'Swing it round', 'R S', { ask: { label: 'Degrees', plain: true, start: '15', go: (by) => kit.change(turnable(kit).reduce((next, each) => setItem(next, each.id, { tilt: [each.tilt?.[0] ?? 0, ((each.tilt?.[1] ?? 0) + by) % 360] }), edits), 'Swung it round') } }); }
       if (kit.tab === '3D') { add('Sizes', 'move3', 'Move it by hand', 'T M', { run: () => kit.act('move3') }); add('Sizes', 'turn3', 'Turn it by hand', 'T R', { run: () => kit.act('turn3') }); add('Sizes', 'stretch3', 'Stretch it by hand', 'T S', { run: () => kit.act('stretch3') }); }
     }
-    add('Look', 'finish', some ? 'Finish' : 'Finish for all of it', 'F F', { pick: () => finishPicks(kit) });
-    add('Look', 'colour', some ? 'Paint it' : 'Paint all of it', 'F C', { pick: () => colours.map(([words, c]) => ({ words, colour: c, run: () => paint(kit, { f: 'painted', c }) })) });
+    add('Look', 'finish', some ? 'Finish' : 'Finish for all of it', 'F F', { also: 'texture paint galvanise polish rust varnish stain', pick: () => finishPicks(kit) });
+    add('Look', 'colour', some ? 'Paint it' : 'Paint all of it', 'F C', { also: 'color colour', pick: () => colours.map(([words, c]) => ({ words, colour: c, run: () => paint(kit, { f: 'painted', c }) })) });
     if (some ? ids.some((id) => edits.more?.looks?.[id]) : edits.more?.looks) add('Look', 'bare', 'Take the finish off', 'F X', { run: () => (some ? paint(kit, undefined) : kit.change({ ...edits, more: { ...edits.more, looks: undefined } }, 'Took the finish off')) });
 
     add('Add', 'draw', 'Draw by hand', 'P', { run: () => { kit.go('Edit'); kit.setTool('draw'); } });
@@ -247,16 +248,16 @@ export function commands(kit: Kit): Command[] {
     for (const [form, key] of [['path', 'N T'], ['ring', 'N R'], ['roll', 'N L'], ['fold', 'N F'], ['blend', 'N C'], ['spin', 'N U'], ['hinge', 'N I'], ['handle', 'N A'], ['lock', 'N D'], ['castor', 'N W'], ['foot', 'N E']] as [FormName, string][]) add('Add', `form-${form}`, `${formNames[form]}${spot ? ' here' : ''}`, key, { run: () => { const [x, y] = spot ?? middle(kit); take(putDown(edits, [newForm(form, view, x, y, depthNow(kit, bought.includes(form) ? 10 : 48))]), `Added a ${formNames[form].toLowerCase()}`); } });
     if (kit.mine.length) add('Add', 'mine', 'One of my parts', 'N M', { pick: () => kit.mine.map((each) => ({ words: each.name, run: () => { const made = putDown(edits, each.items); const [cx, cy] = centreOf(drawing, made.edits, made.ids, view); const [x, y] = spot ?? middle(kit); take({ edits: shift(made.edits, made.ids, view, x - cx, y - cy), ids: made.ids }, `Added ${each.name.toLowerCase()}`); } })) });
     if (kit.clip) add('Do', 'paste', spot ? 'Paste here' : 'Paste', 'Ctrl V', { run: () => kit.act('paste') });
-    add('Do', 'all', 'Choose everything', 'Ctrl A', { run: () => kit.choose(drawing.parts.map((each) => each.id).filter((id) => !kit.locked.includes(id))) });
+    add('Do', 'all', 'Choose everything', 'Ctrl A', { also: 'select all', run: () => kit.choose(drawing.parts.map((each) => each.id).filter((id) => !kit.locked.includes(id))) });
     if (Object.keys(edits.more?.hidden ?? {}).length) add('Do', 'show', 'Show everything hidden', 'H S', { run: () => kit.change(putAll(edits, 'hidden', Object.keys(edits.more!.hidden!).map((id) => [id, undefined])), 'Showed everything') });
     if (kit.locked.length) add('Do', 'unlock', 'Unlock everything', 'Ctrl Shift U', { run: () => kit.lock([]) });
     if (kit.can_undo) add('Do', 'undo', 'Undo', 'Ctrl Z', { run: () => kit.act('undo') });
     if (kit.can_redo) add('Do', 'redo', 'Redo', 'Ctrl Shift Z', { run: () => kit.act('redo') });
     add('Do', 'history', 'Go back to an earlier step', 'Ctrl H', { run: () => kit.act('history') });
     if (kit.own) add('Do', 'say', 'Say a change', '/', { run: () => kit.act('say') });
-    add('Sizes', 'names', 'Named sizes', 'R N', { run: () => kit.act('names') });
+    add('Sizes', 'names', 'Named sizes', 'R N', { also: 'variables parameters formula', run: () => kit.act('names') });
     if (Object.keys(edits.more?.rules ?? {}).length) add('Sizes', 'rules', 'See the rules', 'R V', { run: () => kit.act('rules') });
-    add('Sizes', 'dim', 'Put a size on the drawing', 'M D', { run: () => { kit.go('Edit'); kit.act('dim'); } });
+    add('Sizes', 'dim', 'Put a size on the drawing', 'M D', { also: 'dimension', run: () => { kit.go('Edit'); kit.act('dim'); } });
     add('Sizes', 'guide-x', spot ? 'Upright guide here' : 'Upright guide', 'M U', { ask: { label: 'From the left', start: mm(Math.round(spot?.[0] ?? 0)), go: (at) => kit.change(put(edits, 'guides', newKeyIn(edits.more?.guides, 'l'), { view, way: 'x', at }), 'Added a guide') } });
     add('Sizes', 'guide-y', spot ? 'Level guide here' : 'Level guide', 'M L', { ask: { label: 'From the floor', start: mm(Math.round(spot?.[1] ?? 0)), go: (at) => kit.change(put(edits, 'guides', newKeyIn(edits.more?.guides, 'l'), { view, way: 'y', at }), 'Added a guide') } });
     if (edits.more?.guides) add('Sizes', 'guides-off', 'Clear the guides', 'M X', { run: () => kit.change({ ...edits, more: { ...edits.more, guides: undefined } }, 'Cleared the guides') });
@@ -265,7 +266,7 @@ export function commands(kit: Kit): Command[] {
     if (edits.more?.steps) add('Join', 'steps', 'See the steps', 'J V', { run: () => kit.act('steps') });
   }
   add('Sizes', 'measure', 'Measure', 'M', { run: () => { kit.go('Edit'); kit.setTool('measure'); } });
-  add('Sizes', 'unit', `Sizes in ${units[unit].name.toLowerCase()}`, 'M I', { pick: () => (Object.keys(units) as Unit[]).map((each) => ({ words: units[each].name, run: () => kit.setUnit(each) })) });
+  add('Sizes', 'unit', `Sizes in ${units[unit].name.toLowerCase()}`, 'M I', { also: 'units inches feet metres centimetres millimetres mm cm', pick: () => (Object.keys(units) as Unit[]).map((each) => ({ words: units[each].name, run: () => kit.setUnit(each) })) });
   add('See', 'search', 'Find a piece', 'Ctrl F', { run: () => kit.act('search') });
   add('See', 'select', 'Select', 'V', { run: () => kit.setTool('select') });
   if (kit.can !== 'look') add('See', 'comment', spot ? 'Comment here' : 'Comment', 'C', { run: () => kit.act('comment') });
@@ -291,8 +292,8 @@ export function commands(kit: Kit): Command[] {
     add('File', 'picture', '3D picture', 'Ctrl Shift P', { run: () => { kit.go('3D'); kit.act('picture'); } });
     add('File', 'png', 'Line picture, PNG', 'O P', { run: () => kit.act('png') });
     add('File', 'dxf', 'Cutting file, DXF', 'O D', { run: () => kit.act('dxf') });
-    add('File', 'step', '3D file, STEP', 'O S', { run: () => kit.act('step') });
-    add('File', 'stl', '3D print, STL', 'O T', { run: () => kit.act('stl') });
+    add('File', 'step', '3D file, STEP', 'O S', { also: 'export cad', run: () => kit.act('step') });
+    add('File', 'stl', '3D print, STL', 'O T', { also: 'export', run: () => kit.act('stl') });
     add('File', 'csv', 'Cut list, CSV', 'O C', { run: () => kit.act('csv') });
     add('File', 'templates', 'Full size patterns, PDF', 'O F', { run: () => kit.act('templates') });
     if (change) add('File', 'sheet', 'Title block', 'O B', { run: () => kit.act('sheet') });
