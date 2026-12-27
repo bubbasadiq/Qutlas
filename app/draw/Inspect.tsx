@@ -3,16 +3,24 @@
 import { useState } from 'react';
 import { align, even, gapsOf, itemOf, itemRect, joinRects, mirror, partRects, remove, repeat, resize, setItem, setMove, shift, tubeSizes, wholeRect, type Side } from '../lib/draw/edit';
 import { choices, isMetal, stuff, thickOf, type Group, type Stuff } from '../lib/draw/stuff';
-import { mostHoles, nameOf, ways, type Fill, type Drawing, type Edits, type Item, type ShapeItem, type View } from '../lib/draw/models';
+import { mostHoles, nameOf, ways, type BarItem, type Fill, type Drawing, type FormItem, type Edits, type Item, type ShapeItem, type View } from '../lib/draw/models';
 import { lines } from '../lib/draw/shapes';
 import { Field } from '../request/parts';
+import { setForm } from '../lib/draw/craft';
+import { formNames, type Params } from '../lib/draw/forms';
+import { finishes, colours, put, type Finish, type Look } from '../lib/draw/more';
+import { sectionOf } from '../lib/draw/craft';
+import { fieldNames, splitKey, type Field as RuleField } from '../lib/draw/rules';
+import { kinds, profileOf } from '../lib/draw/section';
+import { asSection } from './commands';
 import { lengthTo } from './Editor';
+import Num from './Num';
 import Icon, { type IconName } from './Icon';
 
 const sides: [Side, IconName, string][] = [['left', 'alignLeft', 'Line up the left sides'], ['centre', 'alignCentre', 'Line up the middles, across'], ['right', 'alignRight', 'Line up the right sides'], ['top', 'alignTop', 'Line up the tops'], ['middle', 'alignMiddle', 'Line up the middles, up and down'], ['bottom', 'alignBottom', 'Line up the bottoms']];
 
 // Everything about the chosen piece, as numbers. What you type is what gets cut.
-export default function Inspect({ model, drawing, edits, ids, view, deep, onChange, setChosen, onLock }: { model: string; drawing: Drawing; edits: Edits; ids: string[]; view: View; deep: boolean; onChange: (edits: Edits) => void; setChosen: (ids: string[]) => void; onLock: () => void }) {
+export default function Inspect({ model, drawing, edits, ids, view, deep, onChange, setChosen, onLock, onShape, onAsk }: { onShape: () => void; onAsk: (id: string) => void; model: string; drawing: Drawing; edits: Edits; ids: string[]; view: View; deep: boolean; onChange: (edits: Edits) => void; setChosen: (ids: string[]) => void; onLock: () => void }) {
   const [many, setMany] = useState(3);
   const [repeating, setRepeating] = useState(false);
   const rects = partRects(drawing, view);
@@ -52,12 +60,22 @@ export default function Inspect({ model, drawing, edits, ids, view, deep, onChan
   const least = part?.kind === 'board' && isMetal(madeOf) ? Math.max(5, part.t) : 8; // a hole smaller than the plate is thick does not cut cleanly
   const cutIn = drawing.pieces.find((piece) => piece.key === solid?.piece);
   const count = fill ? (fill.shape === 'circle' ? cutIn?.flat?.holes.filter((hole) => hole.d === fill.size).length : (cutIn?.flat?.loops?.length ?? 1) - 1) ?? 0 : 0;
+  const form = item?.type === 'form' ? item : undefined;
+  const bar = part && (part.kind === 'tube' || part.kind === 'slant');
+  const section = item?.type === 'bar' ? sectionOf(item) : part?.kind === 'slant' && part.section ? part.section : part?.kind === 'tube' ? sectionOf(part) : undefined;
+  const looks = edits.more?.looks;
+  const look: Look | undefined = looks?.[ids[0]] ?? looks?.all;
+  const finish = (next: Look) => onChange(ids.reduce((all, one) => put(all, 'looks', one, next.f === 'raw' ? (looks?.all ? next : undefined) : next), edits));
+  const ruleFor = (key: RuleField) => edits.more?.rules?.[`${id}.${key}`];
+  const rules = (key: RuleField) => (item ? { rule: ruleFor(key), onRule: (words: string | undefined) => onChange(put(edits, 'rules', `${id}.${key}`, words)) } : {});
+  const name = id ? edits.more?.names?.[id] ?? '' : '';
+  const plainName = id ? (item ? `${nameOf(item)}${shape?.cut ? ', cut out' : ''}` : part?.label ?? '') : '';
   // What the three directions are called depends on where you are looking from.
   const from = { front: ['From left', 'From floor', 'From front'], side: ['From front', 'From floor', 'From left'], top: ['From left', 'From front', 'From floor'] }[view];
 
   return (
     <div className="draw-inspect">
-      <div className="draw-inspect-head"><h2>{id ? item ? (shape?.cut ? `${nameOf(item)}, cut out` : nameOf(item)) : part?.label : `${ids.length} pieces`}</h2><button type="button" className="text-button" onClick={() => setChosen([])}>Done</button></div>
+      <div className="draw-inspect-head">{id ? <input className="draw-name" aria-label="Name of this piece" placeholder={plainName} maxLength={60} defaultValue={name} key={`${id}${name}`} onBlur={(event) => { const words = event.target.value.trim(); if (words !== name) onChange(put(edits, 'names', id, words && words !== plainName ? words : undefined)); }} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /> : <h2>{ids.length} pieces</h2>}<button type="button" className="text-button" onClick={() => setChosen([])}>Done</button></div>
 
       <div className="draw-acts">
         <Act icon="copy" words="Copy" onClick={() => take(repeat(edits, drawing, ids, view, 1, 40, view === 'top' ? 40 : 0))} />
@@ -66,6 +84,8 @@ export default function Inspect({ model, drawing, edits, ids, view, deep, onChan
         {ids.length > 2 && <Act icon="even" words="Space evenly" onClick={() => onChange(even(edits, drawing, ids, view))} />}
         {part?.kind === 'board' && madeOf !== 'granite' && <Act icon="pattern" words="Pattern" on={Boolean(fill)} onClick={() => keep({ fill: fill ? undefined : { shape: 'circle', size: Math.max(least, 12), gap: Math.max(least, 12), edge: 15 } })} />}
         {shape && (shape.cut || face) && <Act icon={shape.cut ? 'shape' : 'cut'} words={shape.cut ? 'Make solid' : 'Cut out'} onClick={() => set({ cut: !shape.cut, ...(board ? { z: board } : {}) })} />}
+        {id && (part?.kind === 'board' || (shape && !shape.cut) || bar || form?.form === 'path') && <Act icon="draw" words={bar || form ? 'Bend' : 'Edge'} onClick={onShape} />}
+        {ids.length > 1 && <Act icon="copy" words={edits.more?.groups?.[ids[0]] ? 'Ungroup' : 'Group'} onClick={() => onAsk(edits.more?.groups?.[ids[0]] ? 'ungroup' : 'group')} />}
         <Act icon="lock" words="Lock" onClick={onLock} />
         <Act icon="remove" words="Remove" bad onClick={() => { onChange(remove(edits, ids)); setChosen([]); }} />
       </div>
@@ -86,18 +106,27 @@ export default function Inspect({ model, drawing, edits, ids, view, deep, onChan
           {part?.kind === 'tube' && !part.mitre && <Num label="Length" value={part.run ?? part.length} least={20} most={6000} onChange={(length) => onChange(lengthTo(edits, drawing, id, view, length))} />}
           {part?.kind === 'slant' && item && <Num label="Length" value={part.run ?? Math.hypot(...part.to.map((n, i) => n - part.from[i]))} least={20} most={6000} onChange={(length) => onChange(lengthTo(edits, drawing, id, view, length))} />}
           {deep && item?.type === 'bar' && item.view === 'front' && (item.turn ?? 0) % 180 === 0 && <Field label="Shelf on it"><select value={item.shelf ?? ''} onChange={(event) => onChange(setItem(edits, id, { shelf: (event.target.value || undefined) as 'wood' | 'steel' | undefined } as Partial<Item>))}><option value="">None</option><option value="wood">Board</option><option value="steel">Steel</option></select></Field>}
-          {(part?.kind === 'tube' || part?.kind === 'slant') && <Field label="Tube"><select value={part.size} onChange={(event) => { const size = Number(event.target.value); if (item) set({ size }); else onChange(setMove(edits, id, { size })); }}>{tubeSizes.map((size) => <option key={size} value={size}>{size} mm</option>)}</select></Field>}
+          {bar && section && <Field label="Section"><select value={section} onChange={(event) => { const to = event.target.value; const plain = tubeSizes.find((size) => sectionOf({ size }) === to); if (plain && !(item as BarItem | undefined)?.section) { if (item) set({ size: plain }); else onChange(setMove(edits, id, { size: plain })); } else onChange(asSection(edits, drawing, id, to)); }}>{!Object.values(kinds).some(({ sizes }) => sizes.includes(section)) && <option value={section}>{profileOf(section)?.name}</option>}{Object.values(kinds).map(({ name: called, sizes }) => <optgroup key={called} label={called}>{sizes.map((one) => <option key={one} value={one}>{profileOf(one)!.name}</option>)}</optgroup>)}</select></Field>}
           {options.length > 1 && <Field label="Made of"><select value={own ?? ''} onChange={(event) => swap(event.target.value)}><option value="">Like the rest</option>{options.filter((one) => one !== rest).map((one) => <option key={one} value={one}>{stuff[one].name}</option>)}</select></Field>}
-          {shape && <><Num label="Width" value={shape.w} least={10} most={2440} onChange={(w) => set(shape.shape === 'own' || shape.shape === 'circle' ? { w, h: Math.round((w * shape.h) / shape.w) } : { w })} />{shape.shape !== 'circle' && <Num label="Height" value={shape.h} least={10} most={2440} onChange={(h) => set(shape.shape === 'own' ? { h, w: Math.round((h * shape.w) / shape.h) } : { h })} />}</>}
+          {shape && <><Num label="Width" {...rules('w')} value={shape.w} least={10} most={2440} onChange={(w) => set((shape.shape === 'own' && !shape.path) || shape.shape === 'circle' ? { w, h: Math.round((w * shape.h) / shape.w) } : { w })} />{shape.shape !== 'circle' && <Num label="Height" {...rules('h')} value={shape.h} least={10} most={2440} onChange={(h) => set(shape.shape === 'own' && !shape.path ? { h, w: Math.round((h * shape.w) / shape.h) } : { h })} />}</>}
           {across && !(part?.kind === 'board' && part.cut.disc) && <><Num label="Width" value={across.w} least={20} most={2440} onChange={(w) => onChange(setMove(edits, id, { w }))} /><Num label="Height" value={across.h} least={20} most={2440} onChange={(h) => onChange(setMove(edits, id, { h }))} /></>}
-          {shape && !shape.cut && <Field label="Thickness"><select value={shape.t} onChange={(event) => set({ t: Number(event.target.value) })}>{(madeOf === 'wood' && shape.wood ? [12, 18, 25] : stuff[madeOf].sheet).map((t) => <option key={t} value={t}>{t} mm</option>)}</select></Field>}
+          {shape && !shape.cut && <Field label="Thickness"><select value={shape.t} onChange={(event) => set({ t: Number(event.target.value) })}>{[...new Set([shape.t, ...(madeOf === 'wood' && shape.wood ? [12, 18, 25] : stuff[madeOf].sheet)])].sort((a, b) => a - b).map((t) => <option key={t} value={t}>{t} mm</option>)}</select></Field>}
           {across && part?.kind === 'board' && <Field label="Thickness"><select value={part.t} onChange={(event) => onChange(setMove(edits, id, { t: Number(event.target.value) }))}>{[...new Set([part.t, ...stuff[madeOf].sheet])].sort((a, b) => a - b).map((t) => <option key={t} value={t}>{t} mm</option>)}</select></Field>}
           {shape && shape.shape !== 'own' && !shape.wood && <Num label={lines.includes(shape.shape) ? 'Strip' : 'Outline'} value={shape.band ?? 0} least={lines.includes(shape.shape) ? 4 : 0} most={400} onChange={(band) => set({ band })} />}
           {(shape?.shape === 'square' || (across && part?.kind === 'board' && !part.cut.disc)) && <Num label="Rounded corners" value={shape ? shape.corner ?? 0 : part?.kind === 'board' ? part.cut.corner ?? 0 : 0} least={0} most={600} onChange={(corner) => (shape ? set({ corner }) : onChange(setMove(edits, id, { corner })))} />}
           {part?.kind === 'board' && !fill && <Field label="Edges"><select value={Math.min(part.ease ?? 0, part.t / 2)} onChange={(event) => keep({ ease: Number(event.target.value) })}><option value={0}>Sharp</option>{[2, 5, 10].filter((r) => r < part.t / 2).map((r) => <option key={r} value={r}>{r} mm round</option>)}<option value={part.t / 2}>Full round</option></select></Field>}
-          {item && <Num label="Turn" unit="°" value={item.turn ?? 0} least={-360} most={360} onChange={(turn) => set({ turn })} />}
+          {shape && !shape.cut && shape.t > 5 && <Num label="Hollow walls" blank value={shape.shell ?? 0} least={0} most={shape.t} onChange={(shell) => set({ shell: shell || undefined })} />}
+          {shape?.cut && shape.shape === 'circle' && <Field label="Kind"><select value={shape.hole ?? ''} onChange={(event) => set({ hole: (event.target.value || undefined) as ShapeItem['hole'] })}><option value="">Plain</option><option value="tapped">Tapped</option><option value="countersunk">Countersunk</option></select></Field>}
+          {form && <FormSizes item={form} onChange={(change) => onChange(setForm(edits, id, change))} />}
+          {item && <Num label="Turn" {...rules('turn')} unit="°" value={item.turn ?? 0} least={-360} most={360} onChange={(turn) => set({ turn })} />}
         </div>
       )}
+
+      {!shape?.cut && <div className="draw-rows">
+        <Field label="Finish"><select value={look?.f ?? 'raw'} onChange={(event) => { const f = event.target.value as Finish; finish({ f, ...(finishes[f].colour ? { c: look?.c ?? (f === 'stained' ? '#6e2f22' : '#17181c') } : {}) }); }}>{(Object.keys(finishes) as Finish[]).filter((f) => (isMetal(madeOf) ? finishes[f].metal : finishes[f].wood)).map((f) => <option key={f} value={f}>{finishes[f].name}</option>)}</select></Field>
+        {look?.f === 'painted' && <Field label="Shine"><select value={String(look.gloss ?? 0.5)} onChange={(event) => finish({ ...look, gloss: Number(event.target.value) })}><option value="0.15">Matt</option><option value="0.5">Satin</option><option value="0.9">Gloss</option></select></Field>}
+        {look && finishes[look.f].colour && <Swatches value={look.c} onPick={(c) => finish({ ...look, c })} />}
+      </div>}
 
       {fill && (
         <div className="draw-rows draw-repeat">
@@ -126,6 +155,9 @@ export default function Inspect({ model, drawing, edits, ids, view, deep, onChan
           <Num label={from[2]} value={rect.near - whole.near} least={-2000} most={6000} onChange={(z) => slide(0, 0, z - (rect.near - whole.near))} />
         </div>
       )}
+
+      {id && <textarea className="draw-part-note" key={`${id}${edits.more?.notes?.[id] ?? ''}`} aria-label="Note for the workshop" placeholder="Note for the workshop" rows={1} maxLength={400} defaultValue={edits.more?.notes?.[id] ?? ''} onBlur={(event) => { const words = event.target.value.trim(); if (words !== (edits.more?.notes?.[id] ?? '')) onChange(put(edits, 'notes', id, words || undefined)); }} />}
+      {id && item && Object.entries(edits.more?.rules ?? {}).some(([key]) => splitKey(key)[0] === id) && <ul className="draw-rules">{Object.entries(edits.more!.rules!).filter(([key]) => splitKey(key)[0] === id).map(([key, words]) => <li key={key}><span>{fieldNames[splitKey(key)[1] as RuleField]} = {sayRule(words, drawing, edits)}</span><button type="button" className="text-button" onClick={() => onChange(put(edits, 'rules', key, undefined))}>Let go</button></li>)}</ul>}
 
       {!id && group && (
         <div className="draw-rows">
@@ -162,19 +194,27 @@ export function Quick({ drawing, edits, ids, view, onChange, setChosen }: { draw
   );
 }
 
-function Num({ label, value, unit = 'mm', least, most, whole = false, at, onChange }: { label: string; value: number; unit?: string; least: number; most: number; whole?: boolean; at?: string; onChange: (value: number) => void }) {
-  const [typed, setTyped] = useState<string | null>(null);
-  const shown = String(Math.round(value * 10) / 10);
-  const put = (to: number) => onChange(Math.min(most, Math.max(least, whole ? Math.round(to) : to)));
-  const done = () => { if (typed !== null && typed.trim() !== '' && typed !== shown && Number.isFinite(Number(typed))) put(Number(typed)); setTyped(null); };
-  const field = (
-    <Field label={label} unit={at ? undefined : unit}>
-      <input inputMode="decimal" value={typed ?? shown} onChange={(event) => setTyped(event.target.value.replace(/[^\d.-]/g, ''))} onFocus={(event) => event.target.select()} onBlur={done}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') { event.preventDefault(); done(); }
-          if (event.key === 'ArrowUp' || event.key === 'ArrowDown') { event.preventDefault(); setTyped(null); put(Math.round(value + (event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 10 : 1))); }
-        }} />
-    </Field>
-  );
-  return at ? <div className={`is-${at}`}>{field}</div> : field;
+// A rule in words, with the names of pieces instead of their numbers.
+export const sayRule = (words: string, drawing: Drawing, edits: Edits) => words.replace(/\{([^{}]+)\}/g, (_, ref: string) => { const [id, field] = splitKey(ref); const part = drawing.parts.find((one) => one.id === id); const item = itemOf(edits, id); return `${(part?.label ?? (item ? nameOf(item) : 'something gone')).toLowerCase()} ${({ w: 'width', h: 'height', t: 'thickness', x: 'middle, across', y: 'middle, up', wide: 'width', tall: 'height' } as Record<string, string>)[field] ?? field}`; });
+
+export function Swatches({ value, onPick }: { value?: string; onPick: (colour: string) => void }) {
+  return <div className="draw-swatches" role="group" aria-label="Colour">{colours.map(([name, c]) => <button key={c} type="button" aria-label={name} title={name} aria-pressed={value === c} style={{ background: c }} onClick={() => onPick(c)} />)}<label title="Any colour" style={{ background: value && !colours.some(([, c]) => c === value) ? value : undefined }}><input type="color" aria-label="Any colour" value={value ?? '#888888'} onChange={(event) => onPick(event.target.value.toLowerCase())} /></label></div>;
+}
+
+const sizesOf: Partial<Record<FormItem['form'], [string, string, number, number, string?][]>> = {
+  path: [['r', 'Bend radius', 5, 3000]], ring: [['d', 'Across the middle', 20, 6000], ['deg', 'Part of a circle', 10, 360, '°']], roll: [['d', 'Inside, across', 5, 3000], ['deg', 'Part of a circle', 10, 360, '°'], ['long', 'Length', 5, 3000]], fold: [['long', 'Length', 5, 3000]],
+  blend: [['w', 'Bottom width', 1, 3000], ['h', 'Bottom depth', 1, 3000], ['w2', 'Top width', 1, 3000], ['h2', 'Top depth', 1, 3000], ['long', 'Height', 5, 3000]], spin: [['w', 'Across', 2, 2000], ['h', 'Height', 2, 3000], ['deg', 'Part of a circle', 10, 360, '°']],
+  bolt: [['long', 'Holds', 1, 500]], hinge: [['h', 'Height', 20, 300], ['w', 'Leaf', 10, 200]], castor: [['d', 'Across', 25, 300]], foot: [['d', 'Across', 10, 200], ['h', 'Height', 5, 200]], handle: [['long', 'Length', 40, 1000], ['out', 'Stands out', 15, 200], ['d', 'Bar', 6, 32]], lock: [['w', 'Width', 20, 150], ['h', 'Height', 30, 200]],
+};
+function FormSizes({ item, onChange }: { item: FormItem; onChange: (change: Partial<FormItem>) => void }) {
+  const set = (change: Params) => onChange({ p: { ...item.p, ...change } });
+  return <>
+    {(item.form === 'path' || item.form === 'ring') && <Field label="Section"><select value={item.section} onChange={(event) => onChange({ section: event.target.value })}>{Object.values(kinds).map(({ name, sizes }) => <optgroup key={name} label={name}>{sizes.map((one) => <option key={one} value={one}>{profileOf(one)!.name}</option>)}</optgroup>)}</select></Field>}
+    {item.form === 'bolt' && <Field label="Size"><select value={item.p.d} onChange={(event) => set({ d: Number(event.target.value) })}>{[6, 8, 10, 12, 16, 20].map((d) => <option key={d} value={d}>M{d}</option>)}</select></Field>}
+    {(sizesOf[item.form] ?? []).map(([key, label, least, most, unit]) => <Num key={key} label={label} unit={unit} value={item.p[key]} least={least} most={most} onChange={(value) => set({ [key]: value })} />)}
+    {(item.form === 'roll' || item.form === 'fold' || item.form === 'blend') && <Field label="Thickness"><select value={item.p.t} onChange={(event) => set({ t: Number(event.target.value) })}>{[...new Set([item.p.t, ...(item.form === 'blend' ? [0] : []), 1, 1.5, 2, 3, 4, 5, 6, 8, 10])].sort((a, b) => a - b).map((t) => <option key={t} value={t}>{t ? `${t} mm` : 'Solid'}</option>)}</select></Field>}
+    {item.form === 'blend' && <><Field label="Bottom"><select value={item.p.a} onChange={(event) => set({ a: Number(event.target.value) })}><option value={1}>Square</option><option value={0}>Round</option></select></Field><Field label="Top"><select value={item.p.b} onChange={(event) => set({ b: Number(event.target.value) })}><option value={1}>Square</option><option value={0}>Round</option></select></Field></>}
+    {item.form === 'fold' && <div className="draw-folds"><strong>{formNames.fold}</strong>{item.runs!.map((run, i) => <div key={i}><Num label={`Side ${i + 1}`} value={run} least={3} most={3000} onChange={(to) => onChange({ runs: item.runs!.map((one, k) => (k === i ? to : one)) })} />{i < item.turns!.length && <Num label="Fold" unit="°" value={item.turns![i]} least={-180} most={180} onChange={(to) => onChange({ turns: item.turns!.map((one, k) => (k === i ? to : one)) })} />}</div>)}
+      <button type="button" className="text-button" onClick={() => onChange({ runs: [...item.runs!, 40], turns: [...item.turns!, 90] })}>Add a fold</button>{item.runs!.length > 2 && <button type="button" className="text-button" onClick={() => onChange({ runs: item.runs!.slice(0, -1), turns: item.turns!.slice(0, -1) })}>Take one off</button>}<button type="button" className="text-button" onClick={() => onChange({ runs: [Math.max(8, item.p.t * 5), ...item.runs!, Math.max(8, item.p.t * 5)], turns: [180, ...item.turns!, 180] })}>Hem both edges</button></div>}
+  </>;
 }

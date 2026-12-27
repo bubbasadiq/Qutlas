@@ -512,6 +512,20 @@ export function worldAt(item: Placed, x: number, y: number, z = 0): Vec {
   out[into] = item.z + z;
   return out;
 }
+// How an added piece stands once it has been turned in space. turn: where the drawing's three directions go.
+export function leaning(item: Item, turn: [Vec, Vec, Vec]): Pick<Placed, 'turn' | 'tilt'> {
+  const { across, up, into } = ways[item.view];
+  const o = worldAt(item, 0, 0, 0);
+  const go = (p: Vec): Vec => [0, 1, 2].map((i) => p[0] * turn[0][i] + p[1] * turn[1][i] + p[2] * turn[2][i]) as Vec;
+  const [X, Y, Z] = ([[1, 0, 0], [0, 1, 0], [0, 0, 1]] as Vec[]).map((p) => { const d = go(minus(worldAt(item, ...p), o)); return [d[across], d[up], d[into]] as Vec; }); // each of its own directions, as seen in its view
+  const swing = Math.asin(Math.max(-1, Math.min(1, -X[2])));
+  const flat = Math.abs(Math.cos(swing)) < 1e-4;
+  const spin = flat ? Math.atan2(-Y[0], Y[1]) : Math.atan2(X[1], X[0]);
+  const lean = flat ? 0 : Math.atan2(Y[2], Z[2]);
+  const deg = (n: number) => { const d = Math.round((n * 18000) / Math.PI) / 100; return Object.is(d, -0) ? 0 : d; };
+  const tilt: [number, number] = [deg(lean), deg(swing)];
+  return { turn: deg(spin), tilt: tilt.some(Boolean) ? tilt : undefined };
+}
 // The outline of a shape in its own box, from its corners and edges where it has them.
 export const outlineIn = (item: ShapeItem): MultiPolygon => shapeOutline(item.path ? { ...item, loops: loopsOf(item.path, item.w, item.h).map((loop) => loop.map(([x, y]): [number, number] => [x / item.w, y / item.h])) } : item);
 const worldLoops = (item: ShapeItem) => stencil(outlineIn(item)).map((polygon) => polygon.map((loop) => loop.map(([x, y]) => worldAt(item, x - item.w / 2, y - item.h / 2))));

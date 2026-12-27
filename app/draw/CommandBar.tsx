@@ -18,7 +18,7 @@ export const remember = (id: string) => { try { window.localStorage.setItem(RECE
 type Row = { key: string; words: string; hint?: string; colour?: string; keys?: string; bad?: boolean; more?: boolean; go: () => void };
 
 // One place to find and do anything. Type part of its name, or the whole order with its sizes: pipe 48 long 1200.
-export default function CommandBar({ all, start, unit, onOrder, onSay, onRun, onClose }: { all: Command[]; start?: Command; unit: Unit; onOrder: (order: Order, words: string) => void; onSay?: (words: string) => void; onRun: (command: Command) => void; onClose: () => void }) {
+export default function CommandBar({ all, start, unit, onOrder, onSay, onRun, onClose }: { all: Command[]; start?: Command; unit: Unit; onOrder: (order: Order, words: string) => void; onSay?: (words: string) => void; onRun: (command: Command, value?: string) => void; onClose: () => void }) {
   const [text, setText] = useState('');
   const [step, setStep] = useState<Command | null>(start ?? null);
   const [at, setAt] = useState(0);
@@ -31,7 +31,7 @@ export default function CommandBar({ all, start, unit, onOrder, onSay, onRun, on
   const rows = useMemo((): Row[] => {
     const wanted = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const score = (words: string) => { const low = words.toLowerCase(); if (!wanted.every((one) => low.includes(one))) return 0; return wanted.reduce((n, one) => n + (low.startsWith(one) ? 3 : low.includes(` ${one}`) ? 2 : 1), 1); };
-    if (step?.pick) return step.pick().map((one, i) => ({ one, i, n: score(`${one.words} ${one.hint ?? ''}`) })).filter(({ n }) => n).sort((a, b) => (wanted.length ? b.n - a.n : 0) || a.i - b.i).map(({ one, i }) => ({ key: String(i), words: one.words, hint: one.hint, colour: one.colour, go: () => done(() => { onRun(step); one.run(); }) }));
+    if (step?.pick) return step.pick().map((one, i) => ({ one, i, n: score(`${one.words} ${one.hint ?? ''}`) })).filter(({ n }) => n).sort((a, b) => (wanted.length ? b.n - a.n : 0) || a.i - b.i).map(({ one, i }) => ({ key: String(i), words: one.words, hint: one.hint, colour: one.colour, go: () => done(() => { onRun(step, one.words); one.run(); }) }));
     if (step) return [];
     const row = (command: Command): Row => ({ key: command.id, words: command.words, keys: command.key, bad: command.bad, more: !command.run, go: () => choose(command) });
     if (!wanted.length) { const mine = recent().flatMap((id) => all.find((one) => one.id === id) ?? []); return [...mine, ...groups.flatMap((group) => all.filter((one) => one.group === group && !mine.includes(one)))].map(row); }
@@ -45,7 +45,7 @@ export default function CommandBar({ all, start, unit, onOrder, onSay, onRun, on
   const [value, setValue] = useState<string | null>(null);
   const now = value ?? ask?.start ?? '';
   const n = step?.ask ? (step.ask.plain ? sum(now, 'mm') : sum(now, unit)) : null;
-  const send = () => { if (!step) return; if (step.ask) { if (n === null) return; done(() => { onRun(step); step.ask!.go(n); }); } else done(() => { onRun(step); step.text!.go(now); }); };
+  const send = () => { if (!step) return; if (step.ask) { if (n === null) return; done(() => { onRun(step, now); step.ask!.go(n); }); } else done(() => { onRun(step, now); step.text!.go(now); }); };
   const safe = Math.min(at, Math.max(0, rows.length - 1));
   useEffect(() => { list.current?.children[safe]?.scrollIntoView({ block: 'nearest' }); }, [safe]);
 

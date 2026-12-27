@@ -102,8 +102,8 @@ export function gather(loops: Run[][], loose: Run[]): Opened | null {
   return { path, w, h, open };
 }
 // Several separate outlines in one file, each with its own openings.
-export function apart({ path, w, h }: Opened): Opened[] {
+export function apart({ path, w, h }: Opened): (Opened & { x: number; y: number })[] { // x, y: where its lower left was
   const loops = path.map((nodes): Loop => nodes.map(([x, y]) => [x * w, y * h]));
   const depth = loops.map((loop, i) => loops.filter((other, j) => i !== j && inLoop(loop[0], other)).length);
-  return path.flatMap((nodes, i) => { if (depth[i] % 2) return []; const own = [nodes, ...path.filter((_, j) => depth[j] === depth[i] + 1 && inLoop(loops[j][0], loops[i]))].map((one) => one.map(([x, y, bow, corner]): Node => [x * w, y * h, bow, corner])); const made = refit(own, 1, 1); return [{ ...made, open: 0 }]; });
+  return path.flatMap((nodes, i) => { if (depth[i] % 2) return []; const own = [nodes, ...path.filter((_, j) => depth[j] === depth[i] + 1 && inLoop(loops[j][0], loops[i]))].map((one) => one.map(([x, y, bow, corner]): Node => [x * w, y * h, bow, corner])); const made = refit(own, 1, 1); return [{ ...made, x: made.dx, y: made.dy, open: 0 }]; });
 }

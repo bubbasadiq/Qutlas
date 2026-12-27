@@ -43,7 +43,7 @@ export default function Yours({ account, onOnline, onOpen, onCopy, onFile, onSav
   const saveAll = () => act(async () => { for (const one of loose) { const spec = specOf(one.link); if (!spec) continue; const { room } = await putOnline({ ...spec, id: one.id }, one.link); keep(one.id, one.link, undefined, { room }); setHere(all()); } });
 
   const tools = <span className="draw-yours-acts">
-    <input ref={input} type="file" hidden accept=".qutlas,.stl,application/json" onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) onFile(file); }} /><button type="button" className="text-button" onClick={() => input.current?.click()}>Open a file</button>
+    <input ref={input} type="file" hidden accept=".qutlas,.stl,.step,.stp,.dxf,.svg,application/json" onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) onFile(file); }} /><button type="button" className="text-button" onClick={() => input.current?.click()}>Open a file</button>
     {liveUrl && (account ? <Menu label={account.name || account.email} icon="person"><p>{account.email}</p><button type="button" onClick={() => void act(signOut)}>Sign out</button><button type="button" className="is-bad" onClick={() => setAsking('close')}>Delete account</button></Menu> : <button type="button" className="text-button" onClick={() => setAsking('in')}>Sign in</button>)}
   </span>;
   const windows = <>
