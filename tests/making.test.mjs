@@ -188,3 +188,12 @@ test('3D files keep every piece, closed', () => {
   assert.match(cuttingFile(draw(own, sizes, 1, undefined, edits).pieces), /BEND/);
   assert.ok(partRects(draw(own, sizes, 1, undefined, edits), 'front').get('+2').w > 220);
 });
+test('a hole in the back of a box is not drawn in the front', async () => {
+  const { viewArt } = await import('../app/lib/draw/art.ts');
+  // Lines still showing once everything after them is painted.
+  const inside = ([x, y], pts) => pts.reduce((hit, [ax, ay], i) => { const [bx, by] = pts[(i + 1) % pts.length]; return ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax ? !hit : hit; }, false);
+  const count = (...cuts) => { const art = viewArt(drawn(of(tray(), ...cuts)), 'front', { x: 0, y: 0, w: 200, h: 100 }, 3).filter((one) => one.k === 'poly'); return art.filter((one, i) => one.open && !art.slice(i + 1).some((other) => other.fill && !other.open && inside([(one.pts[0][0] + one.pts[1][0]) / 2, (one.pts[0][1] + one.pts[1][1]) / 2], other.pts))).length; };
+  const at = { x: 150, y: 30, z: 0, w: 20, h: 20 };
+  assert.ok(count(hole(at)) > count() + 20, 'seen in the front');
+  assert.ok(count(hole({ ...at, thru: 'far' })) < count() + 5, 'not when it is in the back');
+});

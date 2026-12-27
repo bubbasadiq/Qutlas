@@ -267,7 +267,7 @@ export class Job {
       const solid: Solid = { label, material, at, u: scaled(way(bit.U), edge.w), v: scaled(way(bit.V), edge.h), w: way(bit.W), face: areaOf(face) < 0 ? face.reverse() : face, ...(inner.length ? { inner } : {}), part: part.id, bites };
       if (body.whole) one.push(solid); else this.show(solid, key);
     }
-    if (one.length) this.show({ ...one[0], ...(one.length > 1 ? { whole: true as const, more: one.slice(1) } : {}) }, key);
+    if (one.length) this.show({ ...one[0], ...(one.length > 1 ? { whole: body.thick ?? 1, more: one.slice(1) } : {}) }, key);
   }
 
   // Holes and cuts through something bent. In folded sheet each lands on its place in the flat pattern. Anything else is drilled once it is bent.
@@ -419,6 +419,7 @@ export class Job {
     for (const item of cuts) {
       if (item.on ? item.on !== part : !reaches(item, at, w)) continue;
       const local = (p: Vec): [number, number] => [dot(minus(p, at), U), dot(minus(p, at), V)];
+      if (!item.on) { const [x, y] = local(worldAt(item, 0, 0)); const room = Math.hypot(item.w, item.h) * 0.6 + 5; if (x < -room || y < -room || x > width + room || y > height + room) continue; } // nowhere near it
       const onFace = ([x, y]: [number, number]): [number, number] => { const [a, b] = turned([x - item.w / 2, y - item.h / 2], item.turn ?? 0); return [item.x + a - (board.off?.[0] ?? 0), item.y + b - (board.off?.[1] ?? 0)]; };
       const loops = item.on ? stencil(outlineIn(item)).map((polygon) => polygon.map((loop) => loop.map(onFace))) : worldLoops(item).map((polygon) => polygon.map((loop) => loop.map(local)));
       const middle = item.on ? [item.x, item.y] : local(worldAt(item, 0, 0));
@@ -622,6 +623,8 @@ function inBoard(item: ShapeItem, { at, u, v, t }: Extract<Part, { kind: 'board'
   const w = scaled(side, t / Math.hypot(...side));
   if (!reaches(item, at, w)) return false;
   const corners = [at, plus(at, u), plus(plus(at, u), v), plus(at, v)];
+  const [cx, cy, room] = [item.x, item.y, Math.hypot(item.w, item.h) * 0.6 + 5];
+  if ([[across, cx], [up, cy]].some(([k, n]) => { const all = corners.map((p) => p[k]); return n < Math.min(...all) - room || n > Math.max(...all) + room; })) return false;
   const overlap = combine('intersection', asPolygons(worldLoops(item).flat().map((loop) => loop.map((p): [number, number] => [p[across], p[up]]))), [corners.map((p): [number, number] => [p[across], p[up]])]);
   return overlap.length > 0;
 }
