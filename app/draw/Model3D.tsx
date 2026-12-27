@@ -7,6 +7,7 @@ import type { Drawing } from '../lib/draw/models';
 import type { Loop } from '../lib/draw/shapes';
 import { standing, type Solid } from '../lib/draw/solid';
 import type { Vec } from '../lib/draw/vec';
+import { twoFingers } from './fingers';
 import { dress, looksFor, smooth } from './looks';
 import type * as Three from 'three';
 
@@ -95,7 +96,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
   const camera = new THREE.PerspectiveCamera(28, 1, 1, 200000);
   camera.position.set(0.72, 0.5, 1);
   const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableZoom = false; // the page keeps the scroll wheel
+  controls.enableZoom = false; // done by hand below, with the slide
   controls.enablePan = false;
   controls.enableDamping = true;
   controls.maxPolarAngle = Math.PI * 0.62;
@@ -145,12 +146,16 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
     const half = Math.min((camera.fov * Math.PI) / 360, Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect));
     return (radius / Math.sin(half)) * (last?.apart ? 1.45 : 1.12) / near;
   };
+  // Slid sideways or up by hand, as a share of the screen's height. Only the picture moves, so everything else about the view stays true.
+  let [slidX, slidY] = [0, 0];
+  const slideTo = (x: number, y: number) => { const most = Math.max(0.9, near * 0.9); [slidX, slidY] = [x, y].map((n) => Math.max(-most, Math.min(most, n))); const [w, h] = [element.clientWidth || 1, element.clientHeight || 1]; if (slidX || slidY) camera.setViewOffset(w, h, -slidX * h, -slidY * h, w, h); else camera.clearViewOffset(); wake(); };
   const fit = () => {
     const width = element.clientWidth || 1;
     const height = element.clientHeight || 1;
     renderer.setSize(width, height);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
+    slideTo(slidX, slidY);
     distance = farEnough();
   };
   const wake = () => { if (!frame) frame = requestAnimationFrame(tick); };
@@ -211,25 +216,24 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
   let down = [0, 0];
   let hold = 0;
   const fingers = new Map<number, [number, number]>();
-  let pinch: { gap: number; near: number } | null = null;
+  let pinch: { gap: number; near: number; x: number; y: number; slid: [number, number] } | null = null;
   const menuAt = (event: { clientX: number; clientY: number }) => { const hit = hitAt(event); const out = hit?.face?.normal.clone().transformDirection(hit.object.matrixWorld); const p = hit?.point.clone().sub(model.position); told.current.onMenu({ id: (hit?.object.userData.piece as string | undefined) ?? null, x: event.clientX, y: event.clientY, ...(p && out ? { at: flip(p), out: flip(out) } : {}) }); };
   const press = (event: PointerEvent) => {
     down = [event.clientX, event.clientY];
     window.clearTimeout(hold);
     if (event.pointerType !== 'mouse') {
       fingers.set(event.pointerId, down as [number, number]);
-      if (fingers.size === 2) { const [a, b] = [...fingers.values()]; pinch = { gap: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, near }; } else hold = window.setTimeout(() => { hold = -1; menuAt(event); }, 520); // a finger held still is a right click
+      if (fingers.size === 2) { const [a, b] = [...fingers.values()]; pinch = { gap: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, near, x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, slid: [slidX, slidY] }; controls.enabled = false; } else hold = window.setTimeout(() => { hold = -1; menuAt(event); }, 520); // a finger held still is a right click
     }
   };
   const slide = (event: PointerEvent) => {
     if (!fingers.has(event.pointerId)) return;
     fingers.set(event.pointerId, [event.clientX, event.clientY]);
     if (Math.hypot(event.clientX - down[0], event.clientY - down[1]) > 8) { window.clearTimeout(hold); }
-    if (pinch && fingers.size === 2) { const [a, b] = [...fingers.values()]; closer((pinch.near * Math.hypot(a[0] - b[0], a[1] - b[1])) / pinch.gap); }
+    if (pinch && fingers.size === 2) { const [a, b] = [...fingers.values()]; const by = Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.gap; closer(pinch.near * by); const h = element.clientHeight || 1; slideTo(pinch.slid[0] + ((a[0] + b[0]) / 2 - pinch.x) / h, pinch.slid[1] + ((a[1] + b[1]) / 2 - pinch.y) / h); }
   };
-  const lift = (event: PointerEvent) => { fingers.delete(event.pointerId); if (fingers.size < 2) pinch = null; window.clearTimeout(hold); };
+  const lift = (event: PointerEvent) => { fingers.delete(event.pointerId); if (fingers.size < 2) pinch = null; if (!fingers.size) controls.enabled = true; window.clearTimeout(hold); };
   const closer = (to: number) => { near = Math.min(12, Math.max(0.4, to)); distance = farEnough(); wake(); };
-  const wheel = (event: WheelEvent) => { if (!event.ctrlKey && !event.metaKey && !element.closest('.is-full')) return; event.preventDefault(); closer(near * Math.exp(-event.deltaY * (event.ctrlKey ? 0.01 : 0.0016))); };
   const right = (event: MouseEvent) => { event.preventDefault(); if (hold !== -1) menuAt(event); };
   const twice = (event: MouseEvent) => { const id = hitAt(event)?.object.userData.piece as string | undefined; if (id) told.current.onEdit(id); };
   const tap = (event: PointerEvent) => {
@@ -248,7 +252,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
   renderer.domElement.addEventListener('pointercancel', lift);
   renderer.domElement.addEventListener('contextmenu', right);
   renderer.domElement.addEventListener('dblclick', twice);
-  renderer.domElement.addEventListener('wheel', wheel, { passive: false });
+  const letGo = twoFingers(renderer.domElement, (dx, dy) => { const h = element.clientHeight || 1; slideTo(slidX - dx / h, slidY - dy / h); }, (by) => closer(near * by));
 
   const clear = () => { model.traverse((child) => { if (child instanceof THREE.Mesh || child instanceof THREE.LineSegments) child.geometry.dispose(); }); scene.remove(model); };
 
@@ -284,7 +288,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
     gizmo.attach(grip);
   };
   const view: View3 = {
-    zoom: (by) => closer(near * by), fit: () => closer(1),
+    zoom: (by) => closer(near * by), fit: () => { slideTo(0, 0); closer(1); },
     // A picture big enough to print, on white, without the handles.
     photo: () => {
       const size = renderer.getSize(new THREE.Vector2());
@@ -319,6 +323,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
       camera.zoom = 1;
       camera.clearViewOffset();
       camera.updateProjectionMatrix();
+      slideTo(slidX, slidY);
       wake();
       return url;
     },
@@ -407,6 +412,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
     stop() {
       cancelAnimationFrame(frame);
       watch.disconnect();
+      letGo();
       controls.dispose();
       gizmo.dispose();
       looks.stop();

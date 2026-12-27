@@ -15,7 +15,7 @@ type P = [number, number];
 
 // A formed piece with the box round it brought up to date.
 export const settled = <T extends Omit<FormItem, 'id'>>(item: T): T => { const [w, h, t] = bodyOf(item).span; return { ...item, w: Math.max(1, w), h: Math.max(1, h), t: Math.max(0.5, t) }; };
-export const newForm = (form: FormName, view: View, x: number, y: number, z: number, more: Partial<FormItem> = {}): NewItem => settled({ type: 'form', form, view, x: r1(x), y: r1(y), z: r1(z), ...(['path', 'ring'].includes(form) ? { section: 'pipe-48.3x2.5' } : {}), ...(form === 'path' ? { line: [[0, 0], [400, 0], [400, 300]] as P[] } : {}), ...(form === 'fold' ? { runs: [50, 100, 50], turns: [90, 90] } : {}), ...(form === 'spin' ? { loops: [[[0, 0], [1, 0], [1, 0.12], [0.62, 0.3], [0.62, 0.8], [0.85, 1], [0.15, 1], [0.38, 0.8], [0.38, 0.3], [0, 0.12]]] as Loop[] } : {}), w: 1, h: 1, t: 1, ...more, p: { ...formStart[form], ...more.p } });
+export const newForm = (form: FormName, view: View, x: number, y: number, z: number, more: Partial<FormItem> = {}): NewItem => settled({ type: 'form', form, view, x: r1(x), y: r1(y), z: r1(z), ...(['path', 'ring', 'spiral'].includes(form) ? { section: 'pipe-48.3x2.5' } : {}), ...(form === 'path' ? { line: [[0, 0], [400, 0], [400, 300]] as P[] } : {}), ...(form === 'fold' ? { runs: [50, 100, 50], turns: [90, 90] } : {}), ...(form === 'spin' ? { loops: [[[0, 0], [1, 0], [1, 0.12], [0.62, 0.3], [0.62, 0.8], [0.85, 1], [0.15, 1], [0.38, 0.8], [0.38, 0.3], [0, 0.12]]] as Loop[] } : {}), w: 1, h: 1, t: 1, ...more, p: { ...formStart[form], ...more.p } });
 export function setForm(edits: Edits, id: string, change: Partial<FormItem>): Edits { const item = itemOf(edits, id); return item?.type === 'form' ? setItem(edits, id, settled({ ...item, ...change })) : edits; }
 // A new line for a bent bar, with the parts of it that did not change staying where they are.
 export function setLine(edits: Edits, id: string, line: P[]): Edits {
@@ -90,15 +90,17 @@ export function wrap(edits: Edits, drawing: Drawing, id: string, kind: 'sleeve' 
   return putDown(edits, [{ ...newForm('fold', bar.view, bar.x + dx, bar.y + dy, bar.z - (kind === 'saddle' ? (w - leg) / 2 : 0), { runs: runs.map(r1), turns, p: { long, t } }), turn: bar.turn, tilt: [0, 90] } as NewItem]);
 }
 
+// Where the steel of a bar really stops, once it is cut to meet its neighbours.
+export function steelEnds(drawing: Drawing, bar: BarItem): number[][] {
+  const part = drawing.parts.find((one) => one.id === bar.id);
+  return part?.kind === 'slant' ? [part.from, part.to] : part?.kind === 'tube' ? [0, part.length].map((k) => part.at.map((n, i) => n + (i === part.axis ? k : part.size / 2))) : [worldAt(bar, -bar.length / 2, 0), worldAt(bar, bar.length / 2, 0)];
+}
 // Something flat on the end of a bar, square to it: a cap, a base plate with four holes, or a round flange.
 export function capEnd(edits: Edits, drawing: Drawing, id: string, end: 0 | 1, kind: 'cap' | 'plate' | 'flange'): Done {
   const bar = barAt(edits, drawing, id);
   if (!bar) return { edits, ids: [] };
   const profile = profileOf(sectionOf(bar))!;
-  // Where the steel really stops, once it is cut to meet its neighbours.
-  const part = drawing.parts.find((one) => one.id === id);
-  const [a, b] = part?.kind === 'slant' ? [part.from, part.to] : part?.kind === 'tube' ? [0, part.length].map((k) => part.at.map((n, i) => n + (i === part.axis ? k : part.size / 2))) : [worldAt(bar, -bar.length / 2, 0), worldAt(bar, bar.length / 2, 0)];
-  const spot = end ? b : a;
+  const spot = steelEnds(drawing, bar)[end];
   const { across, up, into } = ways[bar.view];
   const t = kind === 'cap' ? 2 : 8;
   const out = turned([(end ? 1 : -1) * (t / 2), 0], bar.turn ?? 0);

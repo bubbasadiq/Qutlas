@@ -6,6 +6,7 @@ import { easedMesh } from './ease.ts';
 import { volumeOf, type Made } from './forms.ts';
 import { mend, readStl } from './mend.ts';
 import { bitesOf, reachOf, standing, type Push, type Solid } from './solid.ts';
+import { stuff, type Stuff } from './stuff.ts';
 import type { Vec } from './vec.ts';
 
 // Corners as x, y, z one after another, and three corner numbers for each triangle. Depth comes towards you, as three.js and STEP have it.
@@ -89,6 +90,31 @@ export const realOf = (drawing: Drawing) => drawing.solids.filter((solid) => sol
 export function carved(solid: Solid): Mesh | null {
   if (!engine) return null;
   try { return using((keep) => { const one = solidOf(keep, solid); return one.isEmpty() ? null : meshOf(one); }); } catch { return null; }
+}
+
+// How much there is of some pieces: metal or wood, the skin to paint, and the point it balances on.
+export type About = { cm3: number; m2: number; at: Vec };
+export function aboutOf({ drawing, ids }: { drawing: Drawing; ids: string[] }): About | null {
+  if (!engine) return null;
+  const list = realOf(drawing).filter((solid) => !ids.length || ids.includes(solid.part ?? ''));
+  let [mm3, mm2, mass] = [0, 0, 0];
+  const sum: Vec = [0, 0, 0];
+  for (const solid of list) {
+    const mesh = carved(solid);
+    if (!mesh) continue;
+    const { points: p, triangles: t } = mesh;
+    const dense = stuff[solid.material as Stuff]?.kgPerM3 ?? 1;
+    for (let i = 0; i < t.length; i += 3) {
+      const [a, b, c] = [0, 1, 2].map((k): Vec => [p[t[i + k] * 3], p[t[i + k] * 3 + 1], p[t[i + k] * 3 + 2]]);
+      const [u, v] = [[b[0] - a[0], b[1] - a[1], b[2] - a[2]], [c[0] - a[0], c[1] - a[1], c[2] - a[2]]];
+      const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+      mm2 += Math.hypot(...n) / 2;
+      const six = (a[0] * n[0] + a[1] * n[1] + a[2] * n[2]) / 6;
+      mm3 += six; mass += six * dense;
+      for (const k of [0, 1, 2]) sum[k] += (six * dense * (a[k] + b[k] + c[k])) / 4;
+    }
+  }
+  return mass ? { cm3: Math.abs(mm3) / 1000, m2: mm2 / 1e6, at: [sum[0] / mass, sum[1] / mass, -sum[2] / mass] } : null;
 }
 
 // The whole drawing as one closed skin, with nothing hidden inside it.

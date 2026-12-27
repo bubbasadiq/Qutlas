@@ -5,12 +5,12 @@ import type { Loop } from './shapes.ts';
 import { cross, dot, minus, plus, scaled, size, type Vec } from './vec.ts';
 
 export type Made = { points: number[]; faces: number[][]; rings?: [number, number] }; // rings: how many corners each ring along it has, and how many rings, when it is one shape carried along a line // a closed skin: corners, and each side as the numbers of its corners, anticlockwise from outside
-export type FormName = 'path' | 'ring' | 'roll' | 'fold' | 'blend' | 'spin' | 'bolt' | 'hinge' | 'castor' | 'foot' | 'handle' | 'lock';
-export const formNames: Record<FormName, string> = { path: 'Bent bar', ring: 'Ring', roll: 'Rolled sheet', fold: 'Folded sheet', blend: 'Taper', spin: 'Turned part', bolt: 'Bolt', hinge: 'Hinge', castor: 'Wheel', foot: 'Foot', handle: 'Handle', lock: 'Lock' };
+export type FormName = 'path' | 'ring' | 'spiral' | 'roll' | 'fold' | 'blend' | 'spin' | 'bolt' | 'hinge' | 'castor' | 'foot' | 'handle' | 'lock';
+export const formNames: Record<FormName, string> = { path: 'Bent bar', ring: 'Ring', spiral: 'Spiral', roll: 'Rolled sheet', fold: 'Folded sheet', blend: 'Taper', spin: 'Turned part', bolt: 'Bolt', hinge: 'Hinge', castor: 'Wheel', foot: 'Foot', handle: 'Handle', lock: 'Lock' };
 export const bought: FormName[] = ['bolt', 'hinge', 'castor', 'foot', 'handle', 'lock'];
 export type Params = Record<string, number>;
 export const formStart: Record<FormName, Params> = {
-  path: { r: 100 }, ring: { d: 600, deg: 360 }, roll: { d: 100, deg: 360, long: 300, t: 2 }, fold: { long: 600, t: 2 }, blend: { w: 200, h: 200, w2: 100, h2: 100, long: 200, t: 2, a: 1, b: 0 },
+  path: { r: 100 }, ring: { d: 600, deg: 360 }, spiral: { d: 200, rise: 100, turns: 3 }, roll: { d: 100, deg: 360, long: 300, t: 2 }, fold: { long: 600, t: 2 }, blend: { w: 200, h: 200, w2: 100, h2: 100, long: 200, t: 2, a: 1, b: 0 },
   spin: { deg: 360, w: 100, h: 200 }, bolt: { d: 10, long: 40 }, hinge: { h: 75, w: 50 }, castor: { d: 75 }, foot: { d: 40, h: 30 }, handle: { long: 150, out: 40, d: 12 }, lock: { w: 60, h: 90 },
 };
 
@@ -94,7 +94,7 @@ export function along(points: [number, number][], r: number, loops: Loop[], ring
     const centre = [start[0] - Math.sin(a) * R * Math.sign(turn), start[1] + Math.cos(a) * R * Math.sign(turn)];
     length += Math.hypot(start[0] - from[0], start[1] - from[1]) + R * Math.abs(turn);
     bends.push({ angle: Math.abs((turn * 180) / Math.PI), r: R });
-    const steps = Math.max(3, Math.ceil(Math.abs(turn) / 0.13));
+    const steps = Math.max(3, Math.ceil(Math.abs(turn) / 0.13), Math.min(60, Math.ceil(Math.abs(turn) / (2 * Math.acos(1 - Math.min(0.5, 0.4 / R)))))); // finer on a big sweep, so it stays within half a millimetre
     for (let k = 0; k <= steps; k += 1) { const at = a + (turn * k) / steps; spots.push({ p: [centre[0] + Math.sin(at) * R * Math.sign(turn), centre[1] - Math.cos(at) * R * Math.sign(turn)], a: at }); }
     from = spots[spots.length - 1].p;
   }
@@ -110,10 +110,19 @@ export function round(d: number, deg: number, loops: Loop[]): { made: Made; leng
   const R = d / 2;
   const sweep = (Math.min(360, deg) * Math.PI) / 180;
   const full = deg >= 359.9;
-  const steps = Math.max(6, Math.ceil(sweep / 0.1));
+  const steps = Math.max(6, Math.ceil(sweep / 0.1), Math.min(160, Math.ceil(sweep / (2 * Math.acos(1 - Math.min(0.5, 0.4 / R))))));
   const from = Math.PI / 2 - sweep / 2;
   const rings = (loop: Loop): Rings => Array.from({ length: full ? steps : steps + 1 }, (_, i) => { const a = from + (sweep * i) / steps; return loop.map(([deep, up]): Vec => [Math.cos(a) * (R + up), Math.sin(a) * (R + up), deep]); });
   return { made: skin(rings(loops[0]), loops[1] ? rings(loops[1]) : null, full), length: R * sweep };
+}
+// Wound upwards: d across its middle line, rising so much each time round.
+export function wound({ d, rise, turns }: Params, loops: Loop[]): { made: Made; length: number } {
+  const R = d / 2;
+  const steps = Math.max(8, Math.ceil(turns * 40));
+  const each = Math.hypot(2 * Math.PI * R, rise);
+  const [flat, climb] = [(2 * Math.PI * R) / each, rise / each];
+  const rings = (loop: Loop): Rings => Array.from({ length: steps + 1 }, (_, i) => { const a = (turns * 2 * Math.PI * i) / steps; const [c, s] = [Math.cos(a), Math.sin(a)]; return loop.map(([deep, up]): Vec => [c * (R + up) + s * climb * deep, (rise * turns * i) / steps + flat * deep, s * (R + up) - c * climb * deep]); });
+  return { made: skin(rings(loops[0]), loops[1] ? rings(loops[1]) : null, false), length: each * turns };
 }
 // From one outline to another a distance on: tapers, cones, and square to round. a and b: 1 square, 0 round.
 export function blend({ w, h, w2, h2, long, t, a, b }: Params): Made {

@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { sayKey } from './CommandBar';
 
 type Tip = { words: string; keys: string[]; box: DOMRect };
-const read = (element: Element): Tip | null => { const said = element.getAttribute('data-tip'); if (!said) return null; const at = said.lastIndexOf(', '); return { words: at > 0 ? said.slice(0, at) : said, keys: at > 0 ? sayKey(said.slice(at + 2)).split(' ') : [], box: element.getBoundingClientRect() }; };
+const read = (element: Element): Tip | null => { const said = element.getAttribute('data-tip'); if (!said) return null; const at = /, (((Ctrl|Shift|Alt) )*(\S|Delete|Enter|Esc|F\d+)|[A-Z] [A-Z])$/.exec(said)?.index ?? 0; return { words: at > 0 ? said.slice(0, at) : said, keys: at > 0 ? sayKey(said.slice(at + 2)).split(' ') : [], box: element.getBoundingClientRect() }; };
 // One small label for every icon. An icon says what it is with data-tip="Undo, Ctrl Z": the words, a comma, and its key if it has one.
 export default function Tips() {
   const [tip, setTip] = useState<Tip | null>(null);

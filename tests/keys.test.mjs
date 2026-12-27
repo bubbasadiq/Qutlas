@@ -19,3 +19,13 @@ test('every command has words and a key, and no key is used twice', () => {
     seen.set(key, id);
   }
 });
+
+test('every tool on the right is a command', async () => {
+  const { toolGroups } = await import('../app/draw/tool-list.ts');
+  const nothing = () => {};
+  const ids = new Set(everyCommand({ unit: 'mm', view: 'front', tool: 'select', own: true, edits: {}, ids: [], change: nothing, choose: nothing, act: nothing }).map((one) => one.id));
+  const tools = toolGroups.flatMap((group) => group.tools);
+  assert.ok(tools.length > 110, `${tools.length} tools`);
+  for (const [id] of tools) assert.ok(ids.has(id), `${id} is not a command`);
+  for (const group of toolGroups) assert.equal(new Set(group.tools.map(([, , name]) => name)).size, group.tools.length, group.name);
+});

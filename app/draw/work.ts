@@ -1,8 +1,8 @@
 // What can be asked of the kernel, in the background or on the page.
-import { checkFile, crossOf, fitOf, joined, swingOf } from '../lib/draw/kernel';
+import { aboutOf, checkFile, crossOf, fitOf, joined, swingOf } from '../lib/draw/kernel';
 import { widestOpening } from '../lib/draw/openings';
 
-export const work = { fit: fitOf, joined, widest: widestOpening, file: checkFile, cross: crossOf, swing: swingOf };
+export const work = { fit: fitOf, joined, widest: widestOpening, file: checkFile, cross: crossOf, swing: swingOf, about: aboutOf };
 // The widest opening is measured without the kernel, so it still works where the kernel cannot load.
 export const needsKernel = (what: Work) => what !== 'widest';
 export type Work = keyof typeof work;
