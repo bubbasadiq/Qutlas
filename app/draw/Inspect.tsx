@@ -80,7 +80,7 @@ export default function Inspect({ model, drawing, edits, ids, view, deep, onChan
       <div className="draw-inspect-head">{id ? <input className="draw-name" aria-label="Name of this piece" placeholder={plainName} maxLength={60} defaultValue={name} key={`${id}${name}`} onBlur={(event) => { const words = event.target.value.trim(); if (words !== name) onChange(put(edits, 'names', id, words && words !== plainName ? words : undefined)); }} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /> : <h2>{ids.length} pieces</h2>}<button type="button" className="text-button" onClick={() => setChosen([])}>Done</button></div>
 
       <div className="draw-acts">
-        {ids.length > 1 && <Act icon="join" words="Join" onClick={() => onAsk('fix')} />}
+        {ids.length > 1 && <Act main icon="join" words="Join" onClick={() => onAsk('fix')} />}
         <Act icon="copy" words="Copy" onClick={() => take(repeat(edits, drawing, ids, view, 1, 40, view === 'top' ? 40 : 0))} />
         <Act icon="mirror" words="Mirror" onClick={() => take(mirror(edits, drawing, ids, view))} />
         <Act icon="repeat" words="Repeat" on={repeating} onClick={() => setRepeating(!repeating)} />
@@ -88,12 +88,11 @@ export default function Inspect({ model, drawing, edits, ids, view, deep, onChan
         {part?.kind === 'board' && madeOf !== 'granite' && <Act icon="pattern" words="Pattern" on={Boolean(fill)} onClick={() => keep({ fill: fill ? undefined : { shape: 'circle', size: Math.max(least, 12), gap: Math.max(least, 12), edge: 15 } })} />}
         {shape && (shape.cut || face) && <Act icon={shape.cut ? 'shape' : 'cut'} words={shape.cut ? 'Make solid' : 'Cut out'} onClick={() => set({ cut: !shape.cut, ...(board ? { z: board } : {}) })} />}
         {id && (part?.kind === 'board' || (shape && !shape.cut) || bar || form?.form === 'path') && <Act icon="draw" words={bar || form ? 'Bend' : 'Edge'} onClick={onShape} />}
-        {ids.length > 1 && <Act icon="copy" words={edits.more?.groups?.[ids[0]] ? 'Ungroup' : 'Group'} onClick={() => onAsk(edits.more?.groups?.[ids[0]] ? 'ungroup' : 'group')} />}
         <Act icon="lock" words="Lock" onClick={onLock} />
         <Act icon="remove" words="Remove" bad onClick={() => { onChange(remove(edits, ids)); setChosen([]); }} />
       </div>
 
-      {ids.length > 1 && <div className="draw-align" role="group" aria-label="Line up">{sides.map(([side, icon, words]) => <button key={side} type="button" aria-label={words} title={words} onClick={() => onChange(align(edits, drawing, ids, view, side))}><Icon name={icon} /></button>)}</div>}
+      {ids.length > 1 && <div className="draw-align" role="group" aria-label="Line up">{sides.map(([side, icon, words]) => <button key={side} type="button" aria-label={words} data-tip={words} onClick={() => onChange(align(edits, drawing, ids, view, side))}><Icon name={icon} /></button>)}<Act icon="group" words={edits.more?.groups?.[ids[0]] ? 'Ungroup' : 'Group'} onClick={() => onAsk(edits.more?.groups?.[ids[0]] ? 'ungroup' : 'group')} /></div>}
 
       {repeating && (
         <div className="draw-rows draw-repeat">
@@ -172,8 +171,8 @@ export default function Inspect({ model, drawing, edits, ids, view, deep, onChan
   );
 }
 
-function Act({ icon, words, bad, on, onClick }: { icon: IconName; words: string; bad?: boolean; on?: boolean; onClick: () => void }) {
-  return <button type="button" className={bad ? 'is-bad' : undefined} aria-pressed={on} onClick={onClick}><Icon name={icon} /><span>{words}</span></button>;
+function Act({ icon, words, bad, main, on, onClick }: { icon: IconName; words: string; bad?: boolean; main?: boolean; on?: boolean; onClick: () => void }) {
+  return <button type="button" className={bad ? 'is-bad' : main ? 'is-main' : undefined} aria-label={words} data-tip={main ? undefined : words} aria-pressed={on} onClick={onClick}><Icon name={icon} /><span>{words}</span></button>;
 }
 
 // The few things people do most, beside the drawing on a phone.
@@ -209,7 +208,7 @@ export function Finishing({ look, metal, onPick }: { look?: Look; metal: boolean
 }
 
 export function Swatches({ value, onPick }: { value?: string; onPick: (colour: string) => void }) {
-  return <div className="draw-swatches" role="group" aria-label="Colour">{colours.map(([name, c]) => <button key={c} type="button" aria-label={name} title={name} aria-pressed={value === c} style={{ background: c }} onClick={() => onPick(c)} />)}<label title="Any colour" style={{ background: value && !colours.some(([, c]) => c === value) ? value : undefined }}><input type="color" aria-label="Any colour" value={value ?? '#888888'} onChange={(event) => onPick(event.target.value.toLowerCase())} /></label></div>;
+  return <div className="draw-swatches" role="group" aria-label="Colour">{colours.map(([name, c]) => <button key={c} type="button" aria-label={name} data-tip={name} aria-pressed={value === c} style={{ background: c }} onClick={() => onPick(c)} />)}<label title="Any colour" style={{ background: value && !colours.some(([, c]) => c === value) ? value : undefined }}><input type="color" aria-label="Any colour" value={value ?? '#888888'} onChange={(event) => onPick(event.target.value.toLowerCase())} /></label></div>;
 }
 
 const sizesOf: Partial<Record<FormItem['form'], [string, string, number, number, string?][]>> = {

@@ -5,6 +5,7 @@ import { sum, units, type Unit } from '../lib/draw/sums';
 import { typed } from '../lib/draw/typed';
 import type { Order } from '../lib/draw/typed';
 import { groups, type Command } from './commands';
+import Speak from './Speak';
 
 // Keys as they are printed on this machine.
 const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -61,7 +62,7 @@ export default function CommandBar({ all, start, unit, onOrder, onSay, onRun, on
         {ask ? (
           <label className="draw-command-ask"><span>{step!.words}<i>{ask.label}</i></span><input autoFocus value={now} onChange={(event) => setValue(event.target.value)} onFocus={(event) => event.target.select()} inputMode={step?.ask ? 'text' : undefined} aria-invalid={step?.ask ? n === null : undefined} />{step?.ask && !step.ask.plain && <b>{units[unit].name.toLowerCase()}</b>}<button type="button" className="primary-button" disabled={Boolean(step?.ask) && n === null} onClick={send}>Do it</button></label>
         ) : <>
-          <input autoFocus className="draw-command-find" value={text} onChange={(event) => { setText(event.target.value); setAt(0); }} placeholder={step ? step.words : 'Pipe 48 long 1200'} aria-label={step ? step.words : 'Find a command, or type one'} role="combobox" aria-expanded="true" aria-controls="draw-commands" />
+          <div className="draw-command-top"><input autoFocus className="draw-command-find" value={text} onChange={(event) => { setText(event.target.value); setAt(0); }} placeholder={step ? step.words : 'Pipe 48 long 1200'} aria-label={step ? step.words : 'Find a command, or type one'} role="combobox" aria-expanded="true" aria-controls="draw-commands" />{onSay && !step && <Speak onHeard={(said, over) => { setText(said); setAt(0); if (over && said.trim()) done(() => onSay(said.trim())); }} />}</div>
           <ul id="draw-commands" ref={list} role="listbox">
             {rows.map((row, i) => <li key={row.key} role="option" aria-selected={i === safe} className={row.bad ? 'is-bad' : undefined} onPointerMove={() => { if (i !== safe) setAt(i); }} onClick={row.go}>{row.colour && <span className="draw-dot" style={{ background: row.colour }} />}<span>{row.words}</span>{row.hint && <i>{row.hint}</i>}<Key of={row.keys} /></li>)}
           </ul>

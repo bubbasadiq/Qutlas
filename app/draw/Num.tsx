@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useRef, useState, type PointerEvent } from 'react';
 import { shownIn, sum, type Unit } from '../lib/draw/sums';
 import { Field } from '../request/parts';
 
@@ -13,6 +13,7 @@ export default function Num({ label, value, unit, least, most, whole = false, bl
   const chosen = useUnit();
   const long = unit === undefined;
   const [typed, setTyped] = useState<string | null>(null);
+  const held = useRef<{ x: number; to: number } | null>(null);
   const shown = blank && !value ? '' : long ? shownIn(Math.round(value * 10) / 10, chosen) : String(Math.round(value * 10) / 10);
   const put = (to: number) => onChange(Math.min(most, Math.max(least, whole ? Math.round(to) : to)));
   const done = () => {
@@ -34,5 +35,12 @@ export default function Num({ label, value, unit, least, most, whole = false, bl
         }} />
     </Field>
   );
-  return at ? <div className={`is-${at}`}>{field}</div> : field;
+  // Drag the name of a size sideways to change it. It counts as one step to undo.
+  const drag = {
+    onPointerDown: (event: PointerEvent<HTMLElement>) => { const name = (event.target as Element).closest('.ask-field > span:first-child'); if (!name || name.querySelector('input') || event.button || event.pointerType === 'touch') return; event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); held.current = { x: event.clientX, to: value }; },
+    onPointerMove: (event: PointerEvent<HTMLElement>) => { const one = held.current; if (!one) return; const by = Math.round((event.clientX - one.x) / 2) * step * (event.shiftKey ? 10 : 1); if (!by && one.to === value) return; one.to = Math.min(most, Math.max(least, Math.round((value + by) * 10) / 10)); setTyped(long ? shownIn(one.to, chosen) : String(one.to)); },
+    onPointerUp: () => { const one = held.current; held.current = null; if (!one) return; setTyped(null); if (one.to !== value) { if (rule) onRule?.(undefined); put(one.to); } },
+    onPointerCancel: () => { held.current = null; setTyped(null); },
+  };
+  return at ? <div className={`is-${at}`}>{field}</div> : <div className="ws-scrub" {...drag}>{field}</div>;
 }

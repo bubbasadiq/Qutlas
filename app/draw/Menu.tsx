@@ -17,7 +17,7 @@ export default function Menu({ label, icon, bare, children }: { label: string; i
   }, [open]);
   return (
     <div className="draw-menu" ref={box}>
-      <button type="button" aria-label={label} title={label} aria-expanded={open} onClick={() => setOpen(!open)}><Icon name={icon} />{!bare && <span>{label}</span>}</button>
+      <button type="button" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name={icon} />{!bare && <span>{label}</span>}</button>
       {open && <div className="draw-menu-list" onClick={() => setOpen(false)}>{children}</div>}
     </div>
   );
