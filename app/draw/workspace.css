@@ -781,7 +781,7 @@ input.is-ruled { color: #2563b8; font-weight: 700; }
 .draw-by { position: absolute; top: 0; left: 0; z-index: 2; padding: 3px 8px; border-radius: var(--ws-r-s); background: var(--ws-text); color: var(--ws-surface); font-size: var(--ws-type); font-weight: var(--ws-w-mid); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
 .draw-by[hidden] { display: none; }
 .draw-studio .draw-tools button[data-soft][aria-pressed="true"] { background: var(--ws-press); color: var(--ws-text); }
-@media (max-width: 940px) { .draw-stage:has(.draw-strength .draw-rows) .draw-cube { visibility: hidden; } .draw-stage:has(.draw-tip) .draw-cube { top: calc(var(--ws-control) + 88px); } }
+@media (max-width: 940px) { .draw-stage:has(.draw-strength) .draw-cube { visibility: hidden; } .draw-stage:has(.draw-tip) .draw-cube { top: calc(var(--ws-control) + 88px); } }
 
 /* Working on a solid block */
 .draw-block { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ws-3); max-width: min(46rem, 100%); }
