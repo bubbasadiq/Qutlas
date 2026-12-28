@@ -912,7 +912,7 @@ const strengthWords = ({ kg, where }: Holds) => `Holds about ${kg.toLocaleString
 function TeamForm({ checks, link, said, signed, onSent, model, name, drawing, load, makeFiles, asked }: { checks: string[]; link: string; said: string; signed: string; onSent: (reference: string) => void; model: Model; name: string; drawing: Drawing; load?: number; makeFiles: () => File[]; asked: string }) {
   const [extra, setExtra] = useState('');
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the files follow the drawing
-  const files = useMemo(makeFiles, [drawing, name, load]);
+  const files = useMemo(() => makeFiles(), [drawing, name, load]);
   const route = { name: `${model.id === 'own' ? 'Own design' : model.name} to make`, prefix: 'QD', button: 'Get my price', done: 'Drawing received. The price comes next.', next: 'We check it can be made, then reply within one working day with a price and a date.' };
   return (
     <section className="draw-team">

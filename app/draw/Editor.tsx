@@ -138,6 +138,7 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
   useEffect(() => { fitNow.current(); }, [view]);
   // Two fingers slide the page and pinch it closer. So does a mouse wheel.
   const moves = useRef({ slide: (_dx: number, _dy: number) => {}, closer: (_by: number, _x: number, _y: number) => {} });
+  // eslint-disable-next-line react-hooks/immutability -- called later, from a finger or a wheel
   useEffect(() => { moves.current = { slide: (dx, dy) => setLook((now) => now && { ...now, x: now.x + dx * now.k, y: now.y - dy * now.k }), closer: (by, x, y) => zoom(1 / by, x, y) }; });
   useEffect(() => twoFingers(svg.current!, (dx, dy) => moves.current.slide(dx, dy), (by, x, y) => moves.current.closer(by, x, y)), []);
 
@@ -530,6 +531,7 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
     setGuides([]);
   };
 
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- another tool or side starts clean
   useEffect(() => { clear(); }, [tool, view]);
   const choose = (next: ToolName) => { setTool(next); setOpen(''); setMeasured(null); };
   const copyOut = (cut: boolean) => { clipIn(lift(edits, drawing, chosen)); if (cut) { onChange(remove(edits, chosen)); setChosen([]); } };
@@ -543,6 +545,7 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
     setChosen(made.ids);
   };
   useEffect(() => { canPaste(clipped().length > 0); });
+  // eslint-disable-next-line react-hooks/immutability -- the studio reaches the editor through this
   useEffect(() => { pad.current = { show: () => { // only when what was added is out of sight
     const list = chosen.map(rectFor).filter((rect): rect is Rect => Boolean(rect)); const [w, h] = [area[0] * k * 0.46, area[1] * k * 0.42]; if (look && list.some((r) => r.x < look.x - w || r.x + r.w > look.x + w || r.y < look.y - h || r.y + r.h > look.y + h)) fit(); }, fit: () => fit(), fitChosen: () => { const list = chosen.map(rectFor).filter((rect): rect is Rect => Boolean(rect)); if (list.length) fit(area, joinRects(list)); }, zoom, copy: () => { copyOut(false); canPaste(true); }, cut: () => { copyOut(true); canPaste(true); }, paste, open: (what) => { setTool('select'); setOpen(what); } }; return () => { pad.current = null; }; });
 

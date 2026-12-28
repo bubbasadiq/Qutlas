@@ -4,6 +4,13 @@ export const units: Record<Unit, { name: string; mm: number; places: number }> =
 export const isUnit = (one: unknown): one is Unit => typeof one === 'string' && Object.keys(units).includes(one);
 export const shownIn = (mm: number, unit: Unit) => String(Number((mm / units[unit].mm).toFixed(units[unit].places)));
 
+const deg = Math.PI / 180;
+// Angles are in degrees. A size stays a size through a root, and an angle or a ratio is a plain number.
+const works: Record<string, { by: (...n: number[]) => number; size?: boolean; many?: boolean }> = {
+  sin: { by: (a) => Math.sin(a * deg) }, cos: { by: (a) => Math.cos(a * deg) }, tan: { by: (a) => Math.tan(a * deg) },
+  asin: { by: (n) => Math.asin(n) / deg }, acos: { by: (n) => Math.acos(n) / deg }, atan: { by: (n) => Math.atan(n) / deg },
+  sqrt: { by: Math.sqrt, size: true }, round: { by: Math.round, size: true }, min: { by: Math.min, size: true, many: true }, max: { by: Math.max, size: true, many: true },
+};
 type Token = { k: 'n'; n: number; unit?: string } | { k: 'name'; s: string } | { k: 'op'; s: string };
 const words: Record<string, Unit> = { mm: 'mm', cm: 'cm', m: 'm', metre: 'm', metres: 'm', meter: 'm', meters: 'm', in: 'in', inch: 'in', inches: 'in', '"': 'in', ft: 'ft', foot: 'ft', feet: 'ft', "'": 'ft' };
 function tokens(text: string): Token[] | null {
@@ -14,7 +21,7 @@ function tokens(text: string): Token[] | null {
     const name = /^(\{[^{}]{1,60}\}|[a-z_][a-z0-9_]*)/i.exec(rest);
     if (number) { out.push({ k: 'n', n: Number(number[1]), unit: number[2]?.toLowerCase() }); rest = rest.slice(number[0].length); }
     else if (name) { out.push({ k: 'name', s: name[1] }); rest = rest.slice(name[0].length); }
-    else if (/^[-+*/()x×÷]/.test(rest)) { out.push({ k: 'op', s: { '×': '*', '÷': '/', x: '*' }[rest[0]] ?? rest[0] }); rest = rest.slice(1); }
+    else if (/^[-+*/(),x×÷]/.test(rest)) { out.push({ k: 'op', s: { '×': '*', '÷': '/', x: '*' }[rest[0]] ?? rest[0] }); rest = rest.slice(1); }
     else return null;
     rest = rest.trimStart();
   }
@@ -41,6 +48,16 @@ export function sum(text: string, unit: Unit = 'mm', look: (name: string) => num
       const next = list[at];
       if (words[one.unit] === 'ft' && next?.k === 'n' && (!next.unit || words[next.unit] === 'in')) { n += next.n * 25.4; at += 1; } // 4ft 2in
       return { n, size: true };
+    }
+    const work = one.k === 'name' && Object.keys(works).includes(one.s) && isOp('(') ? works[one.s] : null;
+    if (work) {
+      at += 1;
+      const given = [add()];
+      while (work.many && isOp(',')) { at += 1; given.push(add()); }
+      if (!isOp(')')) bad = true;
+      at += 1;
+      const size = Boolean(work.size) && given.some((n) => n.size);
+      return { n: work.by(...given.map((n) => (size ? settle(n) : n.n))), size };
     }
     if (one.k === 'name') { const n = look(one.s.replace(/^\{|\}$/g, '')); if (n === null) bad = true; return { n: n ?? 0, size: true }; }
     if (one.s === '-') { const next = atom(); return { ...next, n: -next.n }; }

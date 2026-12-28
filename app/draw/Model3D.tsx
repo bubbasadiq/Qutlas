@@ -143,13 +143,14 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
   let distance = 1;
   const quick = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  const toolbar = () => Math.min(0.2, 64 / (element.clientHeight || 1)); // the share of the height that the buttons along the bottom cover
   const farEnough = () => {
     const half = Math.min((camera.fov * Math.PI) / 360, Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect));
-    return (radius / Math.sin(half)) * (last?.apart ? 1.45 : 1.12) / near;
+    return (radius / Math.sin(half)) * (last?.apart ? 1.45 : 1.12) / near / (1 - toolbar());
   };
   // Slid sideways or up by hand, as a share of the screen's height. Only the picture moves, so everything else about the view stays true.
   let [slidX, slidY] = [0, 0];
-  const slideTo = (x: number, y: number) => { const most = Math.max(0.9, near * 0.9); [slidX, slidY] = [x, y].map((n) => Math.max(-most, Math.min(most, n))); const [w, h] = [element.clientWidth || 1, element.clientHeight || 1]; if (slidX || slidY) camera.setViewOffset(w, h, -slidX * h, -slidY * h, w, h); else camera.clearViewOffset(); wake(); };
+  const slideTo = (x: number, y: number) => { const most = Math.max(0.9, near * 0.9); [slidX, slidY] = [x, y].map((n) => Math.max(-most, Math.min(most, n))); const [w, h] = [element.clientWidth || 1, element.clientHeight || 1]; camera.setViewOffset(w, h, -slidX * h, (toolbar() / 2 - slidY) * h, w, h); wake(); };
   const fit = () => {
     const width = element.clientWidth || 1;
     const height = element.clientHeight || 1;
@@ -306,6 +307,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
       renderer.setSize(wide, Math.round(wide * 0.7), false);
       const tall = Math.round(wide * 0.7);
       camera.aspect = 1 / 0.7;
+      camera.clearViewOffset();
       camera.updateProjectionMatrix();
       // Close in on the thing itself, and put it in the middle.
       const edges = new THREE.Box2();

@@ -5,7 +5,8 @@ import { kitEdits, kits, sayVar } from './kits.ts';
 import type { ShapeName } from './shapes.ts';
 import { holds, strongEnough } from './strength.ts';
 import { addThing, hasEdits, remove, resize, setItem, stretch, wholeRect } from './edit.ts';
-import { draw, findModel, models, settle, startSizes, type Model, type Edits, type Hole, type Param, type Sizes } from './models.ts';
+import { kinds, profileOf } from './section.ts';
+import { draw, findModel, models, settle, startSizes, type Item, type Model, type Edits, type Hole, type Param, type Sizes } from './models.ts';
 
 export type Spec = { model: string; sizes: Sizes; units: number; load?: number; holes?: Hole[]; edits?: Edits; name?: string; id?: string; notes?: Note[]; locked?: string[]; ok?: Approval }; // load in kg; holes only when placed by hand
 export type Reading =
@@ -49,7 +50,8 @@ function tidy(text: string) {
     .replace(/(\d)\s*(millimet(?:er|re)s?|mils?)\b/g, '$1mm').replace(/(\d)\s*centimet(?:er|re)s?\b/g, '$1cm').replace(/(\d)\s*(met(?:er|re)s?|mtrs?)\b/g, '$1m')
     .replace(/(\d)\s*(feet|foot|ft|')(?=\W|\d|x)/g, '$1ft').replace(/(\d)\s*(inches|inch|ins|"|”)(?=\W|x)/g, '$1in').replace(/(\d)\s+(mm|cm|m|in)\b(?! (?:the|a|my|steel|wood|black|white)\b)/g, '$1$2')
     .replace(/(\d+(?:\.\d+)?)ft\s*(\d+(?:\.\d+)?)in/g, (_, a, b) => `${Math.round(Number(a) * 304.8 + Number(b) * 25.4)}mm`)
-    .replace(/(\d(?:mm|cm|m|ft|in)?)\s*(?:by|x|\*)\s*(?=\d)/g, '$1x');
+    .replace(/(\d(?:mm|cm|m|ft|in)?)\s*(?:by|x|\*)\s*(?=\d)/g, '$1x')
+    .replace(/\b\d+(?:\.\d+)?(?:in)?\s*(?=(?:smart |led |flat )*(?:tv|television|screen|monitor)\b)/g, ''); // how big a screen is says nothing about its bracket
 }
 
 // "3 wide" means metres and "900 wide" means millimetres, unless a unit is given.
@@ -92,7 +94,7 @@ function readSizes(model: Model, source: string, from: Sizes, fresh: boolean) {
   if (has('gap')) take(new RegExp(`(?:gaps?|spac(?:ing|ed)|centres?)\\s*(?:of|at|between bars|to|is)?\\s*${NUM}${UNIT}`), (m) => { got.gap = Number(m[1]) * (m[2] ? unitScale[m[2]] : 1); }) || take(new RegExp(`${NUM}${UNIT}\\s*(?:apart|gaps?|spacing|between)`), (m) => { got.gap = Number(m[1]) * (m[2] ? unitScale[m[2]] : 1); });
   if (has('thickness')) take(/(0\.\d+|1)in\s*(?:thick|gauge|plate|sheet|ply|steel)/, (m) => { got.thickness = Number(m[1]) * 25.4; }) || take(new RegExp(`${NUM}mm\\s*(?:thick(?:ness)?|gauge|plate|sheet|ply(?:wood)?|board|mdf|hdf|(?:mild )?steel|metal)`), (m) => { got.thickness = Number(m[1]); }) || take(new RegExp(`thick(?:ness)?\\s*(?:of|is|to)?\\s*${NUM}(?:mm)?`), (m) => { got.thickness = Number(m[1]); });
   if (has('litres')) take(/(\d+(?:\.\d+)?)\s*(?:l|lt?rs?|litres?|liters?)\b/, (m) => { got.litres = Number(m[1]); });
-  if (has('panels')) take(/(\d+)\s*(?:solar |pv )?(?:panels?|modules?)/, (m) => { got.panels = Number(m[1]); }) || take(/(\d+)\s+(?=solar)/, (m) => { got.panels = Number(m[1]); });
+  if (has('panels')) take(/(\d+)\s*(?:x\s*)?(?:\d+\s*(?:w|watts?)\s*)?(?:solar |pv )?(?:panels?|modules?)/, (m) => { got.panels = Number(m[1]); }) || take(/(\d+)\s+(?=solar)/, (m) => { got.panels = Number(m[1]); });
   if (has('tilt')) take(/(\d+)\s*(?:degrees?|deg|°)/, (m) => { got.tilt = Number(m[1]); });
   if (has('across')) {
     take(/(\d+)\s*(?:bars?|rails?)?\s*(?:across|horizontal(?:ly)?)(?: bars?| rails?)?/, (m) => { got.across = Number(m[1]); });
@@ -138,8 +140,10 @@ function readSizes(model: Model, source: string, from: Sizes, fresh: boolean) {
     take(new RegExp(`(?<![\\dx.])${NUM}${UNIT}\\s*(?:in )?(?:${names})\\b`), keep) || take(new RegExp(`(?<!\\d(?:mm|cm|m|ft|in)?\\s*)\\b(?:${names})\\s*(?:of|is|to|at|=|:)?\\s*${NUM}${UNIT}(?![\\dx.])`), keep);
   }
 
+  // "Channel 100 x 50" is how it looks from the end.
+  const ended = model.id === 'channel' && new RegExp(`(?<![\\dx.])${NUM}${UNIT}x${NUM}${UNIT}(?!x)`).test(text) && !('width' in got) ? ['width', 'sides'] : null;
   // "1200 x 600 x 750": in the order people say them for this part, skipping sizes already named.
-  const open = model.order.filter((key) => !(key in got));
+  const open = (ended ?? model.order).filter((key) => !(key in got));
   take(new RegExp(`${NUM}${UNIT}(?:x${NUM}${UNIT})(?:x${NUM}${UNIT})?(?:x${NUM}${UNIT})?`), (m) => {
     const group: [string, string | undefined][] = [];
     for (let i = 1; i < 9; i += 2) if (m[i]) group.push([m[i], m[i + 1]]);
@@ -305,8 +309,34 @@ function kitFrom(text: string): Reading | null {
   return { kind: 'drawn', limited: [], notes: [], spec: { model: 'own', sizes: made.sizes, units: Math.min(500, Math.max(1, Number(units?.[1] ?? units?.[2] ?? 1))), name: made.name, edits: { ...made.edits, ...(metal ? { made: metal === 'steel' ? {} : { steel: metal } } : {}) } } };
 }
 
+// A length of steel on its own: "square tube 50x50x3 6m", "2 inch pipe 3m".
+function lengthFrom(text: string): Reading | null {
+  let clean = tidy(text);
+  const kind = /\b(angle|flat bar|round bar|rod|square bar|channel|beam|pipe|tube|hollow section)s?\b/.exec(clean)?.[1];
+  if (!kind || /\b(with|for|bracket|frame|stand|holes?|bent|bend)\b/.test(clean) || (kind === 'channel' && !/\bsteel channel\b/.test(clean))) return null;
+  const family = { angle: 'angle', 'flat bar': 'flat', 'round bar': 'rod', rod: 'rod', 'square bar': 'bar', channel: 'channel', beam: 'beam', pipe: 'pipe', tube: /\bround\b/.test(clean) ? 'pipe' : 'tube', 'hollow section': 'tube' }[kind]!;
+  if (kind === 'pipe' && /\bsquare\b/.test(clean)) return lengthFrom(text.replace(/pipes?/i, 'tube'));
+  let long = 1000;
+  clean = clean.replace(new RegExp(`(?<![\\dx.])${NUM}(m|ft)\\b|(?<![\\dx.])${NUM}(mm|cm)?\\s*long|(?<![\\dx.])(\\d{3,5})mm\\b`), (_, a, au, b, bu, c) => { long = a ? Number(a) * unitScale[au] : b ? toMm(b, bu) : Number(c); return ' '; });
+  const inches = /\d(?:\.\d+)?in\b/.test(clean);
+  const said = (/(\d+(?:\.\d+)?)(?:mm|in)?(?:x(\d+(?:\.\d+)?)(?:mm|in)?)?(?:x(\d+(?:\.\d+)?)(?:mm)?)?/.exec(clean) ?? []).slice(1).filter(Boolean).map((n, i) => Number(n) * (inches && i < 2 ? 25.4 : 1));
+  if (family === 'tube' && said.length === 1) said.push(said[0]);
+  // A pipe is called by its bore, so 2 inch pipe is 60mm outside.
+  if (family === 'pipe' && inches && said.length === 1) { const bores: [number, number][] = [[0.5, 21.3], [0.75, 26.9], [1, 33.7], [1.25, 42.4], [1.5, 48.3], [2, 60.3], [2.5, 76.1], [3, 88.9]]; const by = said[0] / 25.4; said[0] = bores.reduce((best, one) => (Math.abs(one[0] - by) < Math.abs(best[0] - by) ? one : best))[1]; }
+  const sizes = kinds[family].sizes;
+  const start = { tube: 'tube-40x40x2', pipe: 'pipe-48.3x2.5', angle: 'angle-50x50x5', flat: 'flat-50x5', rod: 'rod-12', bar: 'bar-12', channel: 'channel-100x50x5', beam: 'beam-100x55x5' }[family]!;
+  const off = (id: string) => id.split('-')[1].split('x').map(Number).reduce((sum, n, i) => sum + (said[i] ? Math.abs(n - said[i]) * (i === 2 || (i === 1 && !['tube', 'angle', 'channel', 'beam'].includes(family)) ? 0.5 : 1) : 0), 0);
+  const section = said.length ? sizes.reduce((best, one) => (off(one) < off(best) - 1e-6 ? one : best)) : start;
+  const deep = profileOf(section)!.h;
+  long = Math.min(12000, Math.max(10, Math.round(long)));
+  const units = /\b(\d+)\s*(?:pieces|pcs|lengths|no\.?s?)\b/.exec(tidy(text));
+  const id = '+1';
+  const item: Item = { id, type: 'bar', view: 'front', x: long / 2, y: deep / 2, z: deep / 2, length: long, size: Math.round(deep), turn: 0, section };
+  return { kind: 'drawn', limited: said.length && off(section) > 6 ? ['Size'] : [], notes: [], spec: { model: 'own', sizes: startSizes(findModel('own')!), units: Math.min(500, Number(units?.[1] ?? 1)), name: kinds[family].name, edits: { items: [item] } } };
+}
+
 export function readRequest(text: string, current: Spec | null = null): Reading {
-  if (!current) { const kit = kitFrom(text); if (kit) return kit; }
+  if (!current) { const kit = kitFrom(text) ?? lengthFrom(text); if (kit) return kit; }
   let { rest: clean } = takeExtras(tidy(text), current);
   const { extras, drop } = takeExtras(tidy(text), current);
   // A drawing made by hand has no sizes of its own to set, so width and height stretch it.
@@ -314,7 +344,9 @@ export function readRequest(text: string, current: Spec | null = null): Reading 
   if (current?.model === 'own') for (const [key, words] of [['w', 'wide|width|long|length|across'], ['h', 'high|height|tall']] as const) {
     clean = clean.replace(new RegExp(`${NUM}${UNIT}\\s*(?:${words})\\b|\\b(?:${words})\\s*(?:of|is|to|=)?\\s*${NUM}${UNIT}`), (_, a, au, b, bu) => { to[key] = toMm(a ?? b, au ?? bu); return ' '; });
   }
-  const named = nameModel(clean);
+  // Something to stand a machine or a pot on is a low table with a steel top.
+  const plinth = !current && /\b(stands?|platform|pedestal|base)\b/.test(clean) && /\b(generator|gen|flower|pot|printer|fridge|freezer|washing machine|cooker|gas|ac|air ?condition\w*|speaker|microwave|dispenser|machine|inverter|battery|batteries|compressor|pump)\b/.exec(clean)?.[1];
+  const named = nameModel(clean) ?? (plinth ? findModel('table') : undefined);
   // A new thing we do not draw, or not in that material, is never forced into the drawing on screen.
   if (current && !named && (says.other.test(clean) || (findNamed(clean) && findNamed(clean)!.id !== current.model && !partOfDrawing[current.model]?.includes(findNamed(clean)!.id)))) return { kind: 'unknown' };
   const same = current && (!named || named.id === current.model || partOfDrawing[current.model]?.includes(named.id));
@@ -323,7 +355,8 @@ export function readRequest(text: string, current: Spec | null = null): Reading 
   const from = same ? current.sizes : startSizes(model);
   // Common furniture has its own usual sizes.
   if (!same && model.id === 'table') {
-    if (/\b(coffee|centre|center)\b/.test(clean)) Object.assign(from, { length: 1000, width: 500, height: 450 });
+    if (plinth) Object.assign(from, /flower|pot|speaker|dispenser/.test(plinth) ? { length: 350, width: 350, height: 600, tube: 25, top: 2 } : { length: 700, width: 550, height: 300, tube: 40, top: 2 });
+    else if (/\b(coffee|centre|center)\b/.test(clean)) Object.assign(from, { length: 1000, width: 500, height: 450 });
     else if (/\bstools?\b/.test(clean)) Object.assign(from, { length: 350, width: 350, height: 450, tube: 25 });
     else if (/\bbench(es)?\b/.test(clean) && !/work ?bench/.test(clean)) Object.assign(from, { length: 1500, width: 350, height: 450 });
     else if (/work ?bench|counter/.test(clean)) Object.assign(from, { length: 1500, width: 600, height: 900, tube: 50 });
@@ -350,10 +383,13 @@ export function readRequest(text: string, current: Spec | null = null): Reading 
   const wanted = readUnits(model, clean.replace(/\d+(?=\s*(?:x|solar|panel))/g, ' '));
   const got = readSizes(model, clean, from, !same);
   if (model.id === 'tank' && 'litres' in got && !('side' in got)) got.side = got.litres <= 500 ? 1000 : got.litres <= 1000 ? 1300 : got.litres <= 2000 ? 1600 : 1800;
-  const units = wanted === null ? null : Math.min(500, wanted);
+  // Longer than one railing can be made: so many panels, side by side.
+  const lots = model.id === 'railing' && got.length > 6000 && wanted === null ? Math.ceil(got.length / 3000) : 0;
+  if (lots) got.length = Math.round(got.length / lots);
+  const units = lots ? Math.min(500, lots) : wanted === null ? null : Math.min(500, wanted);
   if (!same && model.id === 'gate' && !('leaves' in got) && (got.width ?? from.width) <= 1500) got.leaves = 1;
   const asked = loadIn(clean);
-  const notes = notesOn(clean, model);
+  const notes = [...(lots ? [`Drawn as ${Math.min(500, lots)} panels to stand side by side.`] : []), ...notesOn(clean, model)];
   const stuffed = madeIn(model, clean);
   if (stuffed.wood && 'top' in from) got.top = 1;
   if (stuffed.wood && 'deck' in from) got.deck = 1;

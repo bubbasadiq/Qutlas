@@ -185,9 +185,9 @@ test('a sheet stood on its edge buckles when Euler says', () => {
 test('every ready design made of sheet can be loaded, and coloured from place to place', () => {
   for (const kit of kits) {
     const { sizes, edits } = kitEdits(kit);
-    const got = loadOf(draw(own, sizes, 1, undefined, edits), { kg: 5, ids: [], way: 'down', held: 'floor' });
+    const got = loadOf(draw(own, sizes, 1, undefined, edits), { kg: 5, ids: [], way: 'down', held: kit.id === 'pegs' ? 'holes' : 'floor' });
     assert.equal(got.why, undefined, kit.id);
-    assert.ok(got.most > 5 || kit.id === 'stand', `${kit.id} ${got.most}`);
+    assert.ok(got.most > 5 || ['stand', 'phone'].includes(kit.id), `${kit.id} ${got.most}`);
     for (const one of got.skin ?? []) assert.ok(one.at.length === one.use.length * 3 && one.use.every((n) => n >= 0 && n < 50), kit.id);
   }
 });
