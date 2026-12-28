@@ -196,7 +196,7 @@ input.ws-title:focus { border-color: var(--ws-pick); outline: 0; box-shadow: ins
 .draw-nothing { display: grid; align-content: center; justify-items: center; gap: var(--ws-3); height: 100%; background: var(--ws-canvas); font-size: var(--ws-type-l); }
 .draw-studio .draw-3d { background: var(--ws-canvas); }
 .draw-studio .draw-hello { font-size: var(--ws-type-xl); }
-.draw-hit.is-pointed { fill: #3c45c433; }
+.draw-hit.is-pointed { fill: #3c45c41c; }
 .draw-chosen { position: absolute; bottom: var(--ws-3); left: var(--ws-3); z-index: var(--ws-z-float); max-width: calc(50% - 14rem); padding: 6px 10px; border-radius: var(--ws-r); background: var(--ws-text); color: var(--ws-surface); pointer-events: none; }
 .draw-chosen strong { display: block; }
 .draw-studio:has(.is-right) .draw-chosen { display: none; }
@@ -549,7 +549,7 @@ input.ws-title:focus { border-color: var(--ws-pick); outline: 0; box-shadow: ins
 .draw-canvas-2d:focus-visible { outline: none; }
 .draw-hit { fill: transparent; stroke: transparent; stroke-width: 14; stroke-linejoin: round; pointer-events: all; cursor: pointer; }
 @media (hover: hover) { .draw-hit:not(.is-chosen):hover { fill: #3c45c424; } }
-.draw-hit.is-chosen { fill: #3c45c433; stroke: var(--ws-pick); stroke-width: 1.4; cursor: move; }
+.draw-hit.is-chosen { fill: #3c45c41c; stroke: var(--ws-pick); stroke-width: 1.4; cursor: move; }
 .draw-canvas-2d.is-pen, .is-pen .draw-hit { cursor: crosshair; }
 .draw-ink { fill: none; stroke: #9aa5b1; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 .draw-ghost { pointer-events: none; }
