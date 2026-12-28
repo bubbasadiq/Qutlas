@@ -33,6 +33,7 @@ export class Parts {
       'log (at INTEGER, who TEXT, what TEXT, id TEXT)',
     ]) store.all(`CREATE TABLE IF NOT EXISTS ${table}`);
     store.all('CREATE INDEX IF NOT EXISTS by_job ON parts (job, i)');
+    store.all('CREATE INDEX IF NOT EXISTS by_when ON log (at)');
     store.all('CREATE UNIQUE INDEX IF NOT EXISTS by_key ON jobs (key)');
     store.all('CREATE UNIQUE INDEX IF NOT EXISTS by_view ON jobs (view)');
   }
@@ -40,6 +41,7 @@ export class Parts {
     // Someone looking again within the hour is one visit.
     if (this.store.all('SELECT 1 FROM log WHERE who = ? AND what = ? AND id = ? AND at > ? LIMIT 1', who, what, id, this.clock() - (/^Opened/.test(what) ? 3600000 : 0)).length) return;
     this.store.all('INSERT INTO log VALUES (?, ?, ?, ?)', this.clock(), who, what, id);
+    this.store.all('DELETE FROM log WHERE at < ?', this.clock() - 730 * 86400000);
   }
   private sheet = (row: Row) => { const { batch: _batch, ...rest } = row; return rest as unknown as Sheet; };
   private part = (row: Row): Part => ({ ...(JSON.parse(String(row.plan)) as Plan), code: String(row.code), job: String(row.job), state: row.state as Part['state'], sheets: JSON.parse(String(row.sheets)) as string[], set: row.pressed as number | null, got: JSON.parse(String(row.got)) as Got, maker: String(row.maker), made: Number(row.made), passer: String(row.passer), passed: Number(row.passed), note: String(row.note), tries: Number(row.tries) });
