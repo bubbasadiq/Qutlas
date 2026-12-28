@@ -1002,7 +1002,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
             {!nothing && <Size param={{ key: 'units', label: 'How many', min: 1, max: 500, step: 1, start: 1 }} value={spec.units} onChange={(value) => setSpec({ ...spec, units: Math.min(500, Math.max(1, Math.round(value))) })} />}
             {strength && <Size param={{ key: 'load', label: 'Must hold', min: 0, max: 100000, step: 10, start: 0 }} unit="kg" value={spec.load ?? 0} blank onChange={(value) => mustHold(Math.min(100000, Math.max(0, Math.round(value))))} />}
               </div>
-              {!nothing && <p className="draw-more"><button type="button" className="text-button" onClick={() => setWindow('stuff')}>Compare materials</button><button type="button" className="text-button" onClick={() => act('load')}>Put a load on it</button>{can === 'change' && freed && <button type="button" className="text-button" onClick={freed}>Shape every side</button>}</p>}
+              {!nothing && <p className="draw-more">{groups.length > 0 && <button type="button" className="text-button" onClick={() => setWindow('stuff')}>Compare materials</button>}<button type="button" className="text-button" onClick={() => act('load')}>Put a load on it</button>{can === 'change' && freed && <button type="button" className="text-button" onClick={freed}>Shape every side</button>}</p>}
             </>}</fieldset>}
             {side !== 'tools' && !nothing && <ToFix alerts={alerts} checked={Boolean(snags) && (!handmade || Boolean(fit))} onShow={folded ? undefined : showIds} onAll={can === 'change' ? fixAll : undefined} />}
             {side !== 'tools' && facts.length > 0 && <ul className="draw-notes">{[...new Set(facts)].map((note) => <li key={note}>{note}</li>)}</ul>}

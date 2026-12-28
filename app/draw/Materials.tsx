@@ -32,7 +32,7 @@ export default function Materials({ model, sizes, edits, groups, onUse, onClose 
           })}</ul>
         </section>
       ))}
-      <p>Weights are for the whole design, one of them, and are close rather than exact.</p>
+      <p>{groups.length ? 'Weights are for the whole design, one of them, and are close rather than exact.' : 'Every piece here has a material of its own. Choose a piece to change it.'}</p>
     </Dialog>
   );
 }
