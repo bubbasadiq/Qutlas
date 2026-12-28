@@ -34,15 +34,15 @@ export function stiffen(model: Model, sizes: Sizes, edits: Edits, load: Load): {
       joined = true;
     }
     if (joined) { drawing = draw(model, s, 1, undefined, e); result = loadOf(drawing, load); continue; }
-    if (over.length && over.every((id) => id.startsWith('joint:'))) break;
+    if (over.length && over.every((id) => id.startsWith('joint:') || id === 'wall')) break; // thicker metal does not help a wall
     // Too bendy rather than too weak: the bars doing the most go up.
-    const ids = over.length ? over.filter((id) => !id.startsWith('joint:')) : Object.entries(result.use).filter(([id]) => !id.startsWith('joint:')).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([id]) => id);
+    const ids = over.length ? over.filter((id) => !id.startsWith('joint:') && id !== 'wall') : Object.entries(result.use).filter(([id]) => !id.startsWith('joint:') && id !== 'wall').sort((a, b) => b[1] - a[1]).slice(0, 2).map(([id]) => id);
     let moved = false;
     // Sheet that bends is as strong as the square of its thickness and as stiff as the cube, so it can go straight to about the right one.
     const thicker = (list: number[], t: number, use: number) => { const want = t * Math.max(Math.sqrt(use), result.sagOk ? 1 : Math.cbrt(load.kg / Math.max(result.most, load.kg / 60))) * 0.97; return list.find((n) => n > t + 0.01 && n >= want) ?? list.filter((n) => n > t + 0.01).pop(); };
     const gauge = drawing.parts.length ? undefined : model.params.find((param) => param.key === 'thickness');
     if (gauge) { // a ready-made shape is all one sheet
-      const to = thicker(gauge.choices ?? [], s.thickness, result.worst.use);
+      const to = thicker(gauge.choices ?? [], s.thickness, Math.max(...ids.map((id) => result.use[id] ?? 1)));
       if (!to) break;
       s = settle(model, { ...s, thickness: to });
       changed.add('thickness');

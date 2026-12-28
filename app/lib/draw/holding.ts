@@ -6,6 +6,7 @@ import type { Drawing } from './job.ts';
 import { layOf, manyFor, meetsOf, midOf, offMeet, type Lay } from './joinery.ts';
 import type { Fix } from './more.ts';
 import { rulesOf } from './shop.ts';
+import { tiring } from './shake.ts';
 import { isMetal, isTimber, boardsOf, stuff, type Stuff } from './stuff.ts';
 import { cross, dot, minus, plus, scaled, size, type Vec } from './vec.ts';
 
@@ -14,7 +15,8 @@ export const calledIn = (drawing: Drawing, id: string): string => { const one = 
 
 type Six = [number, number, number, number, number, number]; // a force and a turn
 export type Round = { U: Vec; V: Vec; w: number; h: number }; // the outline of the slimmer bar, for pieces that meet at an odd angle
-export type Pulls = { a: string; b: string; list: { p: Vec; load: Six; own: Six }[]; round?: Round }; // what a does to b, at each place they are joined, from the load and from their own weight
+export type Pulls = { a: string; b: string; list: { p: Vec; load: Six; own: Six }[]; round?: Round; ways?: { p: Vec; load: Six; own: Six }[][]; swing?: { range: number; n: number }; drop?: number };
+// What a does to b, at each place they are joined, from the load and from their own weight. ways and swing: the same while it swings by 1g each way, how many g, and how often. drop: how much harder it lands than it weighs.
 type Whole = { F: Vec; M: Vec };
 
 const margin = 1.5;
@@ -27,7 +29,7 @@ const about = (list: Pulls['list'], c: Vec, k: number, way: number): Whole => li
 const throat = (m: Stuff) => ({ steel: 135, chequer: 135, stainless: 120, aluminium: 45, copper: 35 } as Partial<Record<Stuff, number>>)[m] ?? 0;
 const inverse = (m: number[]): number[] | null => { const [a, b, c, d, e, f, g, h, i] = m; const det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g); return Math.abs(det) < 1e-12 ? null : [e * i - f * h, c * h - b * i, b * f - c * e, f * g - d * i, a * i - c * g, c * d - a * f, d * h - e * g, b * g - a * h, a * e - b * d].map((n) => n / det); };
 // A group of welds shares a force evenly, and a turn by how far each bit is from the middle. deep: how thick the throat is. wall: the metal beside it.
-function weldUse(lines: [Vec, Vec][], { F, M }: Whole, c: Vec, deep: number, wall: number, m: Stuff): number {
+function weldUse(lines: [Vec, Vec][], { F, M }: Whole, c: Vec, deep: number, wall: number, m: Stuff, hold: number): number {
   const bits: { p: Vec; w: number; t: Vec }[] = [];
   for (const [p, q] of lines) {
     const run = minus(q, p);
@@ -50,11 +52,52 @@ function weldUse(lines: [Vec, Vec][], { F, M }: Whole, c: Vec, deep: number, wal
   const turn = plus(M, cross(minus(c, mid), F));
   const spin = [0, 1, 2].map((i) => by[i * 3] * turn[0] + by[i * 3 + 1] * turn[1] + by[i * 3 + 2] * turn[2]) as Vec;
   const { allow } = rulesOf(m);
-  return Math.max(...bits.map(({ p, t }) => { const f = plus(scaled(F, 1 / L), cross(spin, minus(p, mid))); const along = dot(f, t); return Math.max(size(f) / (deep * throat(m)), Math.sqrt(Math.max(0, dot(f, f) - along * along) + 3 * along * along) / (wall * allow)); }));
+  return Math.max(...bits.map(({ p, t }) => { const f = plus(scaled(F, 1 / L), cross(spin, minus(p, mid))); const along = dot(f, t); return Math.max(size(f) / (deep * hold), Math.sqrt(Math.max(0, dot(f, f) - along * along) + 3 * along * along) / (wall * allow)); }));
 }
 // How thick a weld is where it would tear.
-const deepOf = (how: FixingId, leg: number, skin: number) => (['fillet', 'stitch', 'lap', 'corner'].includes(how) ? 0.7 * leg : how === 'butt' ? 0.7 * skin : skin);
-const beads: FixingId[] = ['fillet', 'stitch', 'lap', 'corner', 'butt', 'vee', 'doublevee', 'bevel', 'ugroove'];
+const deepOf = (how: FixingId, leg: number, skin: number) => (['fillet', 'stitch', 'lap', 'corner'].includes(how) ? 0.7 * leg : ['butt', 'flare', 'braze', 'silver', 'soft'].includes(how) ? 0.7 * skin : skin);
+const solders: Partial<Record<FixingId, number>> = { braze: 40, silver: 40, soft: 2 }; // soft solder slowly gives under a steady pull, so it is trusted with very little
+const beads: FixingId[] = ['fillet', 'stitch', 'lap', 'corner', 'butt', 'vee', 'doublevee', 'bevel', 'ugroove', 'flare', 'seam', 'braze', 'silver', 'soft'];
+
+// ---- glue, joints cut in wood, folded seams and small fittings: what a square millimetre of the place they meet may carry, slid and pulled
+const glues: Partial<Record<FixingId, [number, number]>> = { pva: [1, 0.2], pu: [1, 0.2], contact: [0.1, 0.03], hide: [0.3, 0.05], epoxy: [2.5, 1], mma: [3, 1], tape: [0.0017, 0.0017], silicone: [0.007, 0.014], uv: [1, 0.5], solvent: [2, 1.5], resin: [1, 0.5] }; // tape and silicone for a weight that stays on
+// The share of the wood's own strength that is left at the joint: pulled or bent, and slid. Usual workshop shares, on the careful side, for joints that fit and are glued.
+const cuts: Partial<Record<FixingId, [number, number]>> = { buttwood: [0.04, 0.3], tenon: [0.35, 0.5], throughtenon: [0.4, 0.55], wedged: [0.45, 0.55], pinned: [0.4, 0.5], bridle: [0.4, 0.5], halving: [0.25, 0.5], mitre: [0.08, 0.3], splined: [0.2, 0.4], housing: [0.06, 0.6], rebate: [0.08, 0.4], slidingtail: [0.2, 0.6], dovetail: [0.35, 0.5], halfblind: [0.3, 0.45], finger: [0.3, 0.5], tongue: [0.05, 0.4], scarf: [0.7, 0.8], dowel: [0.15, 0.35], biscuit: [0.12, 0.3], domino: [0.25, 0.4] };
+const folds: Partial<Record<FixingId, [number, number]>> = { grooved: [0.1, 0.05], standing: [0.05, 0.05], pittsburgh: [0.08, 0.05], snaplock: [0.04, 0.03], scleat: [0.02, 0.05], drivecleat: [0.06, 0.05], hem: [0.03, 0.03] }; // of the sheet's own strength, before it unfolds
+const fittings: Partial<Record<FixingId, [number, number]>> = { bracket: [400, 250], mending: [500, 400], cam: [400, 250], pocket: [250, 150], insert: [600, 450], barrel: [700, 1200] }; // N each
+function faceLimit(fix: Fix, { meet, size: d }: Lay): [number, number] | null {
+  const how = fix.how;
+  const [a, b] = [meet.a, meet.b];
+  const area_ = Math.max(1, meet.long * Math.max(1, meet.short));
+  const glue = glues[how];
+  if (glue) { const wood = isWood(a.m) || isWood(b.m); const end = wood && meet.how !== 'face' ? 0.3 : 1; return wood && how !== 'tape' && how !== 'silicone' ? [Math.min(1, glue[0]) * end, Math.min(0.2, glue[1]) * end] : glue; } // the wood itself tears first
+  const weak = rulesOf(a.m).allow < rulesOf(b.m).allow ? a.m : b.m;
+  const cut = cuts[how];
+  if (cut) return [cut[1] * rulesOf(weak).allow * 0.15, cut[0] * rulesOf(weak).allow]; // wood slides along its grain at about a seventh of what it bends at
+  const skin = Math.min(a.skin, b.skin);
+  const fold = folds[how];
+  if (fold) { const per = rulesOf(weak).allow * skin / Math.max(1, meet.short); return [fold[1] * per, fold[0] * per]; }
+  const n = fix.n ?? manyFor(how, meet);
+  const small = fittings[how];
+  if (small) return [(small[0] * n) / area_, (small[1] * n) / area_];
+  if (how === 'tabs' || how === 'twist') { const share = Math.min(0.5, (n * Math.min(40, meet.long / n / 2)) / meet.long); return [share * 0.6 * rulesOf(weak).allow, (how === 'twist' ? 0.15 : 0.02) * share * rulesOf(weak).allow]; }
+  if (how === 'gusset') return [(n * 2 * d * 0.7 * 3 * 135 * 0.5) / area_, (n * 2 * d * 0.7 * 3 * 135 * 0.5) / area_];
+  if (how === 'sweat') return [5, 5];
+  return null;
+}
+// A face shares a push evenly, and a turn by how far each part of it is from the middle.
+function faceUse({ meet }: Lay, whole: Whole, [slide, pull]: [number, number]): number {
+  const N = meet.frame[meet.n];
+  const side = Math.sign(dot(minus(midOfSide(meet.b), midOfSide(meet.a)), N)) || 1;
+  const [u, v] = ([0, 1, 2] as const).filter((i) => i !== meet.n);
+  const [w, h] = [u, v].map((i) => Math.max(1, meet.spot.hi[i] - meet.spot.lo[i]));
+  const A = w * h;
+  const [x, y] = [dot(whole.M, meet.frame[u]), dot(whole.M, meet.frame[v])];
+  const [F, spin] = [dot(whole.F, N) * side, dot(whole.M, N)];
+  const flat = size(minus(whole.F, scaled(N, dot(whole.F, N))));
+  const opens = Math.max(0, -F / A + (6 * Math.abs(x)) / (w * h * h) + (6 * Math.abs(y)) / (h * w * w));
+  return Math.hypot(((1.5 * flat) / A + (4.5 * Math.abs(spin)) / (A * Math.min(w, h))) / slide, opens / pull);
+}
 
 // ---- bolts, rivets, screws and nails
 type Holds = { shear: number; pull: number; mix: 'bolt' | 'round'; grip: number }; // what one may carry, N. grip: the turn one alone resists by being tight, Nmm
@@ -76,6 +119,8 @@ function holdsOf(fix: Fix, { meet, size: d }: Lay): Holds | null {
       const [pull, shear] = [((0.9 * 400 * As) / 1.25 / margin) * share, (0.6 * 400 * As) / 1.25 / margin];
       return { shear: Math.min(shear, crush), pull: Math.min(pull, tear), mix: 'bolt', grip: 0.2 * 0.5 * 240 * As * 0.75 * d };
     }
+    if (how === 'tek') { const near = [[4.2, 2100], [4.8, 2600], [5.5, 3600], [6.3, 4700]].reduce((best, one) => (Math.abs(one[0] - d) < Math.abs(best[0] - d) ? one : best)); return { shear: Math.min(crush, near[1] / 2), pull: Math.min(near[1] / 2, 0.65 * d * b.skin * rulesOf(b.m).allow * 0.9), mix: 'round', grip: 0 }; } // the thread pulls out of thin metal first
+    if (how === 'clinch') { const one = 0.45 * d * skin * rulesOf(b.m).allow; return { shear: one, pull: one / 2, mix: 'round', grip: 0 }; }
     if (how === 'lockbolt') { const s = Math.PI * (d / 2) ** 2; return { shear: Math.min(crush, (0.6 * 500 * s) / 1.25 / margin), pull: Math.min(tear, (0.6 * 500 * s) / 1.25 / margin), mix: 'bolt', grip: 0 }; }
     if (fixings[how].kind === 'Rivet') {
       const near = rivets.reduce((best, one) => (Math.abs(one[0] - d) < Math.abs(best[0] - d) ? one : best));
@@ -92,19 +137,20 @@ function holdsOf(fix: Fix, { meet, size: d }: Lay): Holds | null {
   const wood = [a, b].filter((one) => isWood(one.m));
   if (!wood.length || ![a, b].every((one) => isWood(one.m) || isMetal(one.m))) return null;
   const heavy = Math.min(...wood.map((one) => stuff[one.m].kgPerM3)) * 0.85;
-  const nail = ['nail', 'lost', 'pin'].includes(how);
-  if (!nail && !['woodscrew', 'coachscrew', 'confirmat', 'coachbolt'].includes(how)) return null;
-  const across = nail ? 0.9 + 0.036 * d : d; // a nail is known by its length
-  const deep = nail ? Math.max(0, d - a.deep) : how === 'coachbolt' ? Infinity : Math.min(b.deep * 0.8, a.deep * 1.5, 8 * d);
+  const nail = ['nail', 'lost', 'pin', 'clout', 'staple'].includes(how);
+  if (!nail && !['woodscrew', 'coachscrew', 'confirmat', 'coachbolt', 'tek', 'drive', 'bolt', 'csk'].includes(how)) return null;
+  const through = ['coachbolt', 'bolt', 'csk', 'drive'].includes(how);
+  const across = how === 'staple' ? 1.4 : how === 'clout' ? 2.65 : nail ? 0.9 + 0.036 * d : d; // a nail is known by its length
+  const deep = nail ? Math.max(0, d - a.deep) : through ? Infinity : Math.min(b.deep * 0.8, a.deep * 1.5, 8 * d);
   if (deep < 4 * across) return { shear: 0.001, pull: 0.001, mix: 'round', grip: 0 };
   // Bending of the pin and crushing of the wood together (Johansen), for a pin long enough to bend.
-  const root = nail || how === 'coachbolt' ? across : across * 0.75;
+  const root = nail || through ? across : across * 0.75;
   const yields = 0.3 * (nail ? 600 : 400) * root ** 2.6;
   const bears = 0.082 * heavy * (across <= 6 ? across ** -0.3 : 1 - 0.01 * across);
   const design = (0.8 / 1.3) / margin;
   const end = meet.how === 'end' && isTimber(b.m) ? 0.5 : 1; // the end of the grain holds half as well
-  const pull = how === 'coachbolt' ? 3 * 0.0085 * heavy * 6 * across ** 2 : nail ? 20e-6 * heavy ** 2 * across * deep : 0.52 * across ** -0.5 * deep ** -0.1 * heavy ** 0.8 * across * deep;
-  return { shear: 1.15 * Math.sqrt(2 * yields * bears * across) * design * end * Math.min(1, deep / (8 * across)), pull: Math.min(pull, isWood(a.m) && how !== 'coachbolt' ? 9.4e-3 * heavy * (2 * across) ** 2 * 1.2 : Infinity) * design * end, mix: 'round', grip: 0 };
+  const pull = through ? 3 * 0.0085 * heavy * 6 * across ** 2 : nail ? 20e-6 * heavy ** 2 * across * deep : 0.52 * across ** -0.5 * deep ** -0.1 * heavy ** 0.8 * across * deep;
+  return { shear: 1.15 * Math.sqrt(2 * yields * bears * across) * design * end * Math.min(1, deep / (8 * across)), pull: Math.min(pull, isWood(a.m) && !through ? 9.4e-3 * heavy * (2 * across) ** 2 * 1.2 : Infinity) * design * end, mix: 'round', grip: 0 };
 }
 // Bolts share a pull across them evenly and a turn by distance. Prising the pieces apart, they pull against the far edge of where the two touch.
 // side: which way along N the second piece lies. edges: each way across the joint, and how far it reaches.
@@ -139,7 +185,15 @@ const midOfSide = ({ box, solid }: Lay['meet']['a']): Vec => (box ? plus(solid.a
 // Which way of joining we can work out. The rest are left to the workshop.
 export function jointUse(drawing: Drawing, fix: Fix, pulls: Pulls | undefined, k = 1): number | null {
   if (!pulls) return null;
-  return checker(drawing, fix, pulls)?.(k) ?? null;
+  const still = checker(drawing, fix, pulls);
+  if (!still) return null;
+  const { swing, ways, drop } = pulls;
+  return Math.min(99, Math.max(still(k), drop ? still(k * drop) / 1.5 : 0, swing && ways ? shakenUse(drawing, fix, pulls)!(k) * swing.range * tiring(fix.how, swing.n) : 0));
+}
+// The same for 1g of shaking. Harm from shaking each way adds up.
+function shakenUse(drawing: Drawing, fix: Fix, pulls: Pulls): ((k: number) => number) | null {
+  const moves = (pulls.ways ?? []).flatMap((list) => { const use = checker(drawing, fix, { ...pulls, list }); return use ? [use] : []; });
+  return moves.length ? (k) => moves.reduce((sum, use) => sum + use(k) ** 5, 0) ** 0.2 : null;
 }
 function checker(drawing: Drawing, fix: Fix, pulls: Pulls): ((k: number) => number) | null {
   const lays = layOf(drawing, fix);
@@ -156,7 +210,7 @@ function checker(drawing: Drawing, fix: Fix, pulls: Pulls): ((k: number) => numb
     if (beads.includes(fix.how)) {
       const [a, b] = [meet.a, meet.b];
       const m = throat(a.m) && throat(a.m) <= (throat(b.m) || Infinity) ? a.m : b.m;
-      if (!throat(m)) return null;
+      if (!throat(m) && !solders[fix.how]) return null;
       const skin = Math.max(0.5, Math.min(a.skin, b.skin));
       let { lines } = lay;
       if (!lines.length) { // at an odd angle: round the end of the slimmer one
@@ -169,8 +223,10 @@ function checker(drawing: Drawing, fix: Fix, pulls: Pulls): ((k: number) => numb
       }
       const deep = Math.max(0.5, deepOf(fix.how, lay.size, skin) * (fix.flush && ['fillet', 'corner', 'lap', 'stitch'].includes(fix.how) ? 0.5 : 1)); // grinding a fillet flush takes half of it away
       const wall = skin;
-      return (n) => weldUse(lines, about(list, c, n, way), c, deep, wall, m);
+      return (n) => weldUse(lines, about(list, c, n, way), c, deep, wall, m, solders[fix.how] ?? throat(m));
     }
+    const face = meet.how === 'loose' || meet.how === 'corner' ? null : faceLimit(fix, lay);
+    if (face) return (n) => faceUse(lay, about(list, c, n, way), face);
     const holds = holdsOf(fix, lay);
     if (!holds || !points.length) return null;
     return (n) => boltUse(points, about(list, c, n, way), c, lay, holds);
@@ -203,15 +259,41 @@ export function fitted(drawing: Drawing, fix: Fix, pulls: Pulls[] | undefined, m
   return null;
 }
 
-// The smallest ordinary bolt that holds a plate to a wall or floor. Forces in newtons. most: the hole it has to go through.
-export const boltHolding = (pull: number, side: number, most = Infinity): number | null => { for (const [d, As] of Object.entries(area)) { const t = pull / ((0.9 * 400 * As) / 1.25 / margin); const s = side / ((0.6 * 400 * As) / 1.25 / margin); if (Number(d) >= 5 && Number(d) < most && s + t / 1.4 <= 1 && t <= 1) return Number(d); } return null; };
+// ---- what the bolts go into
+export type Wall = 'concrete' | 'brick' | 'block' | 'timber' | 'through';
+// What one anchor may be pulled and slid with, kN. Concrete, brick and solid block are the least of two makers' figures for expansion anchors.
+// Hollow sandcrete block is far softer, and is taken as a third of solid block. Timber is a coach screw 50mm into a stud.
+const anchors: Record<Exclude<Wall, 'through'>, Record<number, [number, number]>> = {
+  concrete: { 6: [1.5, 2.2], 8: [2.4, 4], 10: [4.2, 5.8], 12: [5.6, 9.2], 16: [8, 14] },
+  brick: { 6: [1.4, 2.4], 8: [1.9, 4], 10: [2.3, 4.8], 12: [2.8, 6.1] },
+  block: { 6: [0.3, 0.4], 8: [0.4, 0.43], 10: [0.6, 0.47], 12: [0.75, 0.53] },
+  timber: { 6: [1.9, 0.8], 8: [2.2, 1.3], 10: [2.4, 1.9], 12: [2.7, 2.6] },
+};
+// How hard a bolt of one size works there. Forces in newtons.
+export function boltIn(wall: Wall, d: number, pull: number, side: number): number {
+  const As = area[d];
+  const [t, s] = [pull / ((0.9 * 400 * As) / 1.25 / margin), side / ((0.6 * 400 * As) / 1.25 / margin)];
+  const steel = Math.max(t, s + t / 1.4);
+  if (wall === 'through') return steel;
+  const one = anchors[wall][d];
+  return one ? Math.max(steel, pull / 1000 / one[0] + side / 1000 / one[1]) : Infinity;
+}
+export const sizesFor = (hole: number) => Object.keys(area).map(Number).filter((d) => d >= 5 && d < hole);
+// The smallest that holds, for a hole it has to go through.
+export const boltHolding = (pull: number, side: number, hole = Infinity, wall: Wall = 'through'): number | null => sizesFor(hole).find((d) => boltIn(wall, d, pull, side) <= 1) ?? null;
 
 // Every joint that was chosen, and the size of weld that would do for the rest.
-export function checkJoints(drawing: Drawing, joints: Record<string, Fix>, pulls: Pulls[]): { list: { key: string; use: (k: number) => number }[]; weld?: number } {
+// feel: how it is shaken with k times the load on.
+export function checkJoints(drawing: Drawing, joints: Record<string, Fix>, pulls: Pulls[], feel?: (k: number) => { range: number; n: number }): { list: { key: string; use: (k: number) => number }[]; weld?: number } {
   const taken = new Set<Pulls>();
   const back = (id: string) => `${id}/back`; // a front bar drawn again at the back is joined the same way there
   const both = Object.entries(joints).flatMap(([key, fix]): [string, Fix][] => [[key, fix], ...(drawing.parts.some(({ id }) => id === back(fix.a)) && drawing.parts.some(({ id }) => id === back(fix.b)) ? [[back(key), { ...fix, a: back(fix.a), b: back(fix.b) }] as [string, Fix]] : [])]);
-  const list = both.flatMap(([key, fix]) => { const one = pairOf(pulls, fix.a, fix.b); if (!one) return []; taken.add(one); const use = checker(drawing, fix, one); return use ? [{ key, use }] : []; });
+  const list = both.flatMap(([key, fix]) => { const one = pairOf(pulls, fix.a, fix.b); if (!one) return []; taken.add(one); const still = checker(drawing, fix, one);
+    if (!still) return [];
+    const swings = feel && shakenUse(drawing, fix, one);
+    if (!feel || !swings) return [{ key, use: still }];
+    return [{ key, use: (k: number) => { const { range, n } = feel(k); return Math.min(99, Math.max(still(k), range * tiring(fix.how, n) * swings(k))); } }];
+  });
   let weld = 0;
   for (const one of pulls) {
     if (taken.has(one)) continue;

@@ -33,6 +33,7 @@ export default function Model3D({ drawing, name, shape, picked, apart, slice, pl
   const pills = useRef<(HTMLButtonElement | null)[]>([]);
   const told = useRef({ onPick, onEdit, onMenu, onMoved });
   const [ready, setReady] = useState(false);
+  const [again, setAgain] = useState(0); // set up once more, after the device took its graphics memory back
   const [pulling, setPulling] = useState(-1);
   const [kernel, setKernel] = useState(kernelReady);
   const cuts = drawing.solids.some((solid) => solid.bites?.length || solid.ease || solid.less?.length || solid.more?.length || solid.only?.length);
@@ -42,11 +43,14 @@ export default function Model3D({ drawing, name, shape, picked, apart, slice, pl
   useEffect(() => {
     let gone = false;
     const element = holder.current!;
+    let wait = 0;
+    const lost = () => { setReady(false); if (again < 8) wait = window.setTimeout(() => setAgain(again + 1), 400); }; // phones do this when you look at another app
+    element.addEventListener('webglcontextlost', lost, true);
     Promise.all([import('three'), import('three/examples/jsm/controls/OrbitControls.js'), import('three/examples/jsm/environments/RoomEnvironment.js'), import('three/examples/jsm/controls/TransformControls.js')])
       .then(([THREE, { OrbitControls }, { RoomEnvironment }, { TransformControls }]) => { if (!gone) { stage.current = setUp(THREE, OrbitControls, RoomEnvironment, element, () => pills.current, TransformControls, told); if (view3) view3.current = stage.current.view; setReady(true); } })
       .catch(() => {}); // no WebGL: the picture stays
-    return () => { gone = true; stage.current?.stop(); stage.current = null; if (view3) view3.current = null; };
-  }, [view3]);
+    return () => { gone = true; window.clearTimeout(wait); element.removeEventListener('webglcontextlost', lost, true); stage.current?.stop(); stage.current = null; if (view3) view3.current = null; };
+  }, [view3, again]);
 
   useEffect(() => { if (ready) stage.current?.show({ drawing, shape, picked, apart, slice, kernel, plain, hand, basis, swing, heat, skin }); }, [ready, drawing, shape, picked, apart, slice, kernel, plain, hand, basis, swing, heat, skin]);
 
@@ -143,13 +147,14 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
   let distance = 1;
   const quick = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  const toolbar = () => Math.min(0.2, 64 / (element.clientHeight || 1)); // the share of the height that the buttons along the bottom cover
   const farEnough = () => {
     const half = Math.min((camera.fov * Math.PI) / 360, Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect));
-    return (radius / Math.sin(half)) * (last?.apart ? 1.45 : 1.12) / near;
+    return (radius / Math.sin(half)) * (last?.apart ? 1.45 : 1.12) / near / (1 - toolbar());
   };
   // Slid sideways or up by hand, as a share of the screen's height. Only the picture moves, so everything else about the view stays true.
   let [slidX, slidY] = [0, 0];
-  const slideTo = (x: number, y: number) => { const most = Math.max(0.9, near * 0.9); [slidX, slidY] = [x, y].map((n) => Math.max(-most, Math.min(most, n))); const [w, h] = [element.clientWidth || 1, element.clientHeight || 1]; if (slidX || slidY) camera.setViewOffset(w, h, -slidX * h, -slidY * h, w, h); else camera.clearViewOffset(); wake(); };
+  const slideTo = (x: number, y: number) => { const most = Math.max(0.9, near * 0.9); [slidX, slidY] = [x, y].map((n) => Math.max(-most, Math.min(most, n))); const [w, h] = [element.clientWidth || 1, element.clientHeight || 1]; camera.setViewOffset(w, h, -slidX * h, (toolbar() / 2 - slidY) * h, w, h); wake(); };
   const fit = () => {
     const width = element.clientWidth || 1;
     const height = element.clientHeight || 1;
@@ -306,6 +311,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
       renderer.setSize(wide, Math.round(wide * 0.7), false);
       const tall = Math.round(wide * 0.7);
       camera.aspect = 1 / 0.7;
+      camera.clearViewOffset();
       camera.updateProjectionMatrix();
       // Close in on the thing itself, and put it in the middle.
       const edges = new THREE.Box2();

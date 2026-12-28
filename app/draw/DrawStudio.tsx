@@ -8,6 +8,7 @@ import { pictureArt, viewArt, viewSize, type View } from '../lib/draw/art';
 import { choices, isMetal, stuff, thickOf, type Group, type Stuff } from '../lib/draw/stuff';
 import { checksFor, factsOf } from '../lib/draw/standards';
 import { lift, ownLane, putDown, setItem, setMove, shift, swapped, changedFrame, doubled, hasEdits, itemOf, itemRect, nameOf, resize, stretch, type NewItem } from '../lib/draw/edit';
+import { engineerPages } from '../lib/draw/engineer';
 import { cuttingFile, cutListCsv, drawingPages, flatPieces, pdf } from '../lib/draw/files';
 import { approved, designOf, fits, fromQuery, makeable, rounded, toQuery } from '../lib/draw/link';
 import { flatten, type Flat } from '../lib/draw/flat';
@@ -32,7 +33,7 @@ import { kernelReady, loadKernel, type Cross, type Fit } from '../lib/draw/kerne
 import { askKernel } from './ask-kernel';
 import CheckFile from './CheckFile';
 import { CutList, Sizes, ToFix, type Alert } from './Ready';
-import Strength, { saysLoad, usualLoad } from './Strength';
+import Strength, { loadWords, saysLoad, usualLoad } from './Strength';
 import { loadOf, type Load, type Result } from '../lib/draw/load';
 import { snagsOf, type Snag } from '../lib/draw/making';
 import { kitEdits, kits, sayVar, type Kit as Ready } from '../lib/draw/kits';
@@ -126,6 +127,19 @@ function arrive(text: string): Arrival {
 const addressNow = () => (typeof window === 'undefined' ? '' : (/part=|live=/.test(window.location.hash) ? window.location.hash : window.location.search).slice(1));
 
 const cold: Record<string, number> = {}; // a load is on, and nothing is known yet
+// What someone typed in the box before the rest of the page arrived.
+const typedEarly = () => (document.querySelector<HTMLInputElement>('#draw-words')?.value ?? '');
+// The box on its own, in the page from the first moment. It works on a slow line, and before anything else has loaded.
+export function AskFirst() {
+  return (
+    <div className="draw"><form className="draw-ask" action="/draw/">
+      <label htmlFor="draw-words" className="sr-only">Describe what you need</label>
+      <span className="draw-words"><input id="draw-words" name="brief" placeholder="Table for 200kg" autoComplete="off" enterKeyHint="go" required /></span>
+      <button type="submit" className="primary-button">Draw it</button>
+    </form><script dangerouslySetInnerHTML={{ __html: "if(location.hash.length>1||location.search)document.querySelector('.draw-ask').style.display='none'" }} /></div>
+  );
+}
+
 export default function DrawStudio() {
   const params = useSearchParams();
   const [brief] = useState(() => params.get('brief') ?? '');
@@ -137,7 +151,8 @@ export default function DrawStudio() {
   const [full, setFull] = useState(false); // this device has no room, or does not allow saving
   const [past, setPast] = useState<State[]>([]);
   const [ahead, setAhead] = useState<State[]>([]);
-  const [text, setText] = useState(first && first.kind !== 'drawn' ? brief : '');
+  const [text, setText] = useState(first && first.kind !== 'drawn' ? brief : typedEarly());
+  const [early] = useState(() => document.activeElement?.id === 'draw-words'); // already typing
   const [lost, setLost] = useState(first?.kind === 'unknown' ? brief : '');
   const [own, setOwn] = useState(false);
   const [wrong, setWrong] = useState('');
@@ -290,7 +305,7 @@ export default function DrawStudio() {
     <div className="draw" onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }} onDrop={(event) => { const file = [...event.dataTransfer.files].find((one) => /\.(qutlas|stl|step|stp|dxf|svg)$/i.test(one.name)); if (file) { event.preventDefault(); void openFile(file); } }}>
       {!spec && <form className="draw-ask" onSubmit={(event: FormEvent) => { event.preventDefault(); say(text.trim()); }}>
         <label htmlFor="draw-words" className="sr-only">Describe what you need</label>
-        <span className="draw-words"><input id="draw-words" value={text} onChange={(event) => setText(event.target.value)} placeholder="Table for 200kg" autoComplete="off" enterKeyHint="go" /><Speak onHeard={(said, done) => { setText(said); if (done) say(said.trim()); }} /></span>
+        <span className="draw-words"><input id="draw-words" autoFocus={early} value={text} onChange={(event) => setText(event.target.value)} placeholder="Table for 200kg" autoComplete="off" enterKeyHint="go" /><Speak onHeard={(said, done) => { setText(said); if (done) say(said.trim()); }} /></span>
         <button type="submit" className="primary-button">Draw it</button>
       </form>}
 
@@ -418,6 +433,12 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   const lines = useMemo((): CutLine[] => { const steel = drawing.pieces.flatMap((piece) => (piece.line ? [piece.line] : [])); const { weld = 0, rivets = 0, holes = 0, wood = 0 } = drawing.charge ?? {}; return steel.length && weld + rivets + holes + wood ? [...steel, { type: 'joining', weld, rivets, holes, wood, quantity: 1 }] : steel; }, [drawing]);
   const joins = charge && charge.weld + charge.rivets + charge.holes + charge.wood ? joiningCharge(charge) : 0;
   const order = useMemo(() => quoteOrder(lines, { primer: false, delivery: 'collect', shared: true }), [lines]);
+  // One small part pays for a whole trip and machine by itself. Ten often cost little more, and people should see that.
+  const ten = useMemo(() => {
+    if (spec.units !== 1 || !lines.length) return 0;
+    const { total } = quoteOrder(lines.map((line) => (line.type === 'joining' ? { ...line, weld: line.weld * 10, rivets: line.rivets * 10, holes: line.holes * 10, wood: line.wood * 10 } : { ...line, quantity: line.quantity * 10 })), { primer: false, delivery: 'collect', shared: true });
+    return total && total < order.total * 4 ? total : 0;
+  }, [lines, order.total, spec.units]);
   const byHand = changedFrame(spec.edits);
   const cutCount = lines.reduce((sum, line) => sum + (line.type === 'joining' ? 0 : line.quantity), 0);
   const other = swapped(spec.edits);
@@ -584,15 +605,17 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
     const made = await askKernel('stiffen', { model: model.id, sizes: spec.sizes, edits: spec.edits ?? {}, load }).finally(() => setFixing(false));
     if (!made || latest.current !== from) return; // changed by hand while it was being worked out
     const said = made.changed.map((one) => (one.startsWith('joint:') ? `the ${fixings[one.slice(6) as FixingId].name.toLowerCase()}` : one === 'tube' ? 'the tube' : one === 'thickness' ? 'the thickness' : one === 'rails' ? 'more cross rails' : one.toLowerCase())).join(', ');
+    if (made.result.worst?.id === 'wall' && !made.done) { tell('What it is bolted into is the weak part. Use more bolts, a wider plate, or bolt right through.'); if (!made.changed.length) return; }
     if (!made.changed.length) { tell('There is no bigger size to go to. Make it shorter, or add something under it.'); return; }
     setSpec({ ...spec, sizes: made.sizes, edits: hasEdits(made.edits) ? made.edits : undefined }, true, 'Made it stronger');
     tell(made.done ? `Changed ${said}.` : `Changed ${said}. It still needs ${made.changed.every((one) => one === 'thickness') || drawing.parts.every((part) => part.kind === 'board' || part.kind === 'form') ? 'to be shorter, or folded along an edge' : 'a leg or a brace'}.`);
   };
   const threeOut = async (kind: '3mf' | 'glb' | 'obj') => { const made = await skinned(drawing, kind, name); if (made) save(`${file}.${kind}`, made, { '3mf': 'model/3mf', glb: 'model/gltf-binary', obj: 'model/obj' }[kind]); else tell('This device cannot make that file.'); };
+  const strengthPdf = (done: Result) => pdf(engineerPages(drawing, load!, done, { title: name, date: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date()), ...loadWords(load!, done) }));
   const packOut = async () => {
     const ready = await loadKernel();
     const done = load ? loaded ?? loadOf(drawing, load) : null;
-    const pack = packOf({ drawing, name, date: new Date(), pdf: makePdf(), step: ready && hasStep(drawing) ? stepFile(drawing, name, new Date()) : null, checks: [...alerts.map((one) => one.words), ...checks.filter((one) => !one.startsWith('Load worked out')), ...(load && done ? [`Load worked out: ${saysLoad(drawing, load, done)} An estimate.`] : [])], link: linkOf({ ...spec, notes: undefined, locked: undefined }) });
+    const pack = packOf({ drawing, name, date: new Date(), pdf: makePdf(), step: ready && hasStep(drawing) ? stepFile(drawing, name, new Date()) : null, checks: [...alerts.map((one) => one.words), ...checks.filter((one) => !one.startsWith('Load worked out')), ...(load && done ? [`Load worked out: ${saysLoad(drawing, load, done)} An estimate.`] : [])], link: linkOf({ ...spec, notes: undefined, locked: undefined }), strength: done && !done.why ? strengthPdf(done) : null });
     save(`${file} for the workshop.zip`, pack, 'application/zip');
   };
   const act: Kit['act'] = (what) => {
@@ -809,7 +832,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
                 onPull={(key, value) => { if (!pulled.current) { mark(); pulled.current = { edits: spec.edits ?? {}, drawing }; } change(key, value, false); }} onPulled={() => { pulled.current = null; }}>
                 {() => <Picture art={pictureArt(drawing, { x: 8, y: 8, w: 84, h: 64 })} box={{ x: 0, y: 0, w: 100, h: 80 }} />}
               </Model3D>
-              {load && <Strength drawing={drawing} load={load} picked={here} onLoad={setLoad} onResult={setLoaded} fixing={fixing} onFix={() => void strengthen()} onClose={() => { setLoad(null); setLoaded(null); }} />}
+              {load && <Strength drawing={drawing} load={load} picked={here} onLoad={setLoad} onResult={setLoaded} fixing={fixing} onFix={() => void strengthen()} onSheet={(done) => save(`${file} strength.pdf`, strengthPdf(done), 'application/pdf')} onClose={() => { setLoad(null); setLoaded(null); }} />}
               {chosen && !load && <p className="draw-chosen" role="status"><strong>{drawing.parts.find((part) => part.id === here[0])?.label}</strong>{chosen.size}</p>}
               {(swinging || Object.keys(spec.edits?.more?.swings ?? {}).length > 0) && can === 'change' && <Swings drawing={drawing} edits={spec.edits ?? {}} change={(edits, did) => setEdits(edits, true, did)} ids={swinging ? here : []} angles={angles} setAngles={setAngles} />}
               <div className="draw-dock">
@@ -868,6 +891,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
             </div>
             {partly && <p className="draw-terms is-needed">The plain steel{joins > 0 && ' and joining'} comes to {formatNaira(order.total)}. We price the rest.</p>}
             {!payable && !partly && joins > 0 && <p className="draw-terms is-needed">The joining comes to {formatNaira(joins)}. We price the rest.</p>}
+            {payable && ten > 0 && <p className="draw-terms is-needed"><button type="button" className="text-button" onClick={() => setSpec({ ...spec, units: 10 })}>10 for {formatNaira(ten)}</button></p>}
             {payable && <p className="draw-terms">{terms}</p>}
             {payable && !team && !(whole && model.id !== 'box' && !notes.length) && <button type="button" className={notes.length ? 'primary-button draw-go draw-build' : 'secondary-button draw-build'} onClick={() => setTeam(true)}>{teamWords}</button>}
         </div>}
@@ -909,7 +933,7 @@ const strengthWords = ({ kg, where }: Holds) => `Holds about ${kg.toLocaleString
 function TeamForm({ checks, link, said, signed, onSent, model, name, drawing, load, makeFiles, asked }: { checks: string[]; link: string; said: string; signed: string; onSent: (reference: string) => void; model: Model; name: string; drawing: Drawing; load?: number; makeFiles: () => File[]; asked: string }) {
   const [extra, setExtra] = useState('');
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the files follow the drawing
-  const files = useMemo(makeFiles, [drawing, name, load]);
+  const files = useMemo(() => makeFiles(), [drawing, name, load]);
   const route = { name: `${model.id === 'own' ? 'Own design' : model.name} to make`, prefix: 'QD', button: 'Get my price', done: 'Drawing received. The price comes next.', next: 'We check it can be made, then reply within one working day with a price and a date.' };
   return (
     <section className="draw-team">

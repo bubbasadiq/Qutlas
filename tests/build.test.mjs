@@ -1,3 +1,4 @@
+import { readRequest } from '../app/lib/draw/read.ts';
 // Pipe and sections, bending, folding, edges, rules, commands and the files they end up in.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -182,7 +183,7 @@ test('nonsense in a link is dropped', () => {
 });
 
 test('sizes can be typed as sums and in other units', () => {
-  for (const [words, unit, want] of [['1200/2', 'mm', 600], ['3*(40+10)', 'mm', 150], ['4ft 2in', 'mm', 1270], ['1.2m', 'mm', 1200], ['3*40', 'cm', 1200], ['50+2in', 'cm', 550.8], ['40 x 3', 'mm', 120], ['-20', 'mm', -20], ['10+', 'mm', null], ['(3', 'mm', null], ['alert(1)', 'mm', null], ['1/0', 'mm', null], ['', 'mm', null]]) { const got = sum(words, unit); if (want === null) assert.equal(got, null, words); else assert.ok(Math.abs(got - want) < 1e-9, words); }
+  for (const [words, unit, want] of [['sin(30)*100', 'mm', 50], ['sqrt(30*30+40*40)', 'mm', 50], ['max(10, 2in)', 'mm', 50.8], ['atan(1)', 'mm', 45], ['sin(30', 'mm', null], ['1200/2', 'mm', 600], ['3*(40+10)', 'mm', 150], ['4ft 2in', 'mm', 1270], ['1.2m', 'mm', 1200], ['3*40', 'cm', 1200], ['50+2in', 'cm', 550.8], ['40 x 3', 'mm', 120], ['-20', 'mm', -20], ['10+', 'mm', null], ['(3', 'mm', null], ['alert(1)', 'mm', null], ['1/0', 'mm', null], ['', 'mm', null]]) { const got = sum(words, unit); if (want === null) assert.equal(got, null, words); else assert.ok(Math.abs(got - want) < 1e-9, words); }
 });
 
 test('whole orders can be typed', () => {
@@ -264,4 +265,13 @@ test('holes in folded sheet land in the flat pattern, and warn when too near a f
   assert.ok(make(hole(40, 40)).checks.some((words) => /pull out of shape/.test(words)));
   const square = make({ ...hole(-20, 40, 20), shape: 'square' }).pieces[0].flat;
   assert.equal(square.loops.length, 2);
+});
+
+test('everyday requests are drawn as the thing that was asked for', () => {
+  const name = (said) => { const got = readRequest(said); return got.kind === 'drawn' ? got.spec.name ?? got.spec.model : got.kind; };
+  for (const [said, want] of [['security door 900 x 2100', 'Security door'], ['cabinet with 2 doors', 'cabinet'], ['wardrobe 3 doors', 'cabinet'], ['chair', 'Chair'], ['table for 6 chairs', 'table'], ['canopy for car park', 'Canopy'], ['roof rack for car', 'Roof rack'], ['engine mount', 'Mounting bracket'],
+    ['wheelchair ramp', 'Ramp'], ['bbq grill', 'Grill'], ['window grill 1200 x 1200', 'guard'], ['stand for generator', 'table'], ['phone stand', 'Phone stand'], ['shelf bracket', 'bracket'], ['sign board', 'Sign'], ['square tube 50x50x3 6m', 'Tube'], ['2 inch pipe 3m', 'Round pipe'], ['asdfgh', 'unknown']]) assert.equal(name(said), want, said);
+  assert.equal(readRequest('solar stand for 6 550w panels').spec.sizes.panels, 6);
+  const fence = readRequest('fence 10m').spec;
+  assert.equal(fence.units * fence.sizes.length, 10000);
 });

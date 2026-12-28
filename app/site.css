@@ -323,8 +323,8 @@ h3 { font-size: 1rem; font-weight: 600; line-height: 1.4; }
 .product-added { margin-top: 1rem; font-weight: 500; }
 .product-added a { color: var(--navy); }
 .product-promises { display: grid; gap: .7rem; margin-top: 2.2rem; color: var(--quiet); list-style: none; }
-.product-details { max-width: 46rem; margin-top: var(--space); }
-.product-description { line-height: 1.75; }
+.product-details { min-width: 0; max-width: 46rem; margin-top: var(--space); }
+.product-description { line-height: 1.75; overflow-wrap: anywhere; }
 .product-description :is(h2, h3) { margin: 2rem 0 .8rem; font-size: 1.7rem; font-weight: 700; font-stretch: 112%; }
 .product-description ul { display: grid; gap: .4rem; padding-left: 1.2rem; }
 

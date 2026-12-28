@@ -16,11 +16,11 @@
     "earcut": "^3.3.0",
     "fflate": "^0.8.4",
     "manifold-3d": "4.0.0",
-    "next": "^16.0.0",
+    "next": "^16.5.3",
     "occt-import-js": "0.0.23",
     "polygon-clipping": "^0.15.7",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "three": "^0.183.2"
   },
   "devDependencies": {
@@ -30,8 +30,8 @@
     "@types/react-dom": "^19.0.0",
     "@types/three": "~0.183.1",
     "eslint": "^9.39.5",
-    "eslint-config-next": "^16.0.0",
+    "eslint-config-next": "^16.5.3",
     "typescript": "^5.0.0",
-    "wrangler": "^4.173.1"
+    "wrangler": "^4.177.0"
   }
 }

@@ -4,20 +4,21 @@ import { bodyOf } from './body.ts';
 import { bought } from './forms.ts';
 import { meetsOf } from './joinery.ts';
 import { tubes, worldAt, type Drawing, type FormItem } from './job.ts';
-import { boltHolding, checkJoints, shared, type Pulls } from './holding.ts';
+import { boltHolding, boltIn, checkJoints, shared, sizesFor, type Pulls, type Wall } from './holding.ts';
 import { insideOf } from './mesh.ts';
 import { flatOn as flatFor, meshAll, nearestOn, patchesOf, spotOn, type Patch } from './plates.ts';
 import { profileOf } from './section.ts';
 import { rulesOf } from './shop.ts';
 import type { Loop } from './shapes.ts';
 import { carried, mises, stressOf, triangle, type Made, type Six } from './shell.ts';
+import { felt, landing, lastingIn, type Detail, type Life } from './shake.ts';
 import { reachOf, standing, type Solid } from './solid.ts';
 import { isMetal, stuff, type Stuff } from './stuff.ts';
 import { cross, dot, minus, plus, scaled, size, type Vec } from './vec.ts';
 
 export type Held = 'floor' | 'bolted' | 'back' | 'left' | 'right' | 'sides' | 'holes'; // floor: only standing on it. holes: by every hole but the largest
 export type Way = 'down' | 'side' | 'front'; // side: pushed left to right. front: pushed from the front
-export type Load = { kg: number; ids: string[]; way: Way; held: Held; on?: 'edge' | 'bore' }; // on: a load on the edge of a plate furthest from what holds it, or on its largest hole
+export type Load = { kg: number; ids: string[]; way: Way; held: Held; on?: 'edge' | 'bore'; life?: Life; wall?: Wall }; // on: a load on the edge of a plate furthest from what holds it, or on its largest hole. life: when it does not just stand there
 export type Result = {
   use: Record<string, number>; // how hard each piece works: 1 is all it should
   worst: { id: string; use: number } | null;
@@ -29,7 +30,9 @@ export type Result = {
   skin?: { id: string; at: number[]; use: number[] }[]; // how hard each plate works from place to place: x, y, z of each spot, and its use
   held?: { key: string; use: number }[]; // how hard each chosen joint works, hardest first
   weld?: number; // the smallest fillet, all round, that would do wherever metal meets metal and no joint was chosen
-  bolts?: { d: number | null; pull: number }; // what holds it to a wall or floor by its holes: the smallest ordinary bolt that would do, or none, and the hardest pull on one, N
+  bolts?: { d: number | null; pull: number; side: number; n: number; need: number; into: Wall }; // what holds it to a wall or floor by its holes: the smallest that would do, or none, the hardest pull and slide on one, N, how many there are and how many it would take
+  rings?: number; // how many times a second it shakes by itself, with the load on
+  cracks?: boolean; // what stops it is cracking from being loaded again and again, not bending
   pulls?: Pulls[]; // what passes between each two pieces that touch
   why?: string; // it could not be worked out, and why
 };
@@ -148,13 +151,15 @@ type Beam = { id: string; i: number; j: number; m: Stuff; shape: Shape; long: nu
 // The same, asked for from another thread.
 export const loadWork = ({ drawing, load }: { drawing: Drawing; load: Load }): Result => loadOf(drawing, load);
 export function loadOf(drawing: Drawing, load: Load): Result {
+  if (load.held === 'floor' && load.life && !['often', 'knock'].includes(load.life)) return { use: {}, worst: null, sag: 0, sagOk: true, most: 0, tips: false, why: 'Shaken like this, it would walk across the floor. Bolt it down.' };
   const none = (why: string): Result => ({ use: {}, worst: null, sag: 0, sagOk: true, most: 0, tips: false, why });
   const members = membersOf(drawing);
   const named = new Set(members.map((one) => one.id));
   const sheet = (part: Drawing['parts'][number]) => part.kind === 'form' && part.item?.type === 'form' && (part.item.form === 'fold' || part.item.form === 'tray');
-  const across = (id: string) => { const all = drawing.solids.filter((solid) => solid.part === id).map(reachOf); return Math.max(...[0, 1, 2].map((k) => Math.max(...all.map((one) => one.hi[k])) - Math.min(...all.map((one) => one.lo[k])))); };
+  const sidesOf = (id: string) => { const all = drawing.solids.filter((solid) => solid.part === id).map(reachOf); return [0, 1, 2].map((k) => Math.max(...all.map((one) => one.hi[k])) - Math.min(...all.map((one) => one.lo[k]))).sort((a, b) => b - a); };
+  const joining = (id: string) => { const [long, wide] = sidesOf(id); return long <= 420 || (wide <= 200 && long <= 1500); }; // small, or a long strip like the back of a row of hooks
   // Among bars, a deck is taken as strips between them, which is quick and careful. The plates that join things, and folded sheet, are worked out in full.
-  const plates = drawing.parts.filter((part) => !named.has(part.id) && (sheet(part) || (part.kind === 'board' && (!members.length || (across(part.id) <= 420 && isMetal((drawing.solids.find((solid) => solid.part === part.id)?.material ?? 'panel') as Stuff))))));
+  const plates = drawing.parts.filter((part) => !named.has(part.id) && (sheet(part) || (part.kind === 'board' && (!members.length || (joining(part.id) && isMetal((drawing.solids.find((solid) => solid.part === part.id)?.material ?? 'panel') as Stuff))))));
   const whole_ = new Set((members.length && plates.length > 24 ? plates.filter(sheet).slice(0, 12) : plates).map((part) => part.id));
   const { patches, folds } = patchesOf(drawing, (part) => whole_.has(part.id));
   if (!members.length && !patches.length) return none('A load works on bars, plates and folded sheet. There are none here.');
@@ -505,36 +510,78 @@ export function loadOf(drawing: Drawing, load: Load): Result {
   const stress = beams.map((one, n) => (live[one.i] ? { one, a: inside(byLoad, n), b: inside(byOwn, n) } : null)).filter((item): item is NonNullable<typeof item> => item !== null);
   const boardUse = new Map<string, number>();
   // What each two pieces do to each other, at every place they are joined.
-  const pulls: Pulls[] = [];
-  for (const { a, b, n, bit, beam } of between) {
-    if (!live[n]) continue;
-    const [load_, own_] = [byLoad, byOwn].map((x) => {
-      if (beam !== undefined) { const f = inside(x, beam); const { R } = all[beam]; return [0, 3].flatMap((k) => [0, 1, 2].map((i) => R.reduce((sum, axis, j) => sum + axis[i] * f[k + j], 0))) as Six; }
-      const { n: on, K: k } = bits[bit!];
-      const u = on.flatMap((node) => [0, 1, 2, 3, 4, 5].map((d) => x[place[node] * 6 + d]));
-      return [0, 1, 2, 3, 4, 5].map((r) => u.reduce((sum, one, c) => sum + k[r * u.length + c] * one, 0)) as Six;
-    });
-    let one = pulls.find((each) => (each.a === a && each.b === b) || (each.a === b && each.b === a));
-    if (!one) { const slim = [a, b].flatMap((id) => members.filter((each) => each.id === id)).sort((p, q) => p.shape.A - q.shape.A)[0]; one = { a, b, list: [], ...(slim && size(slim.shape.U) > 0.5 && size(slim.shape.V) > 0.5 ? { round: { U: slim.shape.U, V: slim.shape.V, w: slim.shape.cz, h: slim.shape.cy } } : {}) }; pulls.push(one); }
-    const way = one.a === a ? 1 : -1;
-    one.list.push({ p: nodes[n], load: load_.map((x) => x * way) as Six, own: own_.map((x) => x * way) as Six });
+  const pullsFrom = (parts: [Float64Array, Float64Array]): Pulls[] => {
+    const pulls: Pulls[] = [];
+    for (const { a, b, n, bit, beam } of between) {
+      if (!live[n]) continue;
+      const [load_, own_] = parts.map((x) => {
+        if (beam !== undefined) { const f = inside(x, beam); const { R } = all[beam]; return [0, 3].flatMap((k) => [0, 1, 2].map((i) => R.reduce((sum, axis, j) => sum + axis[i] * f[k + j], 0))) as Six; }
+        const { n: on, K: k } = bits[bit!];
+        const u = on.flatMap((node) => [0, 1, 2, 3, 4, 5].map((d) => x[place[node] * 6 + d]));
+        return [0, 1, 2, 3, 4, 5].map((r) => u.reduce((sum, one, c) => sum + k[r * u.length + c] * one, 0)) as Six;
+      });
+      let one = pulls.find((each) => (each.a === a && each.b === b) || (each.a === b && each.b === a));
+      if (!one) { const slim = [a, b].flatMap((id) => members.filter((each) => each.id === id)).sort((p, q) => p.shape.A - q.shape.A)[0]; one = { a, b, list: [], ...(slim && size(slim.shape.U) > 0.5 && size(slim.shape.V) > 0.5 ? { round: { U: slim.shape.U, V: slim.shape.V, w: slim.shape.cz, h: slim.shape.cy } } : {}) }; pulls.push(one); }
+      const way = one.a === a ? 1 : -1;
+      one.list.push({ p: nodes[n], load: load_.map((x) => x * way) as Six, own: own_.map((x) => x * way) as Six });
+    }
+    return pulls;
+  };
+  const pulls = pullsFrom([byLoad, byOwn]);
+
+  // ---- when it does not just stand there
+  const heavy = [force, own].map((list) => { const m = new Float64Array(dofs); list.forEach((f, n) => { if (live[n]) for (let k = 0; k < 3; k += 1) m[place[n] * 6 + k] = size(f) / (g * 1000); }); return m; }) as [Float64Array, Float64Array]; // tonnes, so that N, mm and seconds agree
+  const { life } = load;
+  // Shaken by 1g each way, with the load fixed to it.
+  const swings = !life || life === 'knock' ? [] : life === 'often' ? [[byLoad, new Float64Array(dofs)] as [Float64Array, Float64Array]] : [0, 1, 2].map((axis) => heavy.map((m) => solve(m.map((one, i) => (i % 6 === axis ? one * g * 1000 : 0)))) as [Float64Array, Float64Array]);
+  // Its slowest ringing: the shape it settles into when it is let go, found by letting it settle.
+  let [springs, massLoad, massOwn] = [1, 0, 1];
+  if (life && !['often', 'knock'].includes(life)) {
+    let x: Float64Array = byLoad.map((one, i) => (i % 6 < 3 ? one : 0) + 1e-6 * Math.sin(i * 12.9898));
+    let was = 0;
+    for (let go = 0; go < 60; go += 1) {
+      const push_ = x.map((one, i) => one * (heavy[0][i] + heavy[1][i]));
+      const y = solve(push_.slice());
+      let [xy, yy, top] = [0, 0, 0];
+      for (let i = 0; i < dofs; i += 1) { const m = heavy[0][i] + heavy[1][i]; xy += y[i] * push_[i]; yy += y[i] * y[i] * m; top = Math.max(top, Math.abs(y[i])); }
+      springs = xy / yy;
+      massLoad = y.reduce((sum, one, i) => sum + one * one * heavy[0][i], 0) / yy;
+      massOwn = 1 - massLoad;
+      x = y.map((one) => one / (top || 1));
+      if (go > 4 && Math.abs(springs - was) < 0.002 * springs) break;
+      was = springs;
+    }
   }
+  const ringing = (k: number) => Math.sqrt(springs / Math.max(1e-9, massOwn + k * massLoad)) / (2 * Math.PI);
+  const feels = (k: number) => (life === 'often' ? { range: 1, peak: 0, n: 1e6 } : felt(life!, ringing(k)));
+  if (swings.length) { const { range, n } = feels(1); const ways = swings.map(pullsFrom); pulls.forEach((one, i) => { one.ways = ways.map((way) => way[i].list); one.swing = { range, n }; }); } // the same pairs come out in the same order each time
   // What each bolt through a hole has to hold. Pressed against a wall, it only holds what pulls away from it.
   const out: Vec | null = { back: [0, 0, 1], left: [-1, 0, 0], right: [1, 0, 0], bolted: [0, -1, 0] }[load.held as string] as Vec ?? null;
-  const anchors = [...bolted].flatMap(([one, list]) => {
+  const into: Wall = load.held === 'holes' ? 'through' : load.wall ?? (load.life && !['often', 'knock'].includes(load.life) ? 'through' : load.held === 'bolted' ? 'concrete' : 'block');
+  // Shaken or knocked, an anchor feels the hardest swing, and works loose in time.
+  const jolt = (k: number) => (!life ? 1 : life === 'knock' ? lands_(k) / 1.5 : life === 'often' ? 1.5 : (1 + felt(life, ringing(k)).peak) * 1.5);
+  const lands_ = (k: number) => landing(k * byLoad.reduce((most, x, i) => (i % 6 < 3 ? Math.max(most, Math.abs(x)) : most), 0));
+  const gripped = [...bolted].map(([one, list]) => {
     const c = list[0].p;
     const pushes = new Set([...pressed].map((i) => against[i].n));
-    const [F, M] = one.nodes.reduce<[Vec, Vec]>(([f, m], n) => {
+    const from = (x: Float64Array) => one.nodes.reduce<[Vec, Vec]>(([f, m], n) => {
       if (!live[n] || !(fixed.has(n) || pushes.has(n))) return [f, m];
-      const R = [0, 1, 2].map((k) => (fixed.has(n) ? -big : k === against.find((each) => each.n === n)!.axis ? -big / 100 : 0) * (byLoad[place[n] * 6 + k] + byOwn[place[n] * 6 + k])) as Vec;
+      const R = [0, 1, 2].map((k) => (fixed.has(n) ? -big : k === against.find((each) => each.n === n)!.axis ? -big / 100 : 0) * x[place[n] * 6 + k]) as Vec;
       return [plus(f, R), plus(m, cross(minus(nodes[n], c), R))];
     }, [[0, 0, 0], [0, 0, 0]]);
-    const N = out && Math.abs(dot(out, one.N)) > 0.9 ? out : dot(F, one.N) < 0 ? scaled(one.N, -1) : one.N;
+    const [byL, byO] = [from(byLoad), from(byOwn)];
     const span = [one.U, one.V].map((i) => { const at_ = one.rings[0].map((p) => dot(spotOn(one, p), i)); return { i, lo: Math.min(...at_), hi: Math.max(...at_) }; });
-    const { pulls: pull, sides } = shared(list.map(({ p }) => p), { F, M }, c, N, -1, span);
-    return list.map(({ r }, k) => ({ pull: pull[k], d: boltHolding(pull[k], sides[k], r * 2 + 0.01) }));
+    return (k: number) => {
+      const [F, M] = [0, 1].map((i) => scaled(plus(scaled(byL[i], k), byO[i]), jolt(k)));
+      const N = out && Math.abs(dot(out, one.N)) > 0.9 ? out : dot(F, one.N) < 0 ? scaled(one.N, -1) : one.N;
+      const { pulls: pull, sides } = shared(list.map(({ p }) => p), { F, M }, c, N, -1, span);
+      return list.map(({ r }, i) => ({ pull: pull[i], side: sides[i], hole: r * 2 + 0.01 }));
+    };
   });
-  const chosen = checkJoints(drawing, drawing.joints ?? {}, pulls);
+  // The biggest bolt its holes will take is what it has to be held by.
+  const wallUse = (k: number) => Math.min(99, Math.max(0, ...gripped.flatMap((one) => one(k)).map(({ pull, side, hole }) => Math.min(99, ...sizesFor(hole).map((d) => boltIn(into, d, pull, side))))));
+  if (life === 'knock') for (const one of pulls) one.drop = lands_(1);
+  const chosen = checkJoints(drawing, drawing.joints ?? {}, pulls, swings.length ? feels : undefined);
   // Each corner of a plate takes the average of the triangles round it.
   const spots = patches.map((one) => ({ one, allow: rulesOf(one.m).allow * one.solid, a: one.at.map((): Six => [0, 0, 0, 0, 0, 0]), b: one.at.map((): Six => [0, 0, 0, 0, 0, 0]), w: one.at.map(() => 0) }));
   const flatPull: Six[] = [];
@@ -554,25 +601,45 @@ export function loadOf(drawing: Drawing, load: Load): Result {
     for (const one of patches) for (const n of one.nodes) { if (!live[n]) continue; const s_ = place[n] * 6; const d = Math.abs(dot(one.N, [x[s_], x[s_ + 1], x[s_ + 2]])); if (d > most) [best, most] = [one.id, d]; }
     return { id: best, use: 2 * top };
   }
-  const working = (k: number) => {
+  const still = (k: number) => {
     const use: Record<string, number> = Object.fromEntries([...boardUse].map(([id, n]) => [id, n * k]));
     for (const one of spots) for (let n = 0; n < one.a.length; n += 1) { const now = hardAt(one, n, k); if (!(use[one.one.id] >= now)) use[one.one.id] = now; }
     for (const one of chosen.list) use[`joint:${one.key}`] = one.use(k);
+    if (gripped.length) use.wall = wallUse(k);
     if (buckle) use[buckle.id] = Math.max(use[buckle.id] ?? 0, buckle.use * k);
     for (const { one, a, b } of stress) {
-      const { A, Iy, Iz, J, cy, cz } = one.shape;
+      const { A, Iy, Iz, cy, cz } = one.shape;
       const f = a.map((n, i) => n * k + b[i]);
       const { allow } = rulesOf(one.m);
       let top = 0;
       for (const end of [0, 6]) {
-        const bend = Math.abs(f[end] / A) + Math.abs((f[end + 5] * cz) / Iz) + Math.abs((f[end + 4] * cy) / Iy); // about the third axis it bends along the second, which is U
-        const twist = Math.abs((f[end + 3] * Math.max(cy, cz)) / J) + (2 * Math.hypot(f[end + 1], f[end + 2])) / A;
-        top = Math.max(top, Math.hypot(bend, Math.sqrt(3) * twist) / allow);
+        top = Math.max(top, barStress(one.shape, f, end) / allow);
       }
       const squash = f[0]; // over 0 when it is squeezed
       if (squash > 0) { const crit = (Math.PI ** 2 * rulesOf(one.m).E * Math.min(Iy, Iz)) / runs.get(one.whole)! ** 2; const lean = Math.max(...[0, 6].map((end) => Math.abs((f[end + 5] * cz) / Iz) + Math.abs((f[end + 4] * cy) / Iy))) / allow; top = Math.max(top, (2 * squash) / crit + lean, squash / A / allow + lean); }
       use[one.id] = Math.max(use[one.id] ?? 0, top);
     }
+    return use;
+  };
+  // How close each piece is to cracking, from how far its stress swings.
+  const joinedAt = new Set(between.flatMap(({ n, bit, beam }) => (beam !== undefined ? [n, all[beam].j] : [n, ...bits[bit!].n])));
+  const detail = (n: number): Detail => (loose.has(n) ? 'hole' : joinedAt.has(n) || fixed.has(n) ? 'weld' : 'plain');
+  const bars = swings.map(([x, y]) => stress.map(({ one }) => { const n = beams.indexOf(one); return { one, a: inside(x, n), b: inside(y, n) }; }));
+  const flats_ = swings.map((pair) => patches.map((one, i) => { const [a, b] = pair.map((x) => { const sum = one.at.map((): Six => [0, 0, 0, 0, 0, 0]); const w = one.at.map(() => 0); faces[i].forEach(({ made }, k) => { const v = one.tris[k]; if (!live[one.nodes[v[0]]]) return; const p = stressOf(made, one.t, (corner, d) => x[place[one.nodes[v[corner]]] * 6 + d]); for (const n of v) { w[n] += made.area; for (let c = 0; c < 6; c += 1) sum[n][c] += p[c] * made.area; } }); return sum.map((six, n) => six.map((x) => x / (w[n] || 1)) as Six); }); return { a, b }; }));
+  const five = (list: number[]) => list.reduce((sum, x) => sum + x ** 5, 0) ** 0.2; // harm from shaking each way adds up
+  const tiredAt = (i: number, n: number, k: number, { range, peak: top, n: times }: ReturnType<typeof feels>) => {
+    const { one, allow } = spots[i];
+    const each = flats_.map((way) => mises(way[i].a[n].map((x, c) => x * k + way[i].b[n][c]) as Six));
+    return Math.max((five(each) * range) / (lastingIn(one.m, detail(one.nodes[n]), times) * one.solid), top ? hardAt(spots[i], n, k) / 1.5 + (Math.max(...each) * top) / allow / 1.5 : 0);
+  };
+  const working = (k: number) => {
+    const use = still(k);
+    if (life === 'knock') { for (const [id, n] of Object.entries(still(k * lands_(k)))) if (id !== 'wall') use[id] = Math.max(use[id], n / 1.5); return use; } // once in a while it may go near the point where it bends for good
+    if (!swings.length) return use;
+    const feel = feels(k);
+    spots.forEach(({ one }, i) => { for (let n = 0; n < one.at.length; n += 1) use[one.id] = Math.max(use[one.id], tiredAt(i, n, k, feel)); });
+    for (const board of boards) { const hard = boardUse.get(board.id); if (hard) use[board.id] = Math.max(use[board.id], (hard * k * feel.range * rulesOf(board.m).allow) / lastingIn(board.m, 'plain', feel.n)); }
+    stress.forEach(({ one }, i) => { for (const end of [0, 6]) { const each = bars.map((way) => barStress(one.shape, way[i].a.map((n, j) => n * k + way[i].b[j]), end)); use[one.id] = Math.max(use[one.id], (five(each) * feel.range) / lastingIn(one.m, detail(end ? one.j : one.i), feel.n), feel.peak ? (barStress(one.shape, stress[i].a.map((n, j) => n * k + stress[i].b[j]), end) + Math.max(...each) * feel.peak) / rulesOf(one.m).allow / 1.5 : 0); } });
     return use;
   };
   // A board between bars bends too. It is taken as a strip across its widest gap, which is on the careful side.
@@ -589,6 +656,7 @@ export function loadOf(drawing: Drawing, load: Load): Result {
     boardSag = Math.max(boardSag, dip);
   }
   const use = working(1);
+  const anchors = gripped.flatMap((one) => one(1)).map((one) => ({ ...one, d: boltHolding(one.pull, one.side, one.hole, into) }));
   const peak = (k: number) => Math.max(...Object.values(working(k)));
   let [low, high] = [0, 1];
   if (peak(0) >= 1) high = 0; else { while (peak(high) < 1 && high < 1e4) { low = high; high *= 2; } for (let i = 0; i < 24; i += 1) { const mid = (low + high) / 2; if (peak(mid) < 1) low = mid; else high = mid; } }
@@ -602,7 +670,13 @@ export function loadOf(drawing: Drawing, load: Load): Result {
   // A foot that pulls up would leave the floor.
   let tips = false;
   if (load.held === 'floor') { const lift = new Map<number, number>([...fixed].map((n) => { const s = place[n] * 6 + 1; return [n, -(byLoad[s] + byOwn[s]) * big]; })); const total_ = [...lift.values()].reduce((a, b) => a + Math.abs(b), 0); tips = [...clumped(lift, nodes)].some((f) => f < -0.02 * total_); }
-  return { use, worst: worst ? { id: worst[0], use: worst[1] } : null, sag, sagOk: sag <= slack, most: load.kg * Math.max(0, Math.min(low, steady, (slack - sagOwn) / (sagLoad || 1e-9))), tips, pulls, ...(anchors.length ? { bolts: { d: anchors.some((one) => one.d === null) ? null : Math.max(...anchors.map((one) => one.d!)), pull: Math.max(...anchors.map((one) => one.pull)) } } : {}), ...(chosen.weld ? { weld: chosen.weld } : {}), ...(chosen.list.length ? { held: chosen.list.map(({ key }) => ({ key, use: use[`joint:${key}`] })).sort((a, b) => b.use - a.use) } : {}), ...(buckle && worst && worst[0] === buckle.id && buckle.use > worst[1] * 0.98 ? { buckles: true } : {}), ...(spots.length ? { skin: spots.map((one) => ({ id: one.one.id, at: one.one.nodes.flatMap((n) => nodes[n]), use: one.a.map((_, n) => hardAt(one, n, 1)) })) } : {}), ...(adrift.length && adrift.length === members.length ? { why: 'Nothing here is held up.' } : {}) };
+  return { use, worst: worst ? { id: worst[0], use: worst[1] } : null, sag, sagOk: sag <= slack, most: load.kg * Math.max(0, Math.min(low, steady, (slack - sagOwn) / (sagLoad || 1e-9))), tips, ...(life && !['often', 'knock'].includes(life) ? { rings: ringing(1) } : {}), ...(life && worst && !(still(1)[worst[0]] >= worst[1] * 0.98) ? { cracks: life !== 'knock' } : {}), pulls, ...(anchors.length ? { bolts: { d: anchors.some((one) => one.d === null) ? null : Math.max(...anchors.map((one) => one.d!)), pull: Math.max(...anchors.map((one) => one.pull)), side: Math.max(...anchors.map((one) => one.side)), n: anchors.length, need: Math.max(anchors.length, Math.ceil(anchors.length * use.wall)), into } } : {}), ...(chosen.weld ? { weld: chosen.weld } : {}), ...(chosen.list.length ? { held: chosen.list.map(({ key }) => ({ key, use: use[`joint:${key}`] })).sort((a, b) => b.use - a.use) } : {}), ...(buckle && worst && worst[0] === buckle.id && buckle.use > worst[1] * 0.98 ? { buckles: true } : {}), ...(spots.length ? { skin: spots.map((one) => ({ id: one.one.id, at: one.one.nodes.flatMap((n) => nodes[n]), use: one.a.map((_, n) => Math.max(hardAt(one, n, 1), swings.length ? tiredAt(spots.indexOf(one), n, 1, feels(1)) : 0, life === 'knock' ? hardAt(one, n, lands_(1)) / 1.5 : 0)) })) } : {}), ...(adrift.length && adrift.length === members.length ? { why: 'Nothing here is held up.' } : {}) };
+}
+// The hardest stress at one end of a beam, from what is done to it there.
+function barStress({ A, Iy, Iz, J, cy, cz }: Shape, f: number[], end: number): number {
+  const bend = Math.abs(f[end] / A) + Math.abs((f[end + 5] * cz) / Iz) + Math.abs((f[end + 4] * cy) / Iy); // about the third axis it bends along the second, which is U
+  const twist = Math.abs((f[end + 3] * Math.max(cy, cz)) / J) + (2 * Math.hypot(f[end + 1], f[end + 2])) / A;
+  return Math.hypot(bend, Math.sqrt(3) * twist);
 }
 const flatOn = (one: Member) => Math.abs(one.pts[0][1] - one.pts[1][1]) < 1;
 const ends = (one: Member, p: Vec) => [one.pts[0], one.pts[one.pts.length - 1]].some((q) => size(minus(p, q)) < 5);

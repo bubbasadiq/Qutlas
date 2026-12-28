@@ -67,9 +67,9 @@ export function bendsOf(item: FormItem): { r: number; list: Bend[]; long: number
   return { r: one(Math.min(...bends.map((bend) => bend.r))), list, long: one(length) };
 }
 
-export type PackIn = { drawing: Drawing; name: string; date: Date; pdf: Uint8Array; step: string | null; checks: string[]; link: string };
+export type PackIn = { drawing: Drawing; name: string; date: Date; pdf: Uint8Array; step: string | null; checks: string[]; link: string; strength?: Uint8Array | null };
 const tidy = (words: string) => words.replace(/[^\w .-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Part';
-export function packOf({ drawing, name, date, pdf, step, checks, link }: PackIn): Uint8Array {
+export function packOf({ drawing, name, date, pdf, step, checks, link, strength }: PackIn): Uint8Array {
   const files: Record<string, Uint8Array> = { 'Drawing.pdf': pdf };
   files['Job card.csv'] = strToU8(`\ufeff${table([['No.', 'Part', 'Material', 'Size', 'How many', 'Weight each, kg', 'What is done to it'], ...jobRows(drawing).map(({ n, piece, steps }) => [n, piece.label, capital(nameOfStuff(piece.material)), piece.size, piece.quantity, one(piece.kg * 10) / 10, steps.join(', then ')])])}`);
   // One cutting file for each material and thickness, the way sheets are loaded, and one for each part.
@@ -81,6 +81,7 @@ export function packOf({ drawing, name, date, pdf, step, checks, link }: PackIn)
   for (const piece of flats) files[`Cutting/Parts/${rows.get(piece.key)} ${tidy(piece.label.split(', ')[0])}, ${one(piece.thickness)}mm ${tidy(nameOfStuff(piece.material))}, cut ${piece.quantity}.dxf`] = strToU8(cuttingFile([piece]));
   const bent = drawing.pieces.flatMap((piece) => { const item = formOf(drawing, piece); const found = item && bendsOf(item); return found ? [{ piece, found }] : []; });
   if (bent.length) files['Bend list.csv'] = strToU8(`\ufeff${table([['No.', 'Part', 'Bar', 'Cut, mm', 'Radius to the middle, mm', 'Step', 'Push, mm', 'Turn, degrees', 'Bend, degrees'], ...bent.flatMap(({ piece, found }) => found.list.map((bend, i) => [rows.get(piece.key)!, piece.label, piece.size.split(', ').slice(0, 2).join(', '), found.long, found.r, i + 1, bend.push, bend.turn, bend.bend]))])}`);
+  if (strength) files['Strength, for an engineer.pdf'] = strength;
   if (step) files['3D/Whole.step'] = strToU8(step);
   const list = Object.keys(files);
   files['Read first.txt'] = strToU8([name, `Drawn on qutlas.com, ${date.toISOString().slice(0, 10)}`, '', ...(checks.length ? ['Check before cutting', ...checks.map((words) => `- ${words}`), ''] : []), 'In this folder', ...list.sort().map((file) => `- ${file}`), '', 'DXF layers: CUT is the cutter, BEND is a fold line, NOTE is words. All sizes in millimetres.', 'Flat sizes allow for bending with the inside as round as the sheet is thick. Test a bend first if yours is different.', '', 'Open the live drawing', link, ''].join('\r\n'));
