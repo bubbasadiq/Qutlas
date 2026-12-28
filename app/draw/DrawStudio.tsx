@@ -433,6 +433,12 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   const lines = useMemo((): CutLine[] => { const steel = drawing.pieces.flatMap((piece) => (piece.line ? [piece.line] : [])); const { weld = 0, rivets = 0, holes = 0, wood = 0 } = drawing.charge ?? {}; return steel.length && weld + rivets + holes + wood ? [...steel, { type: 'joining', weld, rivets, holes, wood, quantity: 1 }] : steel; }, [drawing]);
   const joins = charge && charge.weld + charge.rivets + charge.holes + charge.wood ? joiningCharge(charge) : 0;
   const order = useMemo(() => quoteOrder(lines, { primer: false, delivery: 'collect', shared: true }), [lines]);
+  // One small part pays for a whole trip and machine by itself. Ten often cost little more, and people should see that.
+  const ten = useMemo(() => {
+    if (spec.units !== 1 || !lines.length) return 0;
+    const { total } = quoteOrder(lines.map((line) => (line.type === 'joining' ? { ...line, weld: line.weld * 10, rivets: line.rivets * 10, holes: line.holes * 10, wood: line.wood * 10 } : { ...line, quantity: line.quantity * 10 })), { primer: false, delivery: 'collect', shared: true });
+    return total && total < order.total * 4 ? total : 0;
+  }, [lines, order.total, spec.units]);
   const byHand = changedFrame(spec.edits);
   const cutCount = lines.reduce((sum, line) => sum + (line.type === 'joining' ? 0 : line.quantity), 0);
   const other = swapped(spec.edits);
@@ -885,6 +891,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
             </div>
             {partly && <p className="draw-terms is-needed">The plain steel{joins > 0 && ' and joining'} comes to {formatNaira(order.total)}. We price the rest.</p>}
             {!payable && !partly && joins > 0 && <p className="draw-terms is-needed">The joining comes to {formatNaira(joins)}. We price the rest.</p>}
+            {payable && ten > 0 && <p className="draw-terms is-needed"><button type="button" className="text-button" onClick={() => setSpec({ ...spec, units: 10 })}>10 for {formatNaira(ten)}</button></p>}
             {payable && <p className="draw-terms">{terms}</p>}
             {payable && !team && !(whole && model.id !== 'box' && !notes.length) && <button type="button" className={notes.length ? 'primary-button draw-go draw-build' : 'secondary-button draw-build'} onClick={() => setTeam(true)}>{teamWords}</button>}
         </div>}
