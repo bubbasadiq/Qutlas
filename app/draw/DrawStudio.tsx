@@ -27,7 +27,8 @@ import { liveUrl, putOnline, refresh, specOf, titleOf, unsent, useAccount, type 
 import Comments, { type Pin } from './Comments';
 import Crew from './Crew';
 import Dialog from './Dialog';
-import Editor, { type Pad, type ToolName, type Touched, type Underlay } from './Editor';
+import Cube, { cubeTurn } from './Cube';
+import Editor, { LookFrom, type Pad, type ToolName, type Touched, type Underlay } from './Editor';
 import { pngOf, skinned, stlOf } from './exports';
 import { kernelReady, loadKernel, type Cross, type Fit } from '../lib/draw/kernel';
 import { askKernel } from './ask-kernel';
@@ -44,7 +45,7 @@ import Inspect, { Finishing } from './Inspect';
 import { Live } from './live';
 import Materials, { weightOf } from './Materials';
 import Menu from './Menu';
-import Model3D, { type HandMode, type Moved, type Slice, type Touch, type View3 } from './Model3D';
+import Model3D, { type HandMode, type Moved, type Side3, type Slice, type Touch, type View3 } from './Model3D';
 import OwnShape from './OwnShape';
 import Net from './Net';
 import Picture from './Picture';
@@ -67,7 +68,7 @@ import { put as putIn, together } from '../lib/draw/more';
 import type { Spot } from '../lib/draw/outline';
 import { applyRules, givingWay } from '../lib/draw/rules';
 import { closePage, crossPages, makingPages, patternPages } from '../lib/draw/sheets';
-import { isUnit, sum, type Unit } from '../lib/draw/sums';
+import { shownIn, isUnit, sum, type Unit } from '../lib/draw/sums';
 import type { Order } from '../lib/draw/typed';
 import { cross, dot, minus, scaled, size as longOf, type Vec } from '../lib/draw/vec';
 import { useLayout, useNarrow } from './panels';
@@ -79,6 +80,8 @@ import Versions from './Versions';
 import Yours from './Yours';
 
 const CUT_LIST = 'qutlas-steel-cut-list';
+const sideOf: Record<View, Side3> = { front: 'front', side: 'side', top: 'top' };
+const FlatOr = ({ turned = false, onFlat, onTurn }: { turned?: boolean; onFlat: () => void; onTurn: () => void }) => <div className="draw-views-pick draw-switch" role="group" aria-label="Look from"><button type="button" aria-pressed={!turned} onClick={onFlat}>Flat</button><button type="button" aria-pressed={turned} onClick={onTurn}>Turned</button></div>;
 const tabs = ['3D', 'Edit', 'Drawing', 'Cut list'] as const;
 const shelfOrder = ['table', 'gate', 'bed', 'cabinet', 'tank', 'bracket', 'rack', 'guard', 'solar', 'plate', 'railing', 'box', 'frame', 'channel'];
 const never = () => () => {};
@@ -379,8 +382,12 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   const drawing = useMemo(() => draw(model, spec.sizes, spec.units, spec.holes, spec.edits), [model, spec]);
   const own = model.id === 'own';
   const nothing = !drawing.solids.length;
-  const [tab, setTab] = useState<(typeof tabs)[number]>((own && !spec.edits?.more?.vars) || can === 'note' ? 'Edit' : '3D');
-  const [tool, setTool] = useState<ToolName>(can === 'note' ? 'comment' : can === 'look' ? 'select' : own && nothing ? 'draw' : 'select');
+  const [turned, setTurned] = useState(false); // in Edit, turned round in 3D instead of flat
+  const [tab, setTab_] = useState<(typeof tabs)[number]>((own && !spec.edits?.more?.vars) || can === 'note' ? 'Edit' : '3D');
+  const setTab = (to: (typeof tabs)[number]) => { setTab_(to); setTurned(false); };
+  const in3d = tab === '3D' || turned;
+  const [tool, setTool_] = useState<ToolName>(can === 'note' ? 'comment' : can === 'look' ? 'select' : own && nothing ? 'draw' : 'select');
+  const setTool = (to: ToolName) => { setTool_(to); if (to !== 'select') setTurned(false); }; // drawing is done flat
   const [underlay, setUnderlay] = useState<Underlay | null>(null);
   const [team, setTeam] = useState(false);
   const [apart, setApart] = useState(false);
@@ -618,9 +625,18 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
     const pack = packOf({ drawing, name, date: new Date(), pdf: makePdf(), step: ready && hasStep(drawing) ? stepFile(drawing, name, new Date()) : null, checks: [...alerts.map((one) => one.words), ...checks.filter((one) => !one.startsWith('Load worked out')), ...(load && done ? [`Load worked out: ${saysLoad(drawing, load, done)} An estimate.`] : [])], link: linkOf({ ...spec, notes: undefined, locked: undefined }), strength: done && !done.why ? strengthPdf(done) : null });
     save(`${file} for the workshop.zip`, pack, 'application/zip');
   };
+  // Turning the design while editing. It starts from the side being drawn on, so nothing jumps.
+  const cube = useRef<HTMLSpanElement>(null);
+  const lift3 = () => { if (!view3.current) { setTab('3D'); return false; } if (!in3d) { view3.current.face(sideOf[view], 'now'); setTurned(true); } return true; };
+  const turnRound = () => { if (lift3()) view3.current?.face('corner'); };
+  const lookAt = (to: View) => { if (turned && view3.current) view3.current.face(sideOf[to], undefined, () => { setView(to); setTurned(false); }); else setView(to); };
+  const toSide = (side: Side3) => { const to = (Object.keys(sideOf) as View[]).find((one) => sideOf[one] === side); if (tab === 'Edit' && to && !flat) lookAt(to); else if (lift3()) view3.current?.face(side); };
+  const how3 = hand ?? (turned ? 'move' : null);
+  useEffect(() => { if (tab === 'Edit' && !turned && cube.current) cube.current.style.transform = cubeTurn(view === 'side' ? Math.PI / 2 : 0, view === 'top' ? 0 : Math.PI / 2); }, [tab, turned, view, nothing]);
+  const sayMm = (mm: number) => `${shownIn(mm, unit)} ${unit}`;
   const act: Kit['act'] = (what) => {
     const inEdit = (work: (now: Pad) => void) => { if (pad.current) work(pad.current); else { setTab('Edit'); window.setTimeout(() => { if (pad.current) work(pad.current); }, 60); } };
-    const solo = tab === '3D' && view3.current;
+    const solo = in3d && view3.current;
     ({
       undo: () => undo?.(), redo: () => redo?.(), copy: () => inEdit((now) => now.copy()), cut: () => inEdit((now) => now.cut()), paste: () => inEdit((now) => now.paste(touch?.spot ?? undefined)),
       fit: () => (solo ? view3.current!.fit() : inEdit((now) => now.fit())), fitChosen: () => inEdit((now) => now.fitChosen()), zoomIn: () => (solo ? view3.current!.zoom(1.25) : inEdit((now) => now.zoom(0.8))), zoomOut: () => (solo ? view3.current!.zoom(0.8) : inEdit((now) => now.zoom(1.25))),
@@ -630,6 +646,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
       templates: () => { const pages = patternPages(drawing.pieces); if (pages.length) save(`${file} full size.pdf`, pdf(pages), 'application/pdf'); else tell('Nothing here needs a pattern.'); },
       open: () => opener.current?.click(), share: () => { onShare(); setWindow('share'); }, versions: () => setWindow('versions'), history: () => setWindow('history'), order: () => setWindow('order'), names: () => setWindow('names'), rules: () => setWindow('rules'), sheet: () => setWindow('sheet'), steps: () => setWindow('steps'), joints: () => setWindow('joints'), fix: () => openJoint(), swing: () => { setTab('3D'); setSwinging(true); }, numbers: () => toggle('right'), pieces: () => toggle('left'),
       search: () => { if (narrow) setSheet('left'); else { setFull(false); setLayout({ showLeft: true }); } window.setTimeout(() => find_.current?.focus(), 60); }, comment: () => { if (touch?.spot) { setPin({ view: touch.view ?? view, x: touch.spot[0], y: touch.spot[1] }); setOpenNote(null); talk(); } else { setTab('Edit'); setTool('comment'); } }, stuff: () => setWindow('stuff'),
+      grid: () => setLayout({ grid: !layout.grid }), round: () => (in3d ? view3.current?.face('corner') : turnRound()),
       move3: () => setHand('move'), turn3: () => setHand('turn'), stretch3: () => setHand('stretch'), dim: () => setTool('size'),
       about: () => setWindow('about'), look: () => { if (tab === 'Edit') window.setTimeout(() => pad.current?.show(), 40); }, keep: () => { const items = lift(spec.edits ?? {}, drawing, here); if (!items.length) return; const words = (here.length === 1 ? drawing.parts.find((part) => part.id === here[0])?.label : spec.edits?.more?.called?.[groupOf({ edits: spec.edits ?? {}, ids: here }) ?? '']) ?? `${here.length} pieces`; const list = [{ name: words, items }, ...mine.filter((one) => one.name !== words)].slice(0, 40); setMine(list); try { window.localStorage.setItem(MINE, JSON.stringify(list)); tell(`${words} is kept. Add it to any drawing with N M.`); } catch { tell('This device has no room to keep it.'); } },
     } as Record<typeof what, () => void>)[what]?.();
@@ -642,7 +659,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
     setTab('3D');
   } : null;
   const kit: Kit = {
-    drawing: seen, edits: spec.edits ?? {}, ids: here, view: touch?.view ?? view, tab, own: true, spot: touch?.spot ?? null, node, edge: touch?.edge ?? null, face: touch?.face ?? null, shaping, unit, can, can_undo: Boolean(undo), can_redo: Boolean(redo), tool, full, apart, slicing: Boolean(slice), hiding: Boolean(hidden), locked, clip: canPaste, mine, tube: spec.sizes.tube ?? 40,
+    drawing: seen, edits: spec.edits ?? {}, ids: here, view: touch?.view ?? view, tab: in3d ? '3D' : tab, own: true, spot: touch?.spot ?? null, node, edge: touch?.edge ?? null, face: touch?.face ?? null, shaping, unit, can, can_undo: Boolean(undo), can_redo: Boolean(redo), tool, full, apart, slicing: Boolean(slice), hiding: Boolean(hidden), locked, clip: canPaste, mine, tube: spec.sizes.tube ?? 40,
     change: (edits, did) => setEdits(edits, true, did), choose: (ids) => { setPicked(ids); if (ids.length && tool === 'draw') setTool('select'); }, go: (to) => { if (to === 'Edit') startEdit(); setTab(to); }, setView, setTool, shape, setNode, setUnit, lock, act, say: tell,
   };
   const done = () => { setBar(null); setMenu(null); setTouch(null); };
@@ -679,7 +696,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
       return;
     }
     if (key === 'Enter') { if (shaping) { event.preventDefault(); shape(null); } else if (repeatLast()) event.preventDefault(); return; }
-    if (key === 'Escape') { if (hand) { event.preventDefault(); setHand(null); } else if (tab === '3D' && here.length) { event.preventDefault(); setPicked([]); } return; }
+    if (key === 'Escape') { if (hand) { event.preventDefault(); setHand(null); } else if (in3d && here.length) { event.preventDefault(); setPicked([]); } return; }
     const one = all.find((each) => each.key === key);
     if (/^[A-Z]$/.test(key) && all.some((each) => each.key?.startsWith(`${key} `))) {
       event.preventDefault();
@@ -816,15 +833,15 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
 
         {left && <Panel side="left" label="Pieces" wide={layout.left} onWide={(wide) => setLayout({ left: wide })} onClose={narrow ? () => setSheet(null) : undefined}
           tabs={<Tabs label="On the left" now="pieces" list={[['pieces', 'Pieces']]} onPick={() => {}} />}>
-          <Pieces drawing={drawing} edits={spec.edits ?? {}} chosen={here} setChosen={(ids) => { setPicked(ids); if (tab !== '3D') setTab('Edit'); }} onPoint={setPointed} onEdits={(edits, did) => setEdits(edits, true, did)} onMenu={(x, y) => { setTouch(null); setNode(null); setMenu({ x, y }); }} find={find_} locked={locked} setLocked={(ids) => setSpec({ ...spec, locked: ids.length ? ids : undefined }, false)} can={can === 'change'} />
+          <Pieces drawing={drawing} edits={spec.edits ?? {}} chosen={here} setChosen={(ids) => { setPicked(ids); if (!in3d) setTab('Edit'); }} onPoint={setPointed} onEdits={(edits, did) => setEdits(edits, true, did)} onMenu={(x, y) => { setTouch(null); setNode(null); setMenu({ x, y }); }} find={find_} locked={locked} setLocked={(ids) => setSpec({ ...spec, locked: ids.length ? ids : undefined }, false)} can={can === 'change'} />
         </Panel>}
 
         <main className="draw-stage">
           {can === 'change' && !nothing && !taught && tab === 'Edit' && !shaping && !here.length && <p className="draw-tip"><span>{coarse ? 'Hold a finger on a piece for what you can do to it.' : <>Right click a piece for what you can do to it. <kbd>Ctrl K</kbd> finds everything.</>}</span><button type="button" className="text-button" onClick={() => { setTaught(true); try { window.localStorage.setItem('qutlas-taught', '1'); } catch { /* shown again next time */ } }}>Got it</button></p>}
           {nothing && tab !== 'Edit' && <div className="draw-nothing"><p>Nothing drawn yet.</p><button type="button" className="secondary-button" onClick={() => setTab('Edit')}>Start drawing</button></div>}
-          {tab === '3D' && !nothing && (
-            <div className="draw-3d-wrap">
-              <Model3D drawing={seen} name={name} shape={model.id} picked={here} apart={apart} slice={slice} plain={plain} hand={can === 'change' && here.length && !load ? hand : null} heat={load ? loaded?.use ?? cold : null} skin={load ? loaded?.skin : undefined} basis={basis} view3={view3}
+          {(tab === '3D' || tab === 'Edit') && !nothing && (
+            <div className={in3d ? 'draw-3d-wrap' : 'draw-3d-wrap is-away'}>
+              <Model3D away={!in3d} grid={layout.grid} words={sayMm} onLook={(round, down) => { if (cube.current) cube.current.style.transform = cubeTurn(round, down); }} drawing={seen} name={name} shape={model.id} picked={here} apart={apart} slice={slice} plain={plain} hand={can === 'change' && here.length && !load ? how3 : null} heat={load ? loaded?.use ?? cold : null} skin={load ? loaded?.skin : undefined} basis={basis} view3={view3}
                 swing={Object.entries(spec.edits?.more?.swings ?? {}).map(([key, one]) => ({ ids: one.ids, at: one.at, axis: one.axis, deg: angles[key] ?? 0 }))}
                 onMenu={onTouch3} onMoved={onMoved} onEdit={(id) => { if (can === 'change' && !folded && !locked.includes(id)) shape(id); }}
                 onPick={(id, more) => { if (!id || folded || locked.includes(id)) { if (!more) pick([]); } else if (more) setPicked(here.includes(id) ? here.filter((one) => one !== id) : [...here, id]); else pick([id]); }}
@@ -832,26 +849,29 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
                 onPull={(key, value) => { if (!pulled.current) { mark(); pulled.current = { edits: spec.edits ?? {}, drawing }; } change(key, value, false); }} onPulled={() => { pulled.current = null; }}>
                 {() => <Picture art={pictureArt(drawing, { x: 8, y: 8, w: 84, h: 64 })} box={{ x: 0, y: 0, w: 100, h: 80 }} />}
               </Model3D>
-              {load && <Strength drawing={drawing} load={load} picked={here} onLoad={setLoad} onResult={setLoaded} fixing={fixing} onFix={() => void strengthen()} onSheet={(done) => save(`${file} strength.pdf`, strengthPdf(done), 'application/pdf')} onClose={() => { setLoad(null); setLoaded(null); }} />}
+              {tab === '3D' && load && <Strength drawing={drawing} load={load} picked={here} onLoad={setLoad} onResult={setLoaded} fixing={fixing} onFix={() => void strengthen()} onSheet={(done) => save(`${file} strength.pdf`, strengthPdf(done), 'application/pdf')} onClose={() => { setLoad(null); setLoaded(null); }} />}
               {chosen && !load && <p className="draw-chosen" role="status"><strong>{drawing.parts.find((part) => part.id === here[0])?.label}</strong>{chosen.size}</p>}
-              {(swinging || Object.keys(spec.edits?.more?.swings ?? {}).length > 0) && can === 'change' && <Swings drawing={drawing} edits={spec.edits ?? {}} change={(edits, did) => setEdits(edits, true, did)} ids={swinging ? here : []} angles={angles} setAngles={setAngles} />}
-              <div className="draw-dock">
+              {turned && (flat ? <FlatOr turned onFlat={() => setTab('Edit')} onTurn={() => {}} /> : <LookFrom now="turned" onView={lookAt} onTurn={() => view3.current?.face('corner')} />)}
+              {tab === '3D' && (swinging || Object.keys(spec.edits?.more?.swings ?? {}).length > 0) && can === 'change' && <Swings drawing={drawing} edits={spec.edits ?? {}} change={(edits, did) => setEdits(edits, true, did)} ids={swinging ? here : []} angles={angles} setAngles={setAngles} />}
+              {in3d && <div className="draw-dock">
                 {slice && <div className="draw-options"><div className="draw-knife"><div className="draw-switch" role="group" aria-label="Cut from">{(['Side', 'Top', 'Front'] as const).map((words, axis) => <button key={words} type="button" aria-pressed={slice.axis === axis} onClick={() => setSlice({ ...slice, axis: axis as Slice['axis'] })}>{words}</button>)}</div><input type="range" min="2" max="100" value={Math.round(slice.at * 100)} aria-label="How far through" onChange={(event) => setSlice({ ...slice, at: Number(event.target.value) / 100 })} /></div></div>}
                 <div className="draw-tools" role="toolbar" aria-label="Tools">
-                  {can === 'change' && !folded && <>{([['move', 'Move', 'T M'], ['turn', 'Turn', 'T R'], ['stretch', 'Stretch', 'T S']] as [HandMode, string, string][]).map(([how, words, key]) => <button key={how} type="button" disabled={!here.length} aria-pressed={here.length > 0 && hand === how} aria-label={words} data-tip={here.length ? `${words}, ${key}` : `Choose a piece to ${words.toLowerCase()} it`} onClick={() => setHand(hand === how ? null : how)}><Icon name={how} /><span>{words}</span></button>)}<i aria-hidden="true" /></>}
+                  {can === 'change' && !folded && <>{([['move', 'Move', 'T M'], ['turn', 'Turn', 'T R'], ['stretch', 'Stretch', 'T S']] as [HandMode, string, string][]).map(([how, words, key]) => <button key={how} type="button" disabled={!here.length} aria-pressed={here.length > 0 && how3 === how} aria-label={words} data-tip={here.length ? `${words}, ${key}` : `Choose a piece to ${words.toLowerCase()} it`} onClick={() => setHand(hand === how ? null : how)}><Icon name={how} /><span>{words}</span></button>)}<i aria-hidden="true" /></>}
                   <button type="button" aria-label="See it all" data-tip="See it all, Shift 1" onClick={() => view3.current?.fit()}><Icon name="fit" /><span>Fit</span></button>
+                  <button type="button" aria-pressed={layout.grid} aria-label="Grid" data-soft="" data-tip="Grid on or off, G L" onClick={() => setLayout({ grid: !layout.grid })}><Icon name="lines" /><span>Grid</span></button>
                   <button type="button" aria-pressed={plain} aria-label="Plain" data-tip={plain ? 'Show the materials' : 'Plain colours'} onClick={() => setPlain(!plain)}><Icon name="plain" /><span>Plain</span></button>
                   {drawing.solids.length > 1 && !folded && <button type="button" aria-pressed={apart} aria-label={apart ? 'Put together' : 'Take apart'} data-tip={`${apart ? 'Put together' : 'Take apart'}, G T`} onClick={() => { setSlice(null); setApart(!apart); }}><Icon name="apart" /><span>Apart</span></button>}
                   <button type="button" aria-pressed={Boolean(load)} aria-label={load ? 'Take the load off' : 'Put a load on it'} data-tip={load ? 'Take the load off' : 'Put a load on it, M S'} onClick={() => { if (load) { setLoad(null); setLoaded(null); } else act('load'); }}><Icon name="load" /><span>Load</span></button>
                   <button type="button" aria-pressed={Boolean(slice)} aria-label={slice ? 'Whole again' : 'Cut through'} data-tip={`${slice ? 'Whole again' : 'Cut through'}, G C`} onClick={() => { setApart(false); setSlice(slice ? null : { axis: 0, at: 0.5 }); }}><Icon name="knife" /><span>Cut</span></button>
                 </div>
-              </div>
+              </div>}
             </div>
           )}
-          {tab === 'Edit' && (flat
-            ? <HoleEditor flat={flat} thickness={spec.sizes.thickness} size={spec.sizes.hole ?? 10} onChange={(holes) => setSpec({ ...spec, holes: holes.map((hole) => ({ ...hole, x: Math.round(hole.x), y: Math.round(hole.y) })) })} />
-            : <Editor pointed={pointed} onTools={narrow && can === 'change' ? () => { setSide('tools'); setSheet('right'); } : undefined} pad={pad} onJoin={() => openJoint()} onMenu={onTouch2} shaping={shaping} setShaping={(id) => { if (id) shape(id); else { setShaping(null); setNode(null); } }} node={node} setNode={setNode} canPaste={setCanPaste} live={live} drawing={seen} edits={spec.edits ?? {}} view={view} setView={setView} chosen={here} setChosen={pick} locked={locked} can={can} notes={written} openNote={openNote} onNote={(id) => { setOpenNote(id); talk(); }} pin={pin} onPin={(spot) => { setPin(spot); setOpenNote(null); talk(); }} onChange={setEdits} mark={mark} full={full} onFull={() => (full ? showAll() : setFull(true))} widest={widest}
+          {tab === 'Edit' && !turned && (flat
+            ? <><FlatOr onFlat={() => {}} onTurn={turnRound} /><HoleEditor flat={flat} thickness={spec.sizes.thickness} size={spec.sizes.hole ?? 10} onChange={(holes) => setSpec({ ...spec, holes: holes.map((hole) => ({ ...hole, x: Math.round(hole.x), y: Math.round(hole.y) })) })} /></>
+            : <Editor grid={layout.grid} onGrid={() => setLayout({ grid: !layout.grid })} onTurn={turnRound} pointed={pointed} onTools={narrow && can === 'change' ? () => { setSide('tools'); setSheet('right'); } : undefined} pad={pad} onJoin={() => openJoint()} onMenu={onTouch2} shaping={shaping} setShaping={(id) => { if (id) shape(id); else { setShaping(null); setNode(null); } }} node={node} setNode={setNode} canPaste={setCanPaste} live={live} drawing={seen} edits={spec.edits ?? {}} view={view} setView={setView} chosen={here} setChosen={pick} locked={locked} can={can} notes={written} openNote={openNote} onNote={(id) => { setOpenNote(id); talk(); }} pin={pin} onPin={(spot) => { setPin(spot); setOpenNote(null); talk(); }} onChange={setEdits} mark={mark} full={full} onFull={() => (full ? showAll() : setFull(true))} widest={widest}
                 tube={own ? spec.sizes.tube : Math.min(40, ...drawing.parts.flatMap((part) => (part.kind === 'tube' ? [part.size] : [])))} tool={tool} setTool={setTool} underlay={underlay} setUnderlay={setUnderlay} />)}
+          {(tab === '3D' || tab === 'Edit') && !nothing && <Cube cube={cube} onTurn={(dx, dy) => { if (lift3()) view3.current?.orbit(dx, dy); }} onSide={toSide} />}
           {tab === 'Drawing' && !nothing && <div className="draw-views">{(['front', 'side', 'top'] as View[]).map((view) => <Sheet key={view} drawing={drawing} view={view} />)}</div>}
           {tab === 'Cut list' && !nothing && (
             <div className="draw-list"><CutList drawing={drawing} /><Plan pieces={drawing.pieces} /></div>

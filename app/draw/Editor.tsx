@@ -26,6 +26,7 @@ import { lassoed } from '../lib/draw/arrange';
 import { arcBar, arcThrough, curveBar } from '../lib/draw/curves';
 import { knife, trimAt } from '../lib/draw/frames';
 import Icon, { type IconName } from './Icon';
+import { gridStep } from '../lib/draw/magnet';
 import type { Pin } from './Comments';
 import { Quick } from './Inspect';
 import type { Can } from './Share';
@@ -76,7 +77,8 @@ function shadow(solid: Solid, view: View): Loop[] {
   return [[...half(points), ...half([...points].reverse())]];
 }
 
-export default function Editor({ drawing, edits, view, setView, chosen, setChosen, onChange, mark, full, onFull, widest, tube, tool, setTool, underlay, setUnderlay, locked, can, notes, openNote, onNote, pin, onPin, live, pad, onMenu, onJoin, onTools, pointed, shaping, setShaping, node, setNode, canPaste }: {
+export default function Editor({ drawing, edits, view, setView, chosen, setChosen, onChange, mark, full, onFull, widest, tube, tool, setTool, underlay, setUnderlay, locked, can, notes, openNote, onNote, pin, onPin, live, pad, onMenu, onJoin, onTools, pointed, shaping, setShaping, node, setNode, canPaste, grid: grid_, onGrid, onTurn }: {
+  grid: boolean; onGrid: () => void; onTurn: () => void;
   pad: React.RefObject<Pad | null>; onMenu: (touched: Touched) => void; onJoin: () => void; onTools?: () => void; pointed: string | null; shaping: string | null; setShaping: (id: string | null) => void; node: Spot | null; setNode: (node: Spot | null) => void; canPaste: (can: boolean) => void;
   live: Live | null; drawing: Drawing; edits: Edits; view: View; setView: (view: View) => void; chosen: string[]; setChosen: (ids: string[]) => void;
   onChange: (edits: Edits, remember?: boolean) => void; mark: () => void; full: boolean; onFull: () => void; widest: { d: number; x: number; y: number } | null;
@@ -604,7 +606,7 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
       <svg ref={svg} tabIndex={0} className={holding ? 'draw-canvas-2d is-hand' : sizing || tool !== 'select' ? 'draw-canvas-2d is-pen' : 'draw-canvas-2d'} onContextMenu={(event) => { event.preventDefault(); if (hold.current !== -1) touchMenu(event); }} onDoubleClick={(event) => { if (!look || can !== 'change' || tool !== 'select') return; const target = event.target as Element; const mid = pair(target, 'data-mid') ?? pair(target, 'data-edge'); if (mid && working?.type === 'shape') { onChange(setPath(edits, working.id, addNode(nodesIn(working), mid, ...into(working, at(event))))); return; } const id = target.getAttribute('data-part'); if (id && !locked.includes(id)) setShaping(id); }} role="application" aria-label={can === 'change' ? 'Editor. Tap a piece to change it.' : 'The drawing.'} onPointerDown={down} onPointerMove={(event) => { move(event); if (live && look) { const [x, y] = at(event); live.point({ view, x: Math.round(x), y: Math.round(y), ids: chosen.slice(0, 30) }); } }} onPointerLeave={() => live?.point(null)} onPointerUp={up} onPointerCancel={up}>
         {look && (
           <>
-            <Grid look={look} area={area} />
+            {grid_ && <Grid look={look} area={area} />}
             {underlay && <image href={underlay.url} x={X(underlay.x) - underlay.w / k / 2} y={Y(underlay.y) - underlay.h / k / 2} width={underlay.w / k} height={underlay.h / k} preserveAspectRatio="none" opacity={sizing ? 0.9 : 0.45} transform={`rotate(${underlay.turn} ${X(underlay.x)} ${Y(underlay.y)})`} />}
             {empty && !underlay && <line className="draw-floor" x1={X(0)} x2={X(sheetRect.w)} y1={Y(0)} y2={Y(0)} />}
             <g transform={`translate(${area[0] / 2 - look.x / k} ${area[1] / 2 + look.y / k}) scale(${1 / k})`}>
@@ -651,7 +653,7 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
         )}
       </svg>
 
-      <div className="draw-views-pick draw-switch" role="group" aria-label="Look from">{(Object.keys(ways) as View[]).map((name) => <button key={name} type="button" aria-pressed={view === name} onClick={() => setView(name)}>{viewNames[name]}</button>)}</div>
+      <LookFrom now={view} onView={setView} onTurn={onTurn} />
       <div className="draw-zoom">
         <Tool label="Zoom out" icon="minus" onClick={() => zoom(1.3)} />
         <Tool label="Zoom in" icon="plus" onClick={() => zoom(1 / 1.3)} />
@@ -697,6 +699,7 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
             <i aria-hidden="true" />
           </>}
           <Tool label="Measure, M" words="Measure" icon="measure" on={tool === 'measure' && !open} onClick={() => choose(tool === 'measure' && can !== 'change' ? 'select' : 'measure')} />
+          <Tool label="Grid" words="Grid" icon="lines" soft on={grid_} onClick={onGrid} />
           {onTools && <Tool label="All the tools" words="Tools" icon="more" onClick={onTools} />}
           {can !== 'look' && <Tool label="Comment, C" words="Comment" icon="comment" on={tool === 'comment' && !open} onClick={() => choose('comment')} />}
         </div>
@@ -783,15 +786,23 @@ function Gap({ a, b, value }: { a: [number, number]; b: [number, number]; value:
 }
 
 function Grid({ look, area }: { look: Look; area: [number, number] }) {
-  const step = [10, 50, 100, 500, 1000].find((size) => size / look.k > 26) ?? 5000;
-  const size = step / look.k;
-  const x = (((area[0] / 2 - look.x / look.k) % size) + size) % size;
-  const y = (((area[1] / 2 + look.y / look.k) % size) + size) % size;
-  return <><defs><pattern id="draw-grid" width={size} height={size} x={x} y={y} patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#c3ccd5" /></pattern></defs><rect width={area[0]} height={area[1]} fill="url(#draw-grid)" /></>;
+  const size = gridStep(look.k * 13) / look.k;
+  const big = size * 5;
+  const x = area[0] / 2 - look.x / look.k;
+  const y = area[1] / 2 + look.y / look.k;
+  return <><defs>
+    <pattern id="draw-grid" width={size} height={size} x={x} y={y} patternUnits="userSpaceOnUse"><path className="draw-line-fine" d={`M0 0H${size}M0 0V${size}`} /></pattern>
+    <pattern id="draw-grid-big" width={big} height={big} x={x} y={y} patternUnits="userSpaceOnUse"><path className="draw-line-big" d={`M0 0H${big}M0 0V${big}`} /></pattern>
+  </defs><rect width={area[0]} height={area[1]} fill="url(#draw-grid)" /><rect width={area[0]} height={area[1]} fill="url(#draw-grid-big)" /></>;
 }
 
-function Tool({ label, words, icon, on, onClick }: { label: string; words?: string; icon: IconName; on?: boolean; onClick: () => void }) {
-  return <button type="button" aria-label={label.replace(/, [^,]*$/, (key) => (/^, (Ctrl |[A-Z]$)/.test(key) ? '' : key))} data-tip={label} aria-pressed={on} className={words ? undefined : 'ws-icon'} onClick={onClick}><Icon name={icon} />{words && <span>{words}</span>}</button>;
+function Tool({ label, words, icon, on, soft, onClick }: { label: string; words?: string; icon: IconName; on?: boolean; soft?: boolean; onClick: () => void }) {
+  return <button type="button" aria-label={label.replace(/, [^,]*$/, (key) => (/^, (Ctrl |[A-Z]$)/.test(key) ? '' : key))} data-tip={label} data-soft={soft ? '' : undefined} aria-pressed={on} className={words ? undefined : 'ws-icon'} onClick={onClick}><Icon name={icon} />{words && <span>{words}</span>}</button>;
+}
+
+// Straight at one side, to draw on it, or turned any way.
+export function LookFrom({ now, onView, onTurn }: { now: View | 'turned'; onView: (view: View) => void; onTurn: () => void }) {
+  return <div className="draw-views-pick draw-switch" role="group" aria-label="Look from">{(Object.keys(ways) as View[]).map((name) => <button key={name} type="button" aria-pressed={now === name} onClick={() => onView(name)}>{viewNames[name]}</button>)}<button type="button" aria-pressed={now === 'turned'} onClick={onTurn}>Turned</button></div>;
 }
 
 function AddOrCut({ cut, setCut }: { cut: boolean; setCut: (cut: boolean) => void }) {

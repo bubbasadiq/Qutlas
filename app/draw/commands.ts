@@ -22,7 +22,7 @@ export type Kit = {
   unit: Unit; can: 'change' | 'note' | 'look'; can_undo: boolean; can_redo: boolean; tool: ToolName; full: boolean; apart: boolean; slicing: boolean; hiding: boolean; locked: string[]; clip: boolean; mine: { name: string; items: NewItem[] }[]; tube: number;
   change: (edits: Edits, did?: string) => void; choose: (ids: string[]) => void; go: (tab: '3D' | 'Edit' | 'Drawing' | 'Cut list') => void;
   setView: (view: View) => void; setTool: (tool: ToolName) => void; shape: (id: string | null) => void; setNode: (node: Spot | null) => void; setUnit: (unit: Unit) => void; lock: (ids: string[]) => void;
-  act: (what: 'load' | 'fixAll' | 'pack' | '3mf' | 'glb' | 'obj' | 'undo' | 'redo' | 'copy' | 'cut' | 'paste' | 'fit' | 'fitChosen' | 'zoomIn' | 'zoomOut' | 'full' | 'apart' | 'slice' | 'keys' | 'say' | 'shapes' | 'letters' | 'pdf' | 'dxf' | 'step' | 'stl' | 'png' | 'csv' | 'file' | 'picture' | 'templates' | 'open' | 'share' | 'versions' | 'history' | 'order' | 'names' | 'rules' | 'sheet' | 'steps' | 'swing' | 'joints' | 'fix' | 'numbers' | 'pieces' | 'search' | 'comment' | 'stuff' | 'move3' | 'turn3' | 'stretch3' | 'dim' | 'keep' | 'about' | 'look') => void;
+  act: (what: 'load' | 'fixAll' | 'pack' | '3mf' | 'glb' | 'obj' | 'undo' | 'redo' | 'copy' | 'cut' | 'paste' | 'fit' | 'fitChosen' | 'zoomIn' | 'zoomOut' | 'full' | 'apart' | 'slice' | 'keys' | 'say' | 'shapes' | 'letters' | 'pdf' | 'dxf' | 'step' | 'stl' | 'png' | 'csv' | 'file' | 'picture' | 'templates' | 'open' | 'share' | 'versions' | 'history' | 'order' | 'names' | 'rules' | 'sheet' | 'steps' | 'swing' | 'joints' | 'fix' | 'numbers' | 'pieces' | 'search' | 'comment' | 'stuff' | 'move3' | 'turn3' | 'stretch3' | 'dim' | 'keep' | 'about' | 'look' | 'grid' | 'round') => void;
   say: (words: string) => void;
 };
 export type Command = {
@@ -289,6 +289,8 @@ export function commands(kit: Kit): Command[] {
   if (some) add('See', 'fit-chosen', 'See what is chosen', 'Shift 2', { run: () => kit.act('fitChosen') });
   add('See', 'zoom-in', 'Zoom in', '+', { run: () => kit.act('zoomIn') });
   add('See', 'zoom-out', 'Zoom out', '-', { run: () => kit.act('zoomOut') });
+  add('See', 'round', 'Turn it round', 'G R', { also: 'orbit rotate view 3d', run: () => kit.act('round') });
+  add('See', 'grid-lines', 'Grid on or off', 'G L', { also: 'lines squares', run: () => kit.act('grid') });
   add('See', 'pieces', 'Show or hide the pieces', 'G P', { also: 'layers panel left', run: () => kit.act('pieces') });
   add('See', 'numbers', 'Show or hide the sizes', 'G N', { also: 'properties panel right', run: () => kit.act('numbers') });
   add('See', 'full', kit.full ? 'Bring the panels back' : 'Only the drawing', 'Ctrl \\', { also: 'full screen hide panels', run: () => kit.act('full') });
