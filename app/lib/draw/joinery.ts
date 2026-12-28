@@ -180,12 +180,13 @@ export function planJoints(drawing: Drawing, list: Record<string, Fix>): Plan {
 }
 
 type Bench = { key: string; workOn: (id: string) => Work; fixed: Solid[]; buyIn: (label: string, size: string, n: number, kg: number) => void };
-function oneJoint(found: Meet, fix: Fix, { workOn, fixed, buyIn }: Bench): { n: number; run: number; trouble: string; drawn: boolean } {
+type Laid = { n: number; run: number; trouble: string; drawn: boolean; lines: [Vec, Vec][]; points: Vec[] }; // lines and points: where the weld and the bolts are, in the drawing
+function oneJoint(found: Meet, fix: Fix, { workOn, fixed, buyIn }: Bench): Laid {
   const fixing = fixings[fix.how];
   const { makes } = fixing;
   const meet = fix.flip && found.how === 'face' ? { ...found, over: found.under, under: found.over } : found;
   const { frame, n, along, short_, spot, at } = meet;
-  const out = { n: 0, run: 0, trouble: '', drawn: false };
+  const out: Laid = { n: 0, run: 0, trouble: '', drawn: false, lines: [], points: [] };
   const size = fix.size ?? sizeFor(fix.how, meet) ?? 5;
   const many = Math.max(1, Math.min(60, fix.n ?? (fixing.many ? manyFor(fix.how, meet) : 1)));
   const loose = meet.how === 'loose';
@@ -262,7 +263,7 @@ function oneJoint(found: Meet, fix: Fix, { workOn, fixed, buyIn }: Bench): { n: 
       else if (run === 'stitch') for (const [p, q] of sides) { const long = longOf(minus(q, p)); for (let s = 0; s + 10 < long; s += 75) lines.push([plus(p, scaled(unit(minus(q, p)), s)), plus(p, scaled(unit(minus(q, p)), Math.min(long, s + 25)))]); } else lines.push(...sides);
       if (run === 'round' && !rounded) lines.push([edgePoint(L0, sa), edgePoint(L0, sb)], [edgePoint(L1, sa), edgePoint(L1, sb)]);
     }
-    for (const [p, q] of lines.slice(0, 200)) { const w = minus(q, p); const long = longOf(w); if (long < 0.5) continue; out.run += long; if (fix.flush) continue; const k = axes.reduce<Axis>((best, i) => (Math.abs(w[i]) > Math.abs(w[best]) ? i : best), 0); const U = unit(cross(w, Math.abs(unit(w)[(k + 1) % 3]) < 0.9 ? world[(k + 1) % 3] : world[(k + 2) % 3])); const V = unit(cross(w, U)); fixed.push({ label: fixing.name, material: 'steel', at: outOf(frame, minus(minus(p, scaled(U, r)), scaled(V, r))), u: outOf(frame, scaled(U, 2 * r)), v: outOf(frame, scaled(V, 2 * r)), w: outOf(frame, w), face: circle(r, 8), look: fixing.kind === 'Solder' ? { f: 'painted', c: '#d6b46a', gloss: 0.7 } : metalLook }); }
+    for (const [p, q] of lines.slice(0, 200)) { const w = minus(q, p); const long = longOf(w); if (long < 0.5) continue; out.run += long; out.lines.push([outOf(frame, p), outOf(frame, q)]); if (fix.flush) continue; const k = axes.reduce<Axis>((best, i) => (Math.abs(w[i]) > Math.abs(w[best]) ? i : best), 0); const U = unit(cross(w, Math.abs(unit(w)[(k + 1) % 3]) < 0.9 ? world[(k + 1) % 3] : world[(k + 2) % 3])); const V = unit(cross(w, U)); fixed.push({ label: fixing.name, material: 'steel', at: outOf(frame, minus(minus(p, scaled(U, r)), scaled(V, r))), u: outOf(frame, scaled(U, 2 * r)), v: outOf(frame, scaled(V, 2 * r)), w: outOf(frame, w), face: circle(r, 8), look: fixing.kind === 'Solder' ? { f: 'painted', c: '#d6b46a', gloss: 0.7 } : metalLook }); }
     out.drawn = !fix.flush;
     if (fixing.kind === 'Weld' && ['vee', 'doublevee', 'bevel', 'ugroove'].includes(fix.how)) for (const side of fix.how === 'bevel' ? [edge] : meet.how === 'end' ? [edge] : [meet.a, meet.b]) say(side, { vee: 'edge ground to 30 degrees', doublevee: 'edge ground to 30 degrees from both sides', bevel: 'edge ground to 45 degrees', ugroove: 'edge machined to a U' }[fix.how as 'vee'] ?? '', true);
     return out;
@@ -409,7 +410,7 @@ function oneJoint(found: Meet, fix: Fix, { workOn, fixed, buyIn }: Bench): { n: 
   const { over, under } = meet;
   const kept = spots.filter((p) => [over, under].every((side) => (side.end ? true : onSolid(side, outOf(frame, p)))));
   if (kept.length < spots.length) out.trouble = `${spots.length - kept.length} would miss the metal, so ${kept.length ? `only ${kept.length} ${kept.length === 1 ? 'is' : 'are'} drawn` : 'none are drawn'}`.replace('the metal', 'one of the pieces');
-  out.n = kept.length; out.drawn = kept.length > 0;
+  out.n = kept.length; out.drawn = kept.length > 0; out.points = kept.map((p) => outOf(frame, p));
   if (!kept.length) return out;
   const from = wayOf(over); // from the joint out to the head
   const outside = at + from * over.deep;
@@ -554,6 +555,16 @@ function pointsIn(meet: Meet, many: number, d: number, edge?: number): Vec[] {
   const put = (count: number, room: number, i: number) => (count === 1 ? 0.5 : (inset(room) + ((room - 2 * inset(room)) * i) / (count - 1)) / room);
   return Array.from({ length: many }, (_, i) => { const row = Math.floor(i / each); const inRow = row === rows - 1 ? many - each * (rows - 1) : each; const p: Vec = [0, 0, 0]; p[n] = at; p[along] = spot.lo[along] + long * put(inRow, long, i % each); p[short_] = spot.lo[short_] + short * put(rows, short, row); return p; });
 }
+
+// Each place a joint is made, with where its welds and bolts are, for working out what they carry.
+export type Lay = { meet: Meet; size: number; lines: [Vec, Vec][]; points: Vec[] };
+export function layOf(drawing: Drawing, fix: Fix): Lay[] {
+  const idle: Work = { add: [], cut: [], holes: [], less: [], more: [], words: [], grown: 0, own: false };
+  return meetsOf(drawing, fix.a, fix.b).filter((meet) => meet.how !== 'apart' && !whyNot(fix.how, meet)).map((meet) => { const { lines, points } = oneJoint(meet, fix, { key: '', workOn: () => ({ ...idle, add: [], cut: [], holes: [], less: [], more: [], words: [] }), fixed: [], buyIn: () => {} }); return { meet, size: fix.size ?? sizeFor(fix.how, meet) ?? Math.min(meet.a.skin, meet.b.skin), lines, points }; });
+}
+// How far a point is from where two pieces meet, and the middle of that place.
+export const offMeet = ({ frame, spot }: Meet, p: Vec): number => { const q = inFrame(frame, p); return longOf(q.map((n, i) => Math.max(spot.lo[i] - n, 0, n - spot.hi[i])) as Vec); };
+export const midOf = ({ frame, spot }: Meet): Vec => outOf(frame, scaled(plus(spot.lo, spot.hi), 0.5));
 
 export const processesFor = (meet: Meet) => processes(meet.a.m, meet.b.m);
 export const partBase = baseOf;

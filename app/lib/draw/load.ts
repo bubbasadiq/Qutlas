@@ -1,8 +1,10 @@
 // How hard a design works under a load: every bar as a real beam, every plate and folded sheet as small triangles that stretch and bend, joined where they meet, standing on the floor or fixed to a wall.
-// It covers bending, squashing, twisting, buckling and sag. It takes joints to be as strong as the bars, and does not cover knocks, wear or shaking.
+// It covers bending, squashing, twisting, buckling and sag. Joints that have been chosen are checked too, in holding.ts. Everything else is taken to be welded or fixed as strongly as the pieces themselves. It does not cover knocks, wear or shaking.
 import { bodyOf } from './body.ts';
 import { bought } from './forms.ts';
+import { meetsOf } from './joinery.ts';
 import { tubes, worldAt, type Drawing, type FormItem } from './job.ts';
+import { boltHolding, checkJoints, shared, type Pulls } from './holding.ts';
 import { insideOf } from './mesh.ts';
 import { flatOn as flatFor, meshAll, nearestOn, patchesOf, spotOn, type Patch } from './plates.ts';
 import { profileOf } from './section.ts';
@@ -25,6 +27,10 @@ export type Result = {
   tips: boolean; // a foot would lift
   buckles?: boolean; // the sheet gives way sideways before it is worked too hard
   skin?: { id: string; at: number[]; use: number[] }[]; // how hard each plate works from place to place: x, y, z of each spot, and its use
+  held?: { key: string; use: number }[]; // how hard each chosen joint works, hardest first
+  weld?: number; // the smallest fillet, all round, that would do wherever metal meets metal and no joint was chosen
+  bolts?: { d: number | null; pull: number }; // what holds it to a wall or floor by its holes: the smallest ordinary bolt that would do, or none, and the hardest pull on one, N
+  pulls?: Pulls[]; // what passes between each two pieces that touch
   why?: string; // it could not be worked out, and why
 };
 type Shape = { A: number; Iy: number; Iz: number; J: number; cy: number; cz: number; U: Vec; V: Vec }; // Iy: bending that moves it along V. Iz: along U
@@ -160,18 +166,19 @@ export function loadOf(drawing: Drawing, load: Load): Result {
   // ---- places along each bar that matter: its ends, and where others meet it
   const nodes: Vec[] = [];
   const at = new Map<string, number>();
-  const spot = (p: Vec) => { const key = p.map((n) => Math.round(n * 2)).join(); const found = at.get(key); if (found !== undefined) return found; at.set(key, nodes.length); nodes.push(p); return nodes.length - 1; };
+  // Each piece has places of its own, even where two run through each other, so that what passes between them can be told.
+  const spot = (p: Vec, owner: string) => { const key = `${owner}|${p.map((n) => Math.round(n * 2)).join()}`; const found = at.get(key); if (found !== undefined) return found; at.set(key, nodes.length); nodes.push(p); return nodes.length - 1; };
   const marks: Map<number, Vec>[][] = members.map((one) => one.pts.slice(1).map(() => new Map()));
   const segs = members.flatMap((one, n) => one.pts.slice(1).map((q, k) => ({ n, k, p: one.pts[k], q })));
   const mark = (seg: (typeof segs)[number], p: Vec) => { const long = size(minus(seg.q, seg.p)); const along = dot(minus(p, seg.p), minus(seg.q, seg.p)) / long; const list = marks[seg.n][seg.k]; const near = along < Math.min(4, long / 2) ? 0 : along > long - 4 ? long : [...list.keys()].find((one) => Math.abs(one - along) < 4) ?? along; const found = list.get(near); if (found) return found; const place = plus(seg.p, scaled(minus(seg.q, seg.p), near / long)); list.set(near, place); return place; };
   for (const seg of segs) { mark(seg, seg.p); mark(seg, seg.q); }
-  const links: [Vec, Vec, number][] = [];
+  const links: { p: Vec; a: string; q: Vec; b: string; area: number }[] = [];
   const touch = (a: (typeof segs)[number], b: (typeof segs)[number], p: Vec, q: Vec) => {
     const way = minus(q, p);
     const d = size(way);
     const unit: Vec = d > 1e-6 ? scaled(way, 1 / d) : [0, 1, 0];
     if (d > 1e-6 && d > members[a.n].reach(unit) + members[b.n].reach(unit) + 3) return;
-    links.push([mark(a, p), mark(b, q), Math.max(members[a.n].shape.A, members[b.n].shape.A)]);
+    links.push({ p: mark(a, p), a: members[a.n].id, q: mark(b, q), b: members[b.n].id, area: Math.max(members[a.n].shape.A, members[b.n].shape.A) });
   };
   for (let i = 0; i < segs.length; i += 1) for (let j = i + 1; j < segs.length; j += 1) {
     const [a, b] = [segs[i], segs[j]];
@@ -183,6 +190,14 @@ export function loadOf(drawing: Drawing, load: Load): Result {
     // Side by side they touch at both ends of the stretch they share.
     const par = Math.abs(dot(minus(a.q, a.p), minus(b.q, b.p))) > 0.999 * size(minus(a.q, a.p)) * size(minus(b.q, b.p));
     if (par) for (const end of [a.p, a.q]) { const one = closest(end, plus(end, scaled(minus(a.q, a.p), 1e-6)), b.p, b.q); touch(a, b, one.a, one.b); }
+  }
+
+  // Two rails that meet at a post also touch each other along one corner. Nobody joins them there, so what they carry goes through the post.
+  const met_ = new Map<string, Set<string>>();
+  for (const { a, b } of links) for (const [x, y] of [[a, b], [b, a]]) met_.set(x, (met_.get(x) ?? new Set()).add(y));
+  if (links.length < 1500) for (const [i, { p, a, b }] of [...links.entries()].reverse()) {
+    const shared = [...met_.get(a)!].filter((c) => met_.get(b)!.has(c) && links.some((one) => [one.a, one.b].every((id) => id === a || id === c) && size(minus(one.p, p)) < 200));
+    if (shared.length && meetsOf(drawing, a, b).every((meet) => meet.how === 'corner')) { links.splice(i, 1); if (!links.some((one) => (one.a === a && one.b === b) || (one.a === b && one.b === a))) { met_.get(a)!.delete(b); met_.get(b)!.delete(a); } }
   }
 
   // Where a bar lies on a plate or runs into one: at both ends of the stretch they share, and every so often between.
@@ -206,9 +221,9 @@ export function loadOf(drawing: Drawing, load: Load): Result {
   }));
 
   // ---- plates, brackets and bought things that hold bars together, and what stands on the floor
-  const down: Vec[] = [];
+  const down: { p: Vec; id: string }[] = [];
   const boards: { id: string; lo: number[]; hi: number[]; kg: number; m: Stuff; t: number }[] = [];
-  const hubs: { p: Vec; patch: Patch; lo: number[]; hi: number[] }[] = [];
+  const hubs: { p: Vec; id: string; patch: Patch; lo: number[]; hi: number[] }[] = [];
   const kgOf = new Map<string, number>();
   for (const piece of drawing.pieces) { const mine = [...new Set(drawing.solids.filter((solid) => solid.piece === piece.key && solid.part).map((solid) => solid.part!))]; for (const id of mine) kgOf.set(id, piece.kg); }
   for (const part of drawing.parts) {
@@ -224,10 +239,10 @@ export function loadOf(drawing: Drawing, load: Load): Result {
     const stands = part.kind === 'form' && part.item?.type === 'form' && bought.includes(part.item.form);
     if (small || stands) {
       const mid = lo.map((n, k) => (n + hi[k]) / 2) as Vec;
-      const near = segs.flatMap((seg) => { const inBox = (p: Vec) => p.map((n, k) => Math.max(lo[k], Math.min(hi[k], n))) as Vec; let best: { p: Vec; d: number } | null = null; for (let k = 0; k <= 24; k += 1) { const p = plus(seg.p, scaled(minus(seg.q, seg.p), k / 24)); const d = size(minus(p, inBox(p))); if (!best || d < best.d - 1e-6) best = { p, d }; } const way = minus(inBox(best!.p), best!.p); const d = size(way); return d <= (d > 1e-6 ? members[seg.n].reach(scaled(way, 1 / d)) : 0) + 4 ? [mark(seg, best!.p)] : []; });
+      const near = segs.flatMap((seg) => { const inBox = (p: Vec) => p.map((n, k) => Math.max(lo[k], Math.min(hi[k], n))) as Vec; let best: { p: Vec; d: number } | null = null; for (let k = 0; k <= 24; k += 1) { const p = plus(seg.p, scaled(minus(seg.q, seg.p), k / 24)); const d = size(minus(p, inBox(p))); if (!best || d < best.d - 1e-6) best = { p, d }; } const way = minus(inBox(best!.p), best!.p); const d = size(way); return d <= (d > 1e-6 ? members[seg.n].reach(scaled(way, 1 / d)) : 0) + 4 ? [{ p: mark(seg, best!.p), id: members[seg.n].id }] : []; });
       const under = patches.filter((patch) => { const held_ = mid.map((n, k) => (Math.abs(patch.N[k]) > 0.9 ? patch.o[k] : n)) as Vec; const p = onto(patch, held_); return p.every((n, k) => n > lo[k] - 3 - patch.t / 2 && n < hi[k] + 3 + patch.t / 2); });
-      for (const patch of under) hubs.push({ p: mid, patch, lo, hi });
-      if (near.length || under.length) { for (const p of near) links.push([p, mid, 0]); if (lo[1] < lowest + 3) down.push(mid); if (!stands) boards.push({ id: part.id, lo, hi, kg: kgOf.get(part.id) ?? 0, ...facts }); continue; }
+      for (const patch of under) hubs.push({ p: mid, id: part.id, patch, lo, hi });
+      if (near.length || under.length) { for (const { p, id } of near) links.push({ p, a: id, q: mid, b: part.id, area: 0 }); if (lo[1] < lowest + 3) down.push({ p: mid, id: part.id }); if (!stands) boards.push({ id: part.id, lo, hi, kg: kgOf.get(part.id) ?? 0, ...facts }); continue; }
     }
     boards.push({ id: part.id, lo, hi, kg: kgOf.get(part.id) ?? 0, ...facts });
   }
@@ -246,10 +261,10 @@ export function loadOf(drawing: Drawing, load: Load): Result {
         const [[s, p], [e, q]] = [stops[k], stops[k + 1]];
         const parts = marks[n].length > 1 ? 1 : Math.max(1, Math.min(8, Math.ceil((e - s) / 120)));
         whole += 1;
-        let from = spot(p);
+        let from = spot(p, one.id);
         if (along[along.length - 1] !== from) along.push(from);
         for (let i = 1; i <= parts; i += 1) {
-          const to = spot(i === parts ? q : plus(p, scaled(minus(q, p), i / parts)));
+          const to = spot(i === parts ? q : plus(p, scaled(minus(q, p), i / parts)), one.id);
           const run = minus(nodes[to], nodes[from]);
           const long = size(run);
           if (long < 0.3 || to === from) continue;
@@ -272,8 +287,9 @@ export function loadOf(drawing: Drawing, load: Load): Result {
     const { E: e } = rulesOf(one.m);
     for (const v of one.tris) { const n = v.map((i) => one.nodes[i]) as [number, number, number]; const made = triangle(n.map((i) => nodes[i]) as [Vec, Vec, Vec], { E: e * one.solid, nu: 0.3, t: one.t }, one.U); bits.push({ n, K: made.K }); skin.push({ patch: one, n, made }); faces[at_].push({ patch: at_, made }); }
   });
-  const tie = (from: number, on: number[], share: number[]) => { if (!on.includes(from)) bits.push({ n: [from, ...on], K: carried(nodes[from], on.map((n) => nodes[n]), share, 1e9) }); };
-  const tieTo = (from: number, one: Patch, near: NonNullable<ReturnType<typeof nearestOn>>) => { const keep = one.tris[near.tri].map((v, i) => [one.nodes[v], near.share[i]]).filter(([, w]) => w > 1e-6); tie(from, keep.map(([n]) => n), keep.map(([, w]) => w)); };
+  const between: { a: string; b: string; n: number; bit?: number; beam?: number }[] = []; // what joins two different pieces. n: the place on the first
+  const tie = (from: number, on: number[], share: number[], a = '', b = '') => { if (on.includes(from)) return; if (a !== b) between.push({ a, b, n: from, bit: bits.length }); bits.push({ n: [from, ...on], K: carried(nodes[from], on.map((n) => nodes[n]), share, 1e9) }); };
+  const tieTo = (from: number, one: Patch, near: NonNullable<ReturnType<typeof nearestOn>>, a = one.id) => { const keep = one.tris[near.tri].map((v, i) => [one.nodes[v], near.share[i]]).filter(([, w]) => w > 1e-6); tie(from, keep.map(([n]) => n), keep.map(([, w]) => w), a, one.id); };
   // A bend: the edge on one side of it is carried by the edge on the other.
   for (const [a, b] of folds) {
     const edge = ([from, to]: [Patch, Patch]) => { const all = from.nodes.map((n) => ({ n, near: nearestOn(to, nodes[n])! })).filter(({ near }) => near); const least = Math.min(...all.map(({ near }) => near.d)); return { to, all: all.filter(({ near }) => near.d < least + 0.3) }; };
@@ -289,13 +305,14 @@ export function loadOf(drawing: Drawing, load: Load): Result {
     const touching = ([from, to, box]: [Patch, Patch, (typeof boxes)[number]]) => ({ to, all: from.nodes.flatMap((n) => { if (nodes[n].some((x, k) => x < box.lo[k] - room || x > box.hi[k] + room)) return []; const near = nearestOn(to, nodes[n]); if (!near) return []; const way = minus(near.spot, nodes[n]); return near.d <= (near.d > 1e-6 ? (Math.abs(dot(way, from.N)) * from.t + Math.abs(dot(way, to.N)) * to.t) / near.d / 2 : 0) + 1.6 ? [{ n, near }] : []; }) });
     const [one, two] = [touching([a, b, boxes[j]]), touching([b, a, boxes[i]])];
     const best = one.all.length >= two.all.length ? one : two;
-    for (const { n, near } of best.all) tieTo(n, best.to, near);
+    for (const { n, near } of best.all) tieTo(n, best.to, near, best.to === a ? b.id : a.id);
   }));
   // A bar on a plate holds all of the plate under it.
-  const holdTo = (hub: number, one: Patch, covers: (way: Vec) => boolean) => { const mine = one.nodes.filter((n) => covers(minus(nodes[n], nodes[hub]))); if (mine.length) for (const n of mine) tie(n, [hub], [1]); else { const near = nearestOn(one, nodes[hub]); if (near) tieTo(hub, one, near); } };
-  for (const { n, p, patch } of met) { const { reach } = members[n]; const flat = [patch.U, patch.V]; holdTo(spot(p), patch, (way) => flat.every((U) => Math.abs(dot(way, U)) <= Math.max(6, reach(U) + 1)) && size(minus(way, scaled(patch.N, dot(way, patch.N)))) <= reach(scaled(way, 1 / (size(way) || 1))) + Math.hypot(...flat.map(reach)) + 8); }
-  for (const { p, patch, lo, hi } of hubs) { const mid = p; holdTo(spot(p), patch, (way) => [patch.U, patch.V].every((U) => way.every((x, k) => Math.abs(U[k]) < 0.5 || (mid[k] + x > lo[k] - 1 && mid[k] + x < hi[k] + 1)))); }
-  const stiff: Beam[] = links.flatMap(([a, b, area]): Beam[] => { const [i, j] = [spot(a), spot(b)]; const run = minus(nodes[j], nodes[i]); const long = size(run); if (i === j || long < 0.3) return []; const A = Math.max(area, 500) * 20; const I = A * 900; return [{ id: '', i, j, m: 'steel', shape: { A, Iy: I, Iz: I, J: I, cy: 1, cz: 1, U: [0, 0, 0], V: [0, 0, 0] }, long, R: frameOf(scaled(run, 1 / long)), whole: 0 }]; });
+  const holdTo = (hub: number, id: string, one: Patch, covers: (way: Vec) => boolean) => { const mine = one.nodes.filter((n) => covers(minus(nodes[n], nodes[hub]))); if (mine.length) for (const n of mine) tie(n, [hub], [1], one.id, id); else { const near = nearestOn(one, nodes[hub]); if (near) tieTo(hub, one, near, id); } };
+  for (const { n, p, patch } of met) { const { reach } = members[n]; const flat = [patch.U, patch.V]; holdTo(spot(p, members[n].id), members[n].id, patch, (way) => flat.every((U) => Math.abs(dot(way, U)) <= Math.max(6, reach(U) + 1)) && size(minus(way, scaled(patch.N, dot(way, patch.N)))) <= reach(scaled(way, 1 / (size(way) || 1))) + Math.hypot(...flat.map(reach)) + 8); }
+  for (const { p, id, patch, lo, hi } of hubs) { const mid = p; holdTo(spot(p, id), id, patch, (way) => [patch.U, patch.V].every((U) => way.every((x, k) => Math.abs(U[k]) < 0.5 || (mid[k] + x > lo[k] - 1 && mid[k] + x < hi[k] + 1)))); }
+  let stiffCount = 0;
+  const stiff: Beam[] = links.flatMap(({ p, a, q, b, area }): Beam[] => { const [i, j] = [spot(p, a), spot(q, b)]; const run = minus(nodes[j], nodes[i]); const long = size(run); if (i === j) return []; if (long < 0.3) { tie(i, [j], [1], a, b); return []; } between.push({ a, b, n: i, beam: beams.length + stiffCount }); stiffCount += 1; const A = Math.max(area, 500) * 20; const I = A * 900; return [{ id: '', i, j, m: 'steel', shape: { A, Iy: I, Iz: I, J: I, cy: 1, cz: 1, U: [0, 0, 0], V: [0, 0, 0] }, long, R: frameOf(scaled(run, 1 / long)), whole: 0 }]; });
   const all = [...beams, ...stiff];
   if (nodes.length > 3400) return none('There are too many pieces here to work out at once. Choose fewer, or hide some.');
 
@@ -306,7 +323,8 @@ export function loadOf(drawing: Drawing, load: Load): Result {
   const rim = (one: Patch, k: number) => { const { c, small, ring } = one.openings[k]; const at_ = small ? one.at.reduce((best, p, i) => (Math.hypot(p[0] - c[0], p[1] - c[1]) < Math.hypot(one.at[best][0] - c[0], one.at[best][1] - c[1]) ? i : best), 0) : -1; return one.nodes.filter((_, i) => (small ? i === at_ : one.ring[i] === ring)); };
   const holes = patches.flatMap((one) => one.openings.map((opening, k) => ({ one, k, r: opening.r, small: opening.small })));
   const bore = holes.length ? holes.reduce((best, item) => (item.r > best.r + 0.01 ? item : best)) : null;
-  const bolt = (item: (typeof holes)[number]) => { for (const n of rim(item.one, item.k)) { fixed.add(n); if (!item.small) loose.add(n); } };
+  const bolted = new Map<Patch, { r: number; p: Vec }[]>();
+  const bolt = (item: (typeof holes)[number]) => { bolted.set(item.one, [...(bolted.get(item.one) ?? []), { r: item.r, p: spotOn(item.one, item.one.openings[item.k].c) }]); for (const n of rim(item.one, item.k)) { fixed.add(n); if (!item.small) loose.add(n); } };
   // A side of the drawing that holds it, and every plate that lies on it or meets it.
   const lean = (axis: number, way: number, level: number) => patches.forEach((one) => {
     const flat = Math.abs(one.N[axis]) > 0.99;
@@ -324,7 +342,7 @@ export function loadOf(drawing: Drawing, load: Load): Result {
   if (load.held === 'left' || load.held === 'sides') lean(0, -1, leftmost);
   if (load.held === 'right' || load.held === 'sides') lean(0, 1, rightmost);
   const standing_ = load.held === 'floor' || load.held === 'bolted';
-  if (load.held === 'holes') { /* done above */ } else if (standing_) { for (const p of down) fixed.add(spot(p)); members.forEach((one, n) => { for (const i of lineOf.get(n)!) if (nodes[i][1] - one.reach([0, -1, 0]) < lowest + 3 && (one.pts.length > 2 || ends(one, nodes[i]) || flatOn(one))) fixed.add(i); }); } else members.forEach((one, n) => {
+  if (load.held === 'holes') { /* done above */ } else if (standing_) { for (const { p, id } of down) fixed.add(spot(p, id)); members.forEach((one, n) => { for (const i of lineOf.get(n)!) if (nodes[i][1] - one.reach([0, -1, 0]) < lowest + 3 && (one.pts.length > 2 || ends(one, nodes[i]) || flatOn(one))) fixed.add(i); }); } else members.forEach((one, n) => {
     const sides: [Vec, (p: Vec) => number][] = [...(load.held === 'back' ? [[[0, 0, 1], (p: Vec) => deepest - p[2]] as [Vec, (p: Vec) => number]] : []), ...(load.held === 'left' || load.held === 'sides' ? [[[-1, 0, 0], (p: Vec) => p[0] - leftmost] as [Vec, (p: Vec) => number]] : []), ...(load.held === 'right' || load.held === 'sides' ? [[[1, 0, 0], (p: Vec) => rightmost - p[0]] as [Vec, (p: Vec) => number]] : [])];
     for (const i of lineOf.get(n)!) if (sides.some(([way, off]) => off(nodes[i]) - one.reach(way) < 3)) fixed.add(i);
   });
@@ -463,15 +481,20 @@ export function loadOf(drawing: Drawing, load: Load): Result {
 
   // What rests on the floor or a wall is let go where it would pull, and caught where it would go through, until neither happens.
   const plain = against.length ? K.slice() : K;
-  let holding = new Set(against.map((_, i) => i));
+  let holding = new Set(load.held === 'floor' ? against.map((_, i) => i) : []); // bolts hold it by themselves, so the wall is added where it is pressed, which settles far sooner
+  let pressed = holding; // what was pressing when it was last worked out
   let [byLoad, byOwn]: Float64Array[] = [new Float64Array(0), new Float64Array(0)];
-  for (let go = 0; go < 10; go += 1) {
+  let moved = 0;
+  for (let go = 0; go < 24; go += 1) {
+    pressed = holding;
     if (against.length) { if (go) K = plain.slice(); against.forEach(({ n, axis, grips }, i) => { if (holding.has(i) && !fixed.has(n)) for (let k = 0; k < 3; k += 1) if (k === axis || grips) { const d = place[n] * 6 + k; K[cell(d, d)] += big / 100; } }); }
     if (!factored(K, first, row)) return none(load.held === 'floor' && against.length ? 'It falls over. Bolt it down, or give it more depth.' : 'Part of this can move freely, so it would fold up. Join it, or add a brace.');
     [byLoad, byOwn] = [solve(spread_(force)), solve(spread_(own))];
     const now = new Set(against.flatMap(({ n, axis, way }, i) => ((byLoad[place[n] * 6 + axis] + byOwn[place[n] * 6 + axis]) * way > (holding.has(i) ? -1e-13 : 1e-7) ? [i] : [])));
     const changed = [...now].filter((i) => !holding.has(i)).length + [...holding].filter((i) => !now.has(i)).length;
-    if (changed <= (go < 3 ? 0 : against.length * 0.02)) break; // a point or two going back and forth makes no difference
+    const far = byLoad.reduce((most, x, i) => (i % 6 < 3 ? Math.max(most, Math.abs(x)) : most), 0);
+    if (!changed || (go > 2 && Math.abs(far - moved) < 0.001 * far)) break; // a point or two going back and forth makes no difference once nothing moves
+    moved = far;
     holding = now;
   }
 
@@ -481,6 +504,37 @@ export function loadOf(drawing: Drawing, load: Load): Result {
   beams.forEach((one) => runs.set(one.whole, (runs.get(one.whole) ?? 0) + one.long));
   const stress = beams.map((one, n) => (live[one.i] ? { one, a: inside(byLoad, n), b: inside(byOwn, n) } : null)).filter((item): item is NonNullable<typeof item> => item !== null);
   const boardUse = new Map<string, number>();
+  // What each two pieces do to each other, at every place they are joined.
+  const pulls: Pulls[] = [];
+  for (const { a, b, n, bit, beam } of between) {
+    if (!live[n]) continue;
+    const [load_, own_] = [byLoad, byOwn].map((x) => {
+      if (beam !== undefined) { const f = inside(x, beam); const { R } = all[beam]; return [0, 3].flatMap((k) => [0, 1, 2].map((i) => R.reduce((sum, axis, j) => sum + axis[i] * f[k + j], 0))) as Six; }
+      const { n: on, K: k } = bits[bit!];
+      const u = on.flatMap((node) => [0, 1, 2, 3, 4, 5].map((d) => x[place[node] * 6 + d]));
+      return [0, 1, 2, 3, 4, 5].map((r) => u.reduce((sum, one, c) => sum + k[r * u.length + c] * one, 0)) as Six;
+    });
+    let one = pulls.find((each) => (each.a === a && each.b === b) || (each.a === b && each.b === a));
+    if (!one) { const slim = [a, b].flatMap((id) => members.filter((each) => each.id === id)).sort((p, q) => p.shape.A - q.shape.A)[0]; one = { a, b, list: [], ...(slim && size(slim.shape.U) > 0.5 && size(slim.shape.V) > 0.5 ? { round: { U: slim.shape.U, V: slim.shape.V, w: slim.shape.cz, h: slim.shape.cy } } : {}) }; pulls.push(one); }
+    const way = one.a === a ? 1 : -1;
+    one.list.push({ p: nodes[n], load: load_.map((x) => x * way) as Six, own: own_.map((x) => x * way) as Six });
+  }
+  // What each bolt through a hole has to hold. Pressed against a wall, it only holds what pulls away from it.
+  const out: Vec | null = { back: [0, 0, 1], left: [-1, 0, 0], right: [1, 0, 0], bolted: [0, -1, 0] }[load.held as string] as Vec ?? null;
+  const anchors = [...bolted].flatMap(([one, list]) => {
+    const c = list[0].p;
+    const pushes = new Set([...pressed].map((i) => against[i].n));
+    const [F, M] = one.nodes.reduce<[Vec, Vec]>(([f, m], n) => {
+      if (!live[n] || !(fixed.has(n) || pushes.has(n))) return [f, m];
+      const R = [0, 1, 2].map((k) => (fixed.has(n) ? -big : k === against.find((each) => each.n === n)!.axis ? -big / 100 : 0) * (byLoad[place[n] * 6 + k] + byOwn[place[n] * 6 + k])) as Vec;
+      return [plus(f, R), plus(m, cross(minus(nodes[n], c), R))];
+    }, [[0, 0, 0], [0, 0, 0]]);
+    const N = out && Math.abs(dot(out, one.N)) > 0.9 ? out : dot(F, one.N) < 0 ? scaled(one.N, -1) : one.N;
+    const span = [one.U, one.V].map((i) => { const at_ = one.rings[0].map((p) => dot(spotOn(one, p), i)); return { i, lo: Math.min(...at_), hi: Math.max(...at_) }; });
+    const { pulls: pull, sides } = shared(list.map(({ p }) => p), { F, M }, c, N, -1, span);
+    return list.map(({ r }, k) => ({ pull: pull[k], d: boltHolding(pull[k], sides[k], r * 2 + 0.01) }));
+  });
+  const chosen = checkJoints(drawing, drawing.joints ?? {}, pulls);
   // Each corner of a plate takes the average of the triangles round it.
   const spots = patches.map((one) => ({ one, allow: rulesOf(one.m).allow * one.solid, a: one.at.map((): Six => [0, 0, 0, 0, 0, 0]), b: one.at.map((): Six => [0, 0, 0, 0, 0, 0]), w: one.at.map(() => 0) }));
   const flatPull: Six[] = [];
@@ -503,6 +557,7 @@ export function loadOf(drawing: Drawing, load: Load): Result {
   const working = (k: number) => {
     const use: Record<string, number> = Object.fromEntries([...boardUse].map(([id, n]) => [id, n * k]));
     for (const one of spots) for (let n = 0; n < one.a.length; n += 1) { const now = hardAt(one, n, k); if (!(use[one.one.id] >= now)) use[one.one.id] = now; }
+    for (const one of chosen.list) use[`joint:${one.key}`] = one.use(k);
     if (buckle) use[buckle.id] = Math.max(use[buckle.id] ?? 0, buckle.use * k);
     for (const { one, a, b } of stress) {
       const { A, Iy, Iz, J, cy, cz } = one.shape;
@@ -547,7 +602,7 @@ export function loadOf(drawing: Drawing, load: Load): Result {
   // A foot that pulls up would leave the floor.
   let tips = false;
   if (load.held === 'floor') { const lift = new Map<number, number>([...fixed].map((n) => { const s = place[n] * 6 + 1; return [n, -(byLoad[s] + byOwn[s]) * big]; })); const total_ = [...lift.values()].reduce((a, b) => a + Math.abs(b), 0); tips = [...clumped(lift, nodes)].some((f) => f < -0.02 * total_); }
-  return { use, worst: worst ? { id: worst[0], use: worst[1] } : null, sag, sagOk: sag <= slack, most: load.kg * Math.max(0, Math.min(low, steady, (slack - sagOwn) / (sagLoad || 1e-9))), tips, ...(buckle && worst && worst[0] === buckle.id && buckle.use > worst[1] * 0.98 ? { buckles: true } : {}), ...(spots.length ? { skin: spots.map((one) => ({ id: one.one.id, at: one.one.nodes.flatMap((n) => nodes[n]), use: one.a.map((_, n) => hardAt(one, n, 1)) })) } : {}), ...(adrift.length && adrift.length === members.length ? { why: 'Nothing here is held up.' } : {}) };
+  return { use, worst: worst ? { id: worst[0], use: worst[1] } : null, sag, sagOk: sag <= slack, most: load.kg * Math.max(0, Math.min(low, steady, (slack - sagOwn) / (sagLoad || 1e-9))), tips, pulls, ...(anchors.length ? { bolts: { d: anchors.some((one) => one.d === null) ? null : Math.max(...anchors.map((one) => one.d!)), pull: Math.max(...anchors.map((one) => one.pull)) } } : {}), ...(chosen.weld ? { weld: chosen.weld } : {}), ...(chosen.list.length ? { held: chosen.list.map(({ key }) => ({ key, use: use[`joint:${key}`] })).sort((a, b) => b.use - a.use) } : {}), ...(buckle && worst && worst[0] === buckle.id && buckle.use > worst[1] * 0.98 ? { buckles: true } : {}), ...(spots.length ? { skin: spots.map((one) => ({ id: one.one.id, at: one.one.nodes.flatMap((n) => nodes[n]), use: one.a.map((_, n) => hardAt(one, n, 1)) })) } : {}), ...(adrift.length && adrift.length === members.length ? { why: 'Nothing here is held up.' } : {}) };
 }
 const flatOn = (one: Member) => Math.abs(one.pts[0][1] - one.pts[1][1]) < 1;
 const ends = (one: Member, p: Vec) => [one.pts[0], one.pts[one.pts.length - 1]].some((q) => size(minus(p, q)) < 5);

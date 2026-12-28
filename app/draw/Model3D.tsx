@@ -377,7 +377,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
       }
       for (const child of model.children) if (child instanceof THREE.Mesh && !child.userData.inside) looks.of(child.userData.solid as Solid, look.picked.includes(child.userData.piece as string), Boolean(look.plain)); // made before the knife is set on them
       // Coloured by how hard each piece works, once a load is on it.
-      const warmth = (child: Three.Object3D) => (look.heat ? looks.heat(look.heat[child.userData.piece as string] ?? null) : null);
+      const warmth = (child: Three.Object3D) => (look.heat ? looks.heat(look.heat[child.userData.fixed ? `joint:${(child.userData.solid as Solid).joint}` : child.userData.piece as string] ?? null) : null);
       for (const child of model.children) if (look.heat && child instanceof THREE.Mesh && !child.userData.inside) warmth(child);
       // A plate has its colours laid over it, as they change from place to place.
       if (!same || warmOf !== look.skin) {
