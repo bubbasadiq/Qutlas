@@ -1,9 +1,8 @@
 // A drawing, or a plain cut list, as the parts a workshop makes and what is measured on each.
 import type { Check, Plan } from '../record.ts';
-import { quoteOrder, type CutLine } from '../steel.ts';
+import { describe, lineErrors, without, type CutLine } from '../steel.ts';
 import type { Piece } from './job.ts';
 import { bodyOf } from './body.ts';
-import { without } from './basket.ts';
 import { draw, findModel, type Drawing } from './models.ts';
 import { jobRows } from './pack.ts';
 import { cutBy } from './shop.ts';
@@ -44,10 +43,10 @@ export function plansOf(drawing: Drawing): Plan[] {
   });
 }
 export function plansOfLines(lines: CutLine[]): Plan[] {
-  const quoted = quoteOrder(lines, { primer: false, delivery: 'collect', shared: true }, new Date()).lines;
-  return lines.flatMap((line, i): Plan[] => {
+  return lines.flatMap((line): Plan[] => {
     if (line.type === 'joining') return [];
-    const about = { name: quoted[i]?.title ?? 'Part', material: 'steel' as Stuff, size: quoted[i]?.detail ?? '', n: line.quantity };
+    const said = lineErrors(line).length ? null : describe(line);
+    const about = { name: said?.title ?? 'Part', material: 'steel' as Stuff, size: said?.detail ?? '', n: line.quantity };
     if (line.type === 'length') return [{ ...about, t: Number(line.sectionId.split('x').pop()) || undefined, steps: ['Cut to length', ...(line.holes ? ['Drill'] : [])], checks: [{ key: 'length', want: line.length, give: giveOf('steel', line.length) }] }];
     const round = line.shape === 'disc';
     return [{ ...about, t: line.thickness, steps: ['Cut', ...(line.bends ? [`Fold ${line.bends === 1 ? 'once' : `${line.bends} times`}`] : [])], checks: [

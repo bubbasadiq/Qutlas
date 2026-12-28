@@ -15,6 +15,7 @@ export type Env = {
   MAIL_A_DAY?: string; // what the email plan allows. Empty or 0: no limit
   MAIL_URL?: string; // for tests only
   PAYSTACK_URL?: string; // for tests only
+  ONLINE_PRICES?: string; // 'on' to price and take payment for steel by itself. Until then every design is priced by the team
   SITE_URL?: string;
   ALLOWED_ORIGINS?: string; // comma separated
   WHATSAPP_NUMBER?: string;

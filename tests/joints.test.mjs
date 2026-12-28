@@ -10,7 +10,7 @@ import { draw, findModel, startSizes } from '../app/lib/draw/models.ts';
 import { put } from '../app/lib/draw/more.ts';
 import { costCheck, orderText, parseOrder } from '../app/lib/steel-order.ts';
 import { steelRates } from '../app/lib/steel-rates.ts';
-import { joiningCharge, quoteOrder } from '../app/lib/steel.ts';
+import { joiningCharge, quoteOrder } from '../app/lib/steel-price.ts';
 
 await loadKernel();
 const own = findModel('own');

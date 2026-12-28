@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { cutListFor, designProblems, parseDesignRequest, runDesign } from '../server/src/design.ts';
 import { handle } from '../server/src/app.ts';
-import { quoteOrder } from '../app/lib/steel.ts';
+import { quoteOrder } from '../app/lib/steel-price.ts';
 
 // A simple gate leaf, 3000 x 2000, frame in 50x50 tube, 5 vertical infill bars in 20x20 tube.
 const gate = {

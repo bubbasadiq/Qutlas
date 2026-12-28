@@ -1,7 +1,15 @@
 # Qutlas order server
 
-Prices steel orders itself, writes each one in the order book, starts Paystack payments for that exact amount, confirms them
-with Paystack, and takes in the site's forms with their files. Nothing waits on an email: they queue and go out five a second.
+Takes in every request with its files and keeps the part record. Nothing waits on an email: they queue and go out five a second.
+
+## Prices
+
+Every design is priced by the team. The site shows no price for any material. When a request has steel in it that can be cut from a
+list, its page under `/orders` shows our own guide price, worked out from `app/lib/steel-rates.ts`. That price is never put in an
+email, and the rates are never in the site's own code: the site build stops if they are.
+
+The server can still price steel and take the payment by itself. That is for the next stage: set `ONLINE_PRICES` to `"on"` in
+`wrangler.toml`. Payments started before it was switched off still come in and are still confirmed.
 
 ## See the orders
 

@@ -5,10 +5,9 @@ import { shift } from '../lib/draw/edit';
 import { fixings, processes, runs, waysToJoin, whyNot, type FixingId, type Kind, type Run } from '../lib/draw/fixings';
 import { calledIn, fitted, strainOf } from '../lib/draw/holding';
 import type { Result } from '../lib/draw/load';
-import { manyFor, pairsIn, planJoints, sizeFor } from '../lib/draw/joinery';
+import { manyFor, pairsIn, sizeFor } from '../lib/draw/joinery';
 import type { Drawing, Edits } from '../lib/draw/models';
 import { newKeyIn, put, type Fix } from '../lib/draw/more';
-import { formatNaira, joiningCharge } from '../lib/steel';
 import { Field } from '../request/parts';
 import Dialog from './Dialog';
 import JointPicture from './JointPicture';
@@ -44,7 +43,7 @@ export default function Join({ drawing, edits, ids, start, pulls, change, onClos
   const here = Object.entries(joints ?? {}).filter(([, one]) => pairs.some((pair) => [one.a, one.b].every((id) => id === pair.a || id === pair.b)));
   const pick = (id: FixingId) => { setHow(id); setSet(id === from?.how ? from : { run: set.run, by: set.by }); };
   const move = () => { const { shift: by } = meets[0]; change(shift(edits, [pairs[0].b], 'front', ...(by.map((n) => Math.round(n * 100) / 100) as [number, number, number])), apart ? 'Brought them together' : 'Let one into the other'); };
-  // The drawing with these joints in it, and what they add to the price.
+  // The drawing with these joints in it.
   const made = (): Edits | null => {
     if (!how || !fixing || !first) return null;
     return fit.reduce((next, pair) => {
@@ -58,8 +57,6 @@ export default function Join({ drawing, edits, ids, start, pulls, change, onClos
     }, edits);
   };
   const ready = made();
-  const charge = ready && planJoints(drawing, Object.fromEntries(Object.entries(ready.more?.joints ?? {}).filter(([key, one]) => one !== joints?.[key]))).charge;
-  const price = charge && !charge.other ? joiningCharge(charge) : 0;
   // With a load on, how hard the joint would work, and what would hold if this does not.
   const chosen = ready && pulls ? Object.values(ready.more?.joints ?? {}).filter((one) => one.how === how && fit.some((pair) => [one.a, one.b].every((id) => id === pair.a || id === pair.b))) : [];
   const works = chosen.map((one) => ({ one, use: strainOf(drawing, one, pulls) })).filter((each): each is { one: Fix; use: number } => each.use !== null).sort((a, b) => b.use - a.use)[0];
@@ -91,7 +88,6 @@ export default function Join({ drawing, edits, ids, start, pulls, change, onClos
             </div>}
             {first && pairs.length > 1 && fit.length < pairs.length && <p>Suits {fit.length} of the {pairs.length} places. The rest are left as they are.</p>}
             {works && <div className="joint-gap"><span role="status">{works.use > 1 ? 'Too weak for the load' : 'Holds the load'}, {works.use > 9.99 ? 'far over' : `${Math.round(works.use * 100)}% used`}.</span>{better && <button type="button" className="secondary-button" onClick={() => setSet({ ...set, size: better.size, n: better.n, run: better.run })}>Use {[fixing.size === 'M' ? `M${better.size}` : better.size ? `${better.size}mm` : '', fixing.many ? `${better.n} of them` : better.run && better.run !== works.one.run ? runs[better.run].toLowerCase() : ''].filter(Boolean).join(', ')}</button>}</div>}
-            {first && <p className="joint-price">{price ? `${formatNaira(price)}, VAT included.` : 'We price this one.'}</p>}
             <button type="button" className="primary-button" disabled={!first} onClick={join}>{from ? 'Change it' : fit.length > 1 ? `Join ${fit.length} places` : 'Join them'}</button>
           </div>
         )}

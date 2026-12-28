@@ -9,7 +9,6 @@ GitHub keeps the code. Cloudflare builds it and serves it, using `wrangler.toml`
 - Production branch: `main`
 - Build variables:
   - `NEXT_PUBLIC_SHOPIFY_STOREFRONT_ACCESS_TOKEN`: the public token
-  - `NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY`: the public key, starting `pk_live_`
 - The other settings are in `.env.production`.
 
 ## Shop refresh

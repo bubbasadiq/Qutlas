@@ -1,5 +1,5 @@
 // What a drawing can be made of, what each material is good for, and what cannot be done to it.
-// Weights are ordinary published densities, rounded. Only mild steel is priced on the page. Everything else is priced by the team.
+// Weights are ordinary published densities, rounded.
 import { sheetGauges } from '../steel.ts';
 import type { Material } from './job.ts';
 

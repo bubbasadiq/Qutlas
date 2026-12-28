@@ -1,5 +1,5 @@
-// The Qutlas order server. It prices steel orders itself, writes every order in the order book, starts Paystack
-// payments for that exact amount, confirms them with Paystack, and takes in forms with their files.
+// The Qutlas order server. It takes in every request with its files, works out our own guide price for the steel in it, and
+// keeps the part record. It can also price and take payment by itself, once ONLINE_PRICES is on.
 import { canOrder, costCheck, orderText, parseOrder, quoteOrder } from '../../app/lib/steel-order.ts';
 import { parseDesignRequest, runDesign, type ModelCall } from './design.ts';
 import { bookOf, paystack, Problem, verifyPayment, type Env } from './env.ts';
@@ -38,6 +38,9 @@ function sameText(a: string, b: string) {
 }
 
 // Routes
+
+// Switched off while every design is priced by the team. Payments already on their way still come in.
+const pricesItself = (env: Env) => env.ONLINE_PRICES === 'on';
 
 async function createSteelOrder(request: Request, env: Env) {
   await notTooFast(env.ORDER_LIMIT, request);
@@ -149,8 +152,9 @@ export async function handle(request: Request, env: Env): Promise<Response> {
 
   try {
     if (request.method === 'GET' && url.pathname === '/api/health') {
-      return json({ ok: true, payments: Boolean(env.PAYSTACK_SECRET_KEY), email: Boolean(env.RESEND_API_KEY && env.FROM_EMAIL), design: Boolean(env.ANTHROPIC_API_KEY) }, 200, cors);
+      return json({ ok: true, payments: Boolean(env.PAYSTACK_SECRET_KEY), email: Boolean(env.RESEND_API_KEY && env.FROM_EMAIL), design: Boolean(env.ANTHROPIC_API_KEY) && pricesItself(env) }, 200, cors);
     }
+    if (request.method === 'POST' && ['/api/design', '/api/steel/orders'].includes(url.pathname) && !pricesItself(env)) throw new Problem(409, 'We price every design ourselves now. Refresh the page and press Send for price.');
     if (request.method === 'POST' && url.pathname === '/api/design') return withCors(await design(request, env), cors);
     if (request.method === 'POST' && url.pathname === '/api/paystack/webhook') return await paystackWebhook(request, env);
     if (request.method === 'POST' && url.pathname === '/api/steel/orders') return withCors(await createSteelOrder(request, env), cors);

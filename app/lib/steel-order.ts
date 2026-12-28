@@ -1,7 +1,9 @@
-// How a steel order is described in emails, receipts and WhatsApp. Shared by the site and the order server,
-// so both always say the same thing.
-import { formatDay, formatNaira, quoteOrder, type CutLine, type LengthLine, type OrderOptions, type OrderQuote, type SheetLine } from './steel.ts';
+// How a steel order is described in emails, receipts and WhatsApp. Only the order server uses it.
+import type { CutLine, LengthLine, SheetLine } from './steel.ts';
+import { formatDay, formatNaira, quoteOrder, type OrderOptions, type OrderQuote } from './steel-price.ts';
 import { steelRates } from './steel-rates.ts';
+
+const str = (value: unknown, max: number) => typeof value === 'string' && value.length <= max;
 
 export type Customer = { name: string; email: string; phone: string; address: string; notes: string };
 
@@ -44,13 +46,10 @@ export function canOrder(order: OrderQuote, lineCount: number) {
   return lineCount > 0 && !order.belowMinimum && order.delivery !== null && order.errors.length === 0;
 }
 
-// Checks a cut list sent from a browser before it is priced. Returns null when anything is malformed.
-export function parseOrder(body: unknown): { lines: CutLine[]; options: OrderOptions; customer: Customer } | null {
-  if (!body || typeof body !== 'object') return null;
-  const { lines, options, customer } = body as Record<string, unknown>;
+// Checks a cut list sent from a browser. Returns null when anything is malformed.
+export function parseLines(lines: unknown): CutLine[] | null {
   if (!Array.isArray(lines) || lines.length < 1 || lines.length > 60) return null;
   const num = (value: unknown, min: number, max: number) => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
-  const str = (value: unknown, max: number) => typeof value === 'string' && value.length <= max;
   const clean: CutLine[] = [];
   for (const raw of lines as Record<string, unknown>[]) {
     if (!raw || typeof raw !== 'object') return null;
@@ -69,6 +68,13 @@ export function parseOrder(body: unknown): { lines: CutLine[]; options: OrderOpt
       clean.push({ type: 'joining', weld: raw.weld as number, rivets: raw.rivets as number, holes: raw.holes as number, wood: raw.wood as number, quantity: 1 });
     } else return null;
   }
+  return clean;
+}
+export function parseOrder(body: unknown): { lines: CutLine[]; options: OrderOptions; customer: Customer } | null {
+  if (!body || typeof body !== 'object') return null;
+  const { lines, options, customer } = body as Record<string, unknown>;
+  const clean = parseLines(lines);
+  if (!clean) return null;
   const o = options as Record<string, unknown> | undefined;
   if (!o || typeof o.primer !== 'boolean' || !['collect', 'abuja'].includes(o.delivery as string) || !['boolean', 'undefined'].includes(typeof o.shared)) return null;
   const c = customer as Record<string, unknown> | undefined;
@@ -77,6 +83,15 @@ export function parseOrder(body: unknown): { lines: CutLine[]; options: OrderOpt
   if (!person.name || !/^\S+@\S+\.\S+$/.test(person.email) || person.phone.replace(/\D/g, '').length < 10) return null;
   if (o.delivery === 'abuja' && !person.address) return null;
   return { lines: clean, options: { primer: o.primer as boolean, delivery: o.delivery as OrderOptions['delivery'], shared: Boolean(o.shared) }, customer: person };
+}
+
+// What we think the steel in a request comes to, to start the team's own price from. It is kept on the orders page and is never
+// put in an email, since a reply would carry it to the customer.
+export function guideFor(lines: CutLine[], now = new Date()): string {
+  const options: OrderOptions = { primer: false, delivery: 'collect', shared: true };
+  const order = quoteOrder(lines, options, now);
+  if (order.errors.length || !order.lines.length) return '';
+  return `Steel only, before delivery, primer and anything else in the drawing.\n${order.lines.map((line, i) => `${i + 1}. ${line.title}: ${line.detail}. ${eachPrice(line) ? `${eachPrice(line)}, ` : ''}${formatNaira(line.charged)}`).join('\n')}\nGuide price: ${formatNaira(order.total)}, including VAT\n\n${costCheck(order)}`;
 }
 
 export { quoteOrder };

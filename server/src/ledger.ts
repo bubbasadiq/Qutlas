@@ -1,6 +1,6 @@
 // The order book. Every order and request is written here first and nothing waits on an email: emails queue here and go out
 // as fast as the mail service allows, the ones about money before the rest.
-import { formatNaira } from '../../app/lib/steel.ts';
+import { formatNaira } from '../../app/lib/steel-price.ts';
 import type { Customer } from '../../app/lib/steel-order.ts';
 import { makeReference } from '../../app/lib/reference.ts';
 import { sendMail, verifyPayment, type Env, type Mail, type Sent, type Verified } from './env.ts';
@@ -9,7 +9,7 @@ type Value = string | number | null;
 type Row = Record<string, Value>;
 export type Store = { all: (query: string, ...values: Value[]) => Row[]; atomic: <T>(work: () => T) => T; wake: (at: number) => void };
 export type NewOrder = { customer: Customer; delivery: string; total: number; summary: string; cost: string; paying: boolean; print: string; lines: string }; // lines: the cut list itself, for the part record
-export type Request_ = { reference: string; kind: string; subject: string; replyTo: string; name: string; text: string; files: string[]; parcel: string };
+export type Request_ = { reference: string; kind: string; subject: string; replyTo: string; name: string; text: string; files: string[]; parcel: string; lines?: string; cost?: string }; // cost: our guide price, for us only
 export type Listed = { ref: string; at: number; kind: 'order' | 'request'; state: string; name: string; phone: string; email: string; total: number; subject: string; done: number };
 export type Whole = Listed & { address: string; notes: string; summary: string; cost: string; paid: number; files: string[]; parcel: string; lines?: string };
 
@@ -50,6 +50,7 @@ export class Ledger {
       'facts (key TEXT PRIMARY KEY, value TEXT)',
     ]) store.all(`CREATE TABLE IF NOT EXISTS ${table}`);
     if (!store.all("SELECT 1 FROM pragma_table_info('orders') WHERE name = 'lines'").length) store.all("ALTER TABLE orders ADD COLUMN lines TEXT DEFAULT ''"); // added after the first orders came in
+    for (const column of ['lines', 'cost']) if (!store.all("SELECT 1 FROM pragma_table_info('requests') WHERE name = ?", column).length) store.all(`ALTER TABLE requests ADD COLUMN ${column} TEXT DEFAULT ''`);
     store.all('CREATE INDEX IF NOT EXISTS by_due ON orders (due)');
     store.all('CREATE INDEX IF NOT EXISTS by_time ON orders (at)');
     store.all('CREATE INDEX IF NOT EXISTS by_print ON orders (print)');
@@ -116,7 +117,7 @@ export class Ledger {
   addRequest(one: Request_) {
     this.store.atomic(() => {
       if (this.store.all('SELECT 1 FROM requests WHERE ref = ?', one.reference).length) return;
-      this.store.all('INSERT INTO requests VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)', one.reference, this.clock(), one.kind, one.subject, one.replyTo, one.name, one.text, JSON.stringify(one.files), one.parcel);
+      this.store.all('INSERT INTO requests VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)', one.reference, this.clock(), one.kind, one.subject, one.replyTo, one.name, one.text, JSON.stringify(one.files), one.parcel, one.lines ?? '', one.cost ?? '');
       this.queue(1, `ask-${one.reference}`, { to: this.ops, replyTo: one.replyTo || undefined, subject: one.subject, text: one.text }, one.files.length ? one.parcel : '');
       if (one.replyTo) { const { subject, text } = receipts[one.kind](one.reference, one.name); this.queue(2, `had-${one.reference}`, { to: one.replyTo, replyTo: this.ops, subject, text: `${text}\n\n${whatsapp(this.env)}\n\nQutlas` }); }
     });

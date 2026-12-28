@@ -40,7 +40,7 @@ export default function SiteFooter({ brands }: { brands: NavBrand[] }) {
           <a href={`mailto:${businessEmail}`}>Contact us</a>
         </nav>
       </div>
-      <p className="footer-legal">© {new Date().getFullYear()} Ladja Steel Limited. Prices in naira and include 7.5% VAT.</p>
+      <p className="footer-legal">© {new Date().getFullYear()} Ladja Steel Limited. Shop prices are in naira and include 7.5% VAT.</p>
     </footer>
   );
 }

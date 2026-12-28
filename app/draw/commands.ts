@@ -336,7 +336,7 @@ export function commands(kit: Kit): Command[] {
   return out;
 }
 
-const sectionPicks = (go: (section: string) => void) => Object.values(kinds).flatMap(({ sizes }) => sizes.map((id) => { const profile = profileOf(id)!; return { words: profile.name, hint: profile.priced ? undefined : 'We price it', run: () => go(id) }; }));
+const sectionPicks = (go: (section: string) => void) => Object.values(kinds).flatMap(({ sizes }) => sizes.map((id) => { const profile = profileOf(id)!; return { words: profile.name, run: () => go(id) }; }));
 const madePicks = (kit: Kit) => { const part = kit.drawing.parts.find((one) => one.id === kit.ids[0]); const bar = part && part.kind !== 'board'; const list = (Object.keys(stuff) as Stuff[]).filter((id) => !bar || stuff[id].bars); return [...list.filter((id) => woods.includes(id) || !bar || stuff[id].bars)].map((id) => ({ words: stuff[id].name, colour: stuff[id].look.color, run: () => makeOf(kit, id) })); };
 const finishPicks = (kit: Kit) => { const now = kit.edits.more?.looks?.[kit.ids[0] ?? 'all']; return (Object.keys(finishes) as Finish[]).map((f) => ({ words: finishes[f].name, run: () => paint(kit, { f, ...(finishes[f].colour ? { c: now?.c ?? (f === 'stained' ? '#6e2f22' : '#17181c') } : {}) }) })); };
 // A bar as one with a section of its own, whoever made it.

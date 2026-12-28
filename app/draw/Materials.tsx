@@ -26,7 +26,7 @@ export default function Materials({ model, sizes, edits, groups, onUse, onClose 
               <li key={id}><button type="button" aria-pressed={on} onClick={() => onUse(group, id)}>
                 <span className="draw-swatch" style={{ background: `linear-gradient(135deg, ${facts.tones[0]} 0 38%, ${facts.tones[1]} 38% 68%, ${facts.tones[2]} 68%)` }} aria-hidden="true" />
                 <span><strong>{facts.name}</strong>{facts.use}<i>{facts.can.join(', ')}</i></span>
-                <b>{weightOf(kg)}<i>{id === 'steel' ? 'Priced now' : 'We price it'}</i></b>
+                <b>{weightOf(kg)}</b>
               </button>{on && <MaterialRules id={id} />}</li>
             );
           })}</ul>

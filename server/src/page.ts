@@ -1,5 +1,5 @@
 // The orders page, for whoever reads the orders inbox. Plain pages, no scripts.
-import { formatNaira } from '../../app/lib/steel.ts';
+import { formatNaira } from '../../app/lib/steel-price.ts';
 import { bookOf, type Env } from './env.ts';
 import type { Listed, Whole } from './ledger.ts';
 
@@ -31,7 +31,7 @@ function detail(one: Whole, site: string) {
   return page(one.ref, `<p><a href="/orders">All orders</a></p><h1>${safe(one.name || one.ref)}</h1>
 <p>${safe(one.ref)}, ${safe(when(one.at))}${one.kind === 'order' ? `<br><strong${one.state === 'check' ? ' class="bad"' : ''}>${safe(states[one.state])}, ${safe(formatNaira(one.total / 100))}</strong>${one.state === 'check' ? ` but ${safe(formatNaira(one.paid / 100))} came in. Do not cut.` : ''}` : `<br>${safe(one.subject)}`}</p>
 ${lines.filter(([, value]) => value).map(([key, value]) => `<p><span class="quiet">${key}</span><br>${safe(value)}</p>`).join('')}
-<h2>${one.kind === 'order' ? 'Cut list' : 'What they sent'}</h2><pre>${safe(one.summary)}</pre>${one.cost ? `<h2>Cost check</h2><pre>${safe(one.cost)}</pre>` : ''}
+<h2>${one.kind === 'order' ? 'Cut list' : 'What they sent'}</h2><pre>${safe(one.summary)}</pre>${one.cost ? `<h2>${one.kind === 'order' ? 'Cost check' : 'Our guide price, not for the customer'}</h2><pre>${safe(one.cost)}</pre>` : ''}
 ${one.files.length ? `<h2>Files</h2><ul>${one.files.map((name, n) => `<li><a href="/orders/${safe(one.ref)}/file/${n}">${safe(name)}</a></li>`).join('')}</ul>` : ''}
 ${one.state === 'paid' || (one.kind === 'request' && one.ref.startsWith('Q')) ? `<p class="foot"><a href="${safe(site)}/record/#${safe(one.ref)}">Make its parts</a></p>` : ''}
 <form class="foot" method="post" action="/orders/${safe(one.ref)}/${one.done ? 'open' : 'done'}"><button class="${one.done ? 'soft' : ''}">${one.done ? 'Put it back' : 'Mark as done'}</button></form>`);

@@ -55,7 +55,7 @@ export default function CheckFile({ file, onClose }: { file: File; onClose: () =
         <p role="status">{size}mm. {found.gaps ? `It had ${found.gaps} ${found.gaps === 1 ? 'gap' : 'gaps'}. We closed ${found.gaps === 1 ? 'it' : 'them'}.` : found.parts.length > 1 ? `${found.parts.length} closed solids.` : 'It is one closed solid.'}</p>
         <table className="draw-weights"><tbody>{Object.values(stuff).map((one) => <tr key={one.name}><th scope="row">{one.name}</th><td>{weightOf((found.cm3 * one.kgPerM3) / 1e6)}</td></tr>)}</tbody></table>
         <div className="draw-dialog-acts">
-          <Link className="primary-button" href={`/project?brief=${encodeURIComponent(`${name}, ${size}mm. I have a 3D file to send.`)}`}>Get a price</Link>
+          <Link className="primary-button" href={`/project?brief=${encodeURIComponent(`${name}, ${size}mm. I have a 3D file to send.`)}`}>Send for price</Link>
           <button type="button" className="secondary-button" onClick={() => save(`${name} ${found.gaps ? 'closed' : 'checked'}.stl`, whole(), 'model/stl')}>{step ? 'Save it for 3D print' : `Save the ${found.gaps ? 'closed' : 'checked'} file`}</button>
         </div>
       </>}

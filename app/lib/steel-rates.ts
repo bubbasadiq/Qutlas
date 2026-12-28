@@ -1,4 +1,4 @@
-// Qutlas steel rate sheet. Every price on /materials/steel is worked out from this file.
+// Qutlas steel rate sheet. The order server works out our own guide price for each request from this file. No price is shown on the site: the team sends it.
 // All money is in naira, before VAT. Change a number here, push to main, and the site reprices itself.
 //
 // How Qutlas works today, and what this file assumes:
@@ -9,6 +9,8 @@
 //
 // STARTING RATES: material costs come from Nigerian market listings in December 2026 (Jiji, Finelib, NaijaSabi).
 // Machine, transport and handling figures are estimates. Confirm or correct every one before launch.
+
+import { maxBendLength, maxBendThickness, stock } from './steel.ts';
 
 export const steelRates = {
   updated: '2026-12-27', // shown to customers as the date prices were set; change it whenever you update rates
@@ -65,8 +67,8 @@ export const steelRates = {
     { upTo: 3, rate: 500 },
     { upTo: 6, rate: 1000 },
   ],
-  maxBendThickness: 6, // mm
-  maxBendLength: 2500, // mm, longest edge the press brake can bend
+  maxBendThickness,
+  maxBendLength,
 
   // Joining, set by Bubba on 27 December 2026. These are what the customer pays before VAT. No contingency or margin goes on top.
   joining: { weldPerMetre: 200, perRivet: 150, perBoltHole: 150, perWoodJoint: 150 },
@@ -90,14 +92,7 @@ export const steelRates = {
     { upToKg: 1000, fee: 35000 },
   ],
 
-  stock: {
-    sheet: { width: 1220, length: 2440 }, // mm, standard 8 x 4 ft sheet
-    sheetBuyStep: 4, // sheet is charged in quarter sheets (1220 x 610mm)
-    barLength: 6000, // mm, lengths are bought and charged whole
-    kerf: 3, // mm lost in each saw cut
-    nestAllowance: 0.15, // spacing between parts on the sheet
-    cutTolerance: 1.5, // mm a part may finish under size, so half a sheet can still be cut from a sheet
-  },
+  stock,
 
   // Lead time, in working days and minutes of machine time.
   days: { sourcing: 1, perMachine: 1, buffer: 1, primer: 1, delivery: 1 },
