@@ -33,6 +33,7 @@ export default function Model3D({ drawing, name, shape, picked, apart, slice, pl
   const pills = useRef<(HTMLButtonElement | null)[]>([]);
   const told = useRef({ onPick, onEdit, onMenu, onMoved });
   const [ready, setReady] = useState(false);
+  const [again, setAgain] = useState(0); // set up once more, after the device took its graphics memory back
   const [pulling, setPulling] = useState(-1);
   const [kernel, setKernel] = useState(kernelReady);
   const cuts = drawing.solids.some((solid) => solid.bites?.length || solid.ease || solid.less?.length || solid.more?.length || solid.only?.length);
@@ -42,11 +43,14 @@ export default function Model3D({ drawing, name, shape, picked, apart, slice, pl
   useEffect(() => {
     let gone = false;
     const element = holder.current!;
+    let wait = 0;
+    const lost = () => { setReady(false); if (again < 8) wait = window.setTimeout(() => setAgain(again + 1), 400); }; // phones do this when you look at another app
+    element.addEventListener('webglcontextlost', lost, true);
     Promise.all([import('three'), import('three/examples/jsm/controls/OrbitControls.js'), import('three/examples/jsm/environments/RoomEnvironment.js'), import('three/examples/jsm/controls/TransformControls.js')])
       .then(([THREE, { OrbitControls }, { RoomEnvironment }, { TransformControls }]) => { if (!gone) { stage.current = setUp(THREE, OrbitControls, RoomEnvironment, element, () => pills.current, TransformControls, told); if (view3) view3.current = stage.current.view; setReady(true); } })
       .catch(() => {}); // no WebGL: the picture stays
-    return () => { gone = true; stage.current?.stop(); stage.current = null; if (view3) view3.current = null; };
-  }, [view3]);
+    return () => { gone = true; window.clearTimeout(wait); element.removeEventListener('webglcontextlost', lost, true); stage.current?.stop(); stage.current = null; if (view3) view3.current = null; };
+  }, [view3, again]);
 
   useEffect(() => { if (ready) stage.current?.show({ drawing, shape, picked, apart, slice, kernel, plain, hand, basis, swing, heat, skin }); }, [ready, drawing, shape, picked, apart, slice, kernel, plain, hand, basis, swing, heat, skin]);
 

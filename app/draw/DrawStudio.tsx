@@ -127,6 +127,19 @@ function arrive(text: string): Arrival {
 const addressNow = () => (typeof window === 'undefined' ? '' : (/part=|live=/.test(window.location.hash) ? window.location.hash : window.location.search).slice(1));
 
 const cold: Record<string, number> = {}; // a load is on, and nothing is known yet
+// What someone typed in the box before the rest of the page arrived.
+const typedEarly = () => (document.querySelector<HTMLInputElement>('#draw-words')?.value ?? '');
+// The box on its own, in the page from the first moment. It works on a slow line, and before anything else has loaded.
+export function AskFirst() {
+  return (
+    <div className="draw"><form className="draw-ask" action="/draw/">
+      <label htmlFor="draw-words" className="sr-only">Describe what you need</label>
+      <span className="draw-words"><input id="draw-words" name="brief" placeholder="Table for 200kg" autoComplete="off" enterKeyHint="go" required /></span>
+      <button type="submit" className="primary-button">Draw it</button>
+    </form><script dangerouslySetInnerHTML={{ __html: "if(location.hash.length>1||location.search)document.querySelector('.draw-ask').style.display='none'" }} /></div>
+  );
+}
+
 export default function DrawStudio() {
   const params = useSearchParams();
   const [brief] = useState(() => params.get('brief') ?? '');
@@ -138,7 +151,8 @@ export default function DrawStudio() {
   const [full, setFull] = useState(false); // this device has no room, or does not allow saving
   const [past, setPast] = useState<State[]>([]);
   const [ahead, setAhead] = useState<State[]>([]);
-  const [text, setText] = useState(first && first.kind !== 'drawn' ? brief : '');
+  const [text, setText] = useState(first && first.kind !== 'drawn' ? brief : typedEarly());
+  const [early] = useState(() => document.activeElement?.id === 'draw-words'); // already typing
   const [lost, setLost] = useState(first?.kind === 'unknown' ? brief : '');
   const [own, setOwn] = useState(false);
   const [wrong, setWrong] = useState('');
@@ -291,7 +305,7 @@ export default function DrawStudio() {
     <div className="draw" onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }} onDrop={(event) => { const file = [...event.dataTransfer.files].find((one) => /\.(qutlas|stl|step|stp|dxf|svg)$/i.test(one.name)); if (file) { event.preventDefault(); void openFile(file); } }}>
       {!spec && <form className="draw-ask" onSubmit={(event: FormEvent) => { event.preventDefault(); say(text.trim()); }}>
         <label htmlFor="draw-words" className="sr-only">Describe what you need</label>
-        <span className="draw-words"><input id="draw-words" value={text} onChange={(event) => setText(event.target.value)} placeholder="Table for 200kg" autoComplete="off" enterKeyHint="go" /><Speak onHeard={(said, done) => { setText(said); if (done) say(said.trim()); }} /></span>
+        <span className="draw-words"><input id="draw-words" autoFocus={early} value={text} onChange={(event) => setText(event.target.value)} placeholder="Table for 200kg" autoComplete="off" enterKeyHint="go" /><Speak onHeard={(said, done) => { setText(said); if (done) say(said.trim()); }} /></span>
         <button type="submit" className="primary-button">Draw it</button>
       </form>}
 

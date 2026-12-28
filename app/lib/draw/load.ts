@@ -156,9 +156,10 @@ export function loadOf(drawing: Drawing, load: Load): Result {
   const members = membersOf(drawing);
   const named = new Set(members.map((one) => one.id));
   const sheet = (part: Drawing['parts'][number]) => part.kind === 'form' && part.item?.type === 'form' && (part.item.form === 'fold' || part.item.form === 'tray');
-  const across = (id: string) => { const all = drawing.solids.filter((solid) => solid.part === id).map(reachOf); return Math.max(...[0, 1, 2].map((k) => Math.max(...all.map((one) => one.hi[k])) - Math.min(...all.map((one) => one.lo[k])))); };
+  const sidesOf = (id: string) => { const all = drawing.solids.filter((solid) => solid.part === id).map(reachOf); return [0, 1, 2].map((k) => Math.max(...all.map((one) => one.hi[k])) - Math.min(...all.map((one) => one.lo[k]))).sort((a, b) => b - a); };
+  const joining = (id: string) => { const [long, wide] = sidesOf(id); return long <= 420 || (wide <= 200 && long <= 1500); }; // small, or a long strip like the back of a row of hooks
   // Among bars, a deck is taken as strips between them, which is quick and careful. The plates that join things, and folded sheet, are worked out in full.
-  const plates = drawing.parts.filter((part) => !named.has(part.id) && (sheet(part) || (part.kind === 'board' && (!members.length || (across(part.id) <= 420 && isMetal((drawing.solids.find((solid) => solid.part === part.id)?.material ?? 'panel') as Stuff))))));
+  const plates = drawing.parts.filter((part) => !named.has(part.id) && (sheet(part) || (part.kind === 'board' && (!members.length || (joining(part.id) && isMetal((drawing.solids.find((solid) => solid.part === part.id)?.material ?? 'panel') as Stuff))))));
   const whole_ = new Set((members.length && plates.length > 24 ? plates.filter(sheet).slice(0, 12) : plates).map((part) => part.id));
   const { patches, folds } = patchesOf(drawing, (part) => whole_.has(part.id));
   if (!members.length && !patches.length) return none('A load works on bars, plates and folded sheet. There are none here.');
