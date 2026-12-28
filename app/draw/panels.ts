@@ -2,17 +2,17 @@
 import { useCallback, useState, useSyncExternalStore } from 'react';
 
 export type Side = 'left' | 'right';
-export type Layout = { left: number; right: number; showLeft: boolean; showRight: boolean };
+export type Layout = { left: number; right: number; showLeft: boolean; showRight: boolean; grid: boolean };
 export const widths: Record<Side, { least: number; most: number; start: number }> = { left: { least: 180, most: 420, start: 232 }, right: { least: 220, most: 460, start: 264 } };
 const KEY = 'qutlas-layout';
-const start: Layout = { left: widths.left.start, right: widths.right.start, showLeft: true, showRight: true };
+const start: Layout = { left: widths.left.start, right: widths.right.start, showLeft: true, showRight: true, grid: true };
 export const within = (side: Side, wide: number) => Math.round(Math.min(widths[side].most, Math.max(widths[side].least, wide)));
 
 function kept(): Layout {
   try {
     const raw = JSON.parse(window.localStorage.getItem(KEY) ?? '{}') as Partial<Layout>;
     const size = (side: Side) => (typeof raw[side] === 'number' && Number.isFinite(raw[side]) ? within(side, raw[side]!) : start[side]);
-    return { left: size('left'), right: size('right'), showLeft: raw.showLeft !== false, showRight: raw.showRight !== false };
+    return { left: size('left'), right: size('right'), showLeft: raw.showLeft !== false, showRight: raw.showRight !== false, grid: raw.grid !== false };
   } catch { return start; }
 }
 export function useLayout(): [Layout, (change: Partial<Layout>) => void] {

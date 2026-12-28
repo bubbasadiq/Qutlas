@@ -8,7 +8,9 @@ import type { Result } from '../lib/draw/load';
 import type { Loop } from '../lib/draw/shapes';
 import { standing, type Solid } from '../lib/draw/solid';
 import type { Vec } from '../lib/draw/vec';
+import { along, caught, clear as wellSeen, stepFor, type Box } from '../lib/draw/magnet';
 import { twoFingers } from './fingers';
+import { groundFor } from './ground';
 import { dress, looksFor, smooth, warmed } from './looks';
 import type * as Three from 'three';
 
@@ -18,27 +20,29 @@ export type Touch = { id: string | null; x: number; y: number; at?: Vec; out?: V
 export type HandMode = 'move' | 'turn' | 'stretch';
 export type Moved = { how: 'move'; by: Vec } | { how: 'turn'; turn: [Vec, Vec, Vec] } | { how: 'stretch'; by: Vec }; // turn: where the three directions of the drawing go
 export type Swinging = { ids: string[]; at: Vec; axis: 0 | 1 | 2; deg: number };
-export type View3 = { zoom: (by: number) => void; fit: () => void; photo: () => string };
-type Look = { drawing: Drawing; shape: string; picked: string[]; apart: boolean; slice: Slice | null; kernel?: boolean; plain?: boolean; hand?: HandMode | null; basis?: [Vec, Vec, Vec] | null; swing?: Swinging[]; heat?: Record<string, number> | null; skin?: Result['skin'] }; // plain: colours only, no patterns. hand: how the chosen piece is moved by hand, along basis // kernel: here to cut shapes through bars
+export type Side3 = 'front' | 'back' | 'side' | 'left' | 'top' | 'under';
+export type View3 = { zoom: (by: number) => void; fit: () => void; photo: () => string; orbit: (dx: number, dy: number) => void; face: (side: Side3 | 'corner', at?: 'now', then?: () => void) => void }; // orbit: in radians
+type Look = { drawing: Drawing; shape: string; picked: string[]; apart: boolean; slice: Slice | null; kernel?: boolean; plain?: boolean; hand?: HandMode | null; basis?: [Vec, Vec, Vec] | null; swing?: Swinging[]; heat?: Record<string, number> | null; skin?: Result['skin']; grid?: boolean }; // plain: colours only, no patterns. hand: how the chosen piece is moved by hand, along basis // kernel: here to cut shapes through bars
 type Stage = { show: (look: Look) => void; hold: (axis: number, event: PointerEvent, value: number, change: (value: number) => void, done: () => void) => void; view: View3; stop: () => void };
 
 // The thing in 3D. Drag it to turn it, pull a size to change it, tap a piece to see what it is.
 // three.js is only fetched when this first appears. Until then, or where a device cannot show 3D, the drawn picture stays up.
-export default function Model3D({ drawing, name, shape, picked, apart, slice, plain, hand, basis, swing, heat, skin, view3, handles, onPick, onEdit, onMenu, onMoved, onPull, onPulled, children }: Look & {
+export default function Model3D({ drawing, name, shape, picked, apart, slice, plain, hand, basis, swing, heat, skin, view3, handles, grid, away, words, onLook, onPick, onEdit, onMenu, onMoved, onPull, onPulled, children }: Look & {
+  away?: boolean; words?: (mm: number) => string; onLook?: (round: number, down: number) => void; // away: kept ready behind the flat drawing. onLook: which way it is seen from, as it turns
   view3?: React.RefObject<View3 | null>; onEdit: (piece: string) => void; onMenu: (touch: Touch) => void; onMoved: (moved: Moved) => void;
   name: string; handles: Handle[]; onPick: (piece: string | null, more: boolean) => void; onPull: (key: string, value: number) => void; onPulled: () => void; children?: () => React.ReactNode; // children: what to show until 3D is there
 }) {
   const holder = useRef<HTMLDivElement>(null);
   const stage = useRef<Stage | null>(null);
   const pills = useRef<(HTMLButtonElement | null)[]>([]);
-  const told = useRef({ onPick, onEdit, onMenu, onMoved });
+  const told = useRef<Told>({ onPick, onEdit, onMenu, onMoved, words, onLook });
   const [ready, setReady] = useState(false);
   const [again, setAgain] = useState(0); // set up once more, after the device took its graphics memory back
   const [pulling, setPulling] = useState(-1);
   const [kernel, setKernel] = useState(kernelReady);
   const cuts = drawing.solids.some((solid) => solid.bites?.length || solid.ease || solid.less?.length || solid.more?.length || solid.only?.length);
   useEffect(() => { if (cuts && !kernel) void loadKernel().then(setKernel); }, [cuts, kernel]);
-  useEffect(() => { told.current = { onPick, onEdit, onMenu, onMoved }; });
+  useEffect(() => { told.current = { onPick, onEdit, onMenu, onMoved, words, onLook: away ? undefined : onLook }; });
 
   useEffect(() => {
     let gone = false;
@@ -52,7 +56,7 @@ export default function Model3D({ drawing, name, shape, picked, apart, slice, pl
     return () => { gone = true; window.clearTimeout(wait); element.removeEventListener('webglcontextlost', lost, true); stage.current?.stop(); stage.current = null; if (view3) view3.current = null; };
   }, [view3, again]);
 
-  useEffect(() => { if (ready) stage.current?.show({ drawing, shape, picked, apart, slice, kernel, plain, hand, basis, swing, heat, skin }); }, [ready, drawing, shape, picked, apart, slice, kernel, plain, hand, basis, swing, heat, skin]);
+  useEffect(() => { if (ready && !away) stage.current?.show({ drawing, shape, picked, apart, slice, kernel, plain, hand, basis, swing, heat, skin, grid }); }, [ready, away, drawing, shape, picked, apart, slice, kernel, plain, hand, basis, swing, heat, skin, grid]);
 
   return (
     <div className={pulling >= 0 ? 'draw-3d is-pulling' : 'draw-3d'}>
@@ -75,9 +79,10 @@ export default function Model3D({ drawing, name, shape, picked, apart, slice, pl
   );
 }
 
+type Told = { onPick: (piece: string | null, more: boolean) => void; onEdit: (piece: string) => void; onMenu: (touch: Touch) => void; onMoved: (moved: Moved) => void; words?: (mm: number) => string; onLook?: (round: number, down: number) => void };
 function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples/jsm/controls/OrbitControls.js').OrbitControls, Room: typeof import('three/examples/jsm/environments/RoomEnvironment.js').RoomEnvironment,
   element: HTMLDivElement, pills: () => (HTMLButtonElement | null)[], Gizmo: typeof import('three/examples/jsm/controls/TransformControls.js').TransformControls,
-  told: React.RefObject<{ onPick: (piece: string | null, more: boolean) => void; onEdit: (piece: string) => void; onMenu: (touch: Touch) => void; onMoved: (moved: Moved) => void }>): Stage {
+  told: React.RefObject<Told>): Stage {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: false });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.toneMapping = THREE.NeutralToneMapping;
@@ -98,13 +103,14 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   scene.add(floor);
+  const ground = groundFor(THREE);
+  scene.add(ground.lines);
   const camera = new THREE.PerspectiveCamera(28, 1, 1, 200000);
   camera.position.set(0.72, 0.5, 1);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableZoom = false; // done by hand below, with the slide
   controls.enablePan = false;
-  controls.enableDamping = true;
-  controls.maxPolarAngle = Math.PI * 0.62;
+  controls.enableDamping = false; // it goes exactly as far as the hand, and stops when the hand does
   const knife = new THREE.Plane();
   renderer.localClippingEnabled = true;
   // Where it is cut you see the inside of each piece, so that side is given one flat colour, like the hatching on a drawing.
@@ -124,7 +130,8 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
   // Moving a piece by hand: three arrows, rings or blocks on the middle of what is chosen.
   const grip = new THREE.Object3D();
   const gizmo = new Gizmo(camera, renderer.domElement);
-  gizmo.setSize(0.8);
+  gizmo.setColors('#d9472b', '#2b8f57', '#3a5bd0', '#ffa400');
+  gizmo.setSize(window.matchMedia('(pointer: coarse)').matches ? 1.15 : 0.85);
   const rest = new THREE.Matrix4(); // where the grip was when it was taken hold of
   const flip = (p: Three.Vector3): Vec => [p.x, p.y, -p.z];
   scene.add(gizmo.getHelper());
@@ -132,16 +139,116 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
   gizmo.addEventListener('change', () => wake());
   gizmo.addEventListener('dragging-changed', ({ value }) => {
     controls.enabled = !value;
-    if (value) { grabbed = true; grip.updateMatrix(); rest.copy(grip.matrix); return; }
+    if (value) { take(gizmo.mode === 'translate' ? goes() : []); return; }
+    drop();
+  });
+  gizmo.addEventListener('objectChange', () => { if (gizmo.mode === 'translate') follow(); else if (gizmo.mode === 'rotate') swivel(); grip.updateMatrix(); place(); });
+
+  // ---- the hand on a piece. The arrows and rings are three.js, how far it goes is ours: right under the hand, caught by what it passes.
+  const hand = { x: 0, y: 0, free: false }; // where the pointer is, and whether Ctrl is held to go freely
+  const seeHand = (event: PointerEvent) => { hand.x = event.clientX; hand.y = event.clientY; hand.free = event.ctrlKey || event.metaKey; };
+  window.addEventListener('pointerdown', seeHand, true);
+  window.addEventListener('pointermove', seeHand, true);
+  let held_: { from: [number, number]; start: Three.Vector3; ways: number[]; box: Box; others: Box[]; full: number; true_: boolean; turned: number; last: number | null } | null = null;
+  const tag = document.createElement('div');
+  tag.className = 'draw-by';
+  tag.hidden = true;
+  element.append(tag);
+  const lineUp = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#ff8a00', depthTest: false, transparent: true }));
+  lineUp.renderOrder = 5;
+  lineUp.raycast = () => {};
+  scene.add(lineUp);
+  const asBox = (one: Three.Box3): Box => ({ lo: one.min.toArray() as Vec, hi: one.max.toArray() as Vec });
+  const towards = (point: Three.Vector3) => camera.position.clone().sub(point).normalize();
+  // The two directions you see best, for a piece dragged by itself.
+  const facing = (): number[] => { const eye = towards(grip.position).toArray().map(Math.abs); const worst = eye.indexOf(Math.max(...eye)); return [0, 1, 2].filter((k) => k !== worst); };
+  const goes = (): number[] => { const name = String(gizmo.axis ?? ''); return /^(X|Y|Z|XY|YZ|XZ)$/.test(name) ? [...name].map((one) => 'XYZ'.indexOf(one)) : facing(); };
+  const seenAs = (point: Three.Vector3, ways: number[]): [number, number][] => { const o = onScreen(point.clone()); const bit = radius * 0.01; return ways.map((k) => { const p = onScreen(point.clone().addScaledVector(axes[k], bit)); return [(p[0] - o[0]) / bit, (p[1] - o[1]) / bit]; }); };
+  const take = (ways: number[]) => {
+    grabbed = true;
+    grip.updateMatrix();
+    rest.copy(grip.matrix);
+    const boxes = new Map<string, Three.Box3>();
+    for (const child of model.children) if (child instanceof THREE.Mesh && !child.userData.inside && !child.userData.fixed && !child.userData.warm) { const id = child.userData.piece as string; const own = boxes.get(id) ?? new THREE.Box3(); boxes.set(id, own.union(child.geometry.boundingBox as Three.Box3)); }
+    const mine = new THREE.Box3();
+    const others: Box[] = [];
+    for (const [id, one] of boxes) if (last?.picked.includes(id)) mine.union(one); else if (others.length < 400) others.push(asBox(one));
+    const full = element.clientHeight / 2 / Math.tan((camera.fov * Math.PI) / 360) / Math.max(1e-6, grip.position.distanceTo(camera.position));
+    held_ = { from: [hand.x, hand.y], start: grip.position.clone(), ways, box: asBox(mine), others, full, true_: ways.length > 0 && wellSeen(seenAs(grip.position, ways), full * 0.35), turned: 0, last: null };
+  };
+  const follow = () => {
+    if (!held_) return;
+    const { from, start, ways, box: mine, others, full, true_ } = held_;
+    const seen = seenAs(start, ways);
+    const by: [number, number] = [hand.x - from[0], hand.y - from[1]];
+    let far = along(seen, by, full * 0.35);
+    const at = (n: number[]) => ways.reduce((p, k, i) => p.addScaledVector(axes[k], n[i]), start.clone());
+    // Things further away look smaller, so it is put right twice and ends up under the hand.
+    if (true_) for (let i = 0; i < 2; i += 1) { const [o, p] = [onScreen(start.clone()), onScreen(at(far))]; const more = along(seenAs(at(far), ways), [o[0] + by[0] - p[0], o[1] + by[1] - p[1]], full * 0.35); far = far.map((n, k) => n + more[k]); }
+    const most = radius * 8;
+    const lines: number[] = [];
+    far = far.map((n, i) => {
+      n = Math.max(-most, Math.min(most, n));
+      if (hand.free) return Math.round(n);
+      const axis = ways[i] as 0 | 1 | 2;
+      const looks_ = Math.max(Math.hypot(...seen[i]), full * 0.35);
+      const got = caught(mine, axis, n, others, 7 / looks_, stepFor(looks_));
+      if (got.on && got.to !== undefined) {
+        const [a, b] = [0, 1, 2].filter((k) => k !== axis);
+        const off = (k: number) => { const w = ways.indexOf(k); return k === axis ? got.by : w < 0 ? 0 : far[w]; };
+        const [la, ha, lb, hb] = [Math.min(mine.lo[a] + off(a), got.on.lo[a]), Math.max(mine.hi[a] + off(a), got.on.hi[a]), Math.min(mine.lo[b] + off(b), got.on.lo[b]), Math.max(mine.hi[b] + off(b), got.on.hi[b])];
+        const p = (u: number, v: number) => { const spot_ = [0, 0, 0]; spot_[axis] = got.to!; spot_[a] = u; spot_[b] = v; return spot_; };
+        lines.push(...p(la, lb), ...p(ha, lb), ...p(ha, lb), ...p(ha, hb), ...p(ha, hb), ...p(la, hb), ...p(la, hb), ...p(la, lb));
+      }
+      return got.by;
+    });
+    lineUp.geometry.dispose();
+    lineUp.geometry = new THREE.BufferGeometry();
+    lineUp.geometry.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
+    lineUp.position.copy(model.position);
+    lineUp.visible = lines.length > 0;
+    grip.position.copy(at(far));
+    tell(far.map((n, i) => told.current.words?.(ways[i] === 2 ? -n : n) ?? String(Math.round(n))).join(', '));
+  };
+  // A ring turns as if the hand held its edge. One seen from its side has no edge to hold, so three.js turns that.
+  const swivel = () => {
+    const which = 'XYZ'.indexOf(String(gizmo.axis));
+    if (!held_ || which < 0 || String(gizmo.axis).length !== 1) { tell(''); return; }
+    const axis = axes[which];
+    if (Math.abs(towards(held_.start).dot(axis)) > 0.2) {
+      const angle = (x: number, y: number) => {
+        const area = element.getBoundingClientRect();
+        ray.setFromCamera(new THREE.Vector2(((x - area.left) / area.width) * 2 - 1, 1 - ((y - area.top) / area.height) * 2), camera);
+        const hit = ray.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(axis, held_!.start), new THREE.Vector3());
+        if (!hit) return null;
+        const out = hit.sub(held_!.start);
+        return Math.atan2(out.dot(axes[(which + 2) % 3]), out.dot(axes[(which + 1) % 3]));
+      };
+      held_.last ??= angle(...held_.from);
+      const now = angle(hand.x, hand.y);
+      if (now === null || held_.last === null) return;
+      held_.turned += Math.atan2(Math.sin(now - held_.last), Math.cos(now - held_.last));
+      held_.last = now;
+      const step = hand.free ? Math.PI / 180 : Math.PI / 36;
+      const by = Math.round(held_.turned / step) * step;
+      grip.quaternion.setFromAxisAngle(axis, by).multiply(new THREE.Quaternion().setFromRotationMatrix(rest));
+    }
+    const by = grip.quaternion.clone().multiply(new THREE.Quaternion().setFromRotationMatrix(rest).invert());
+    tell(`${Math.round((2 * Math.atan2(Math.abs(new THREE.Vector3(by.x, by.y, by.z).dot(axis)), Math.abs(by.w)) * 180) / Math.PI)}\u00b0`);
+  };
+  const tell = (words: string) => { tag.hidden = !words; tag.textContent = words; const area = element.getBoundingClientRect(); tag.style.transform = `translate(${Math.min(area.width - 60, Math.max(60, hand.x - area.left))}px, ${Math.max(34, hand.y - area.top - 34)}px) translate(-50%, -100%)`; };
+  const drop = () => {
+    tag.hidden = true;
+    lineUp.visible = false;
+    held_ = null;
     grip.updateMatrix();
     const by = grip.matrix.clone().multiply(rest.clone().invert());
     if (gizmo.mode === 'translate') { const d = grip.position.clone().sub(new THREE.Vector3().setFromMatrixPosition(rest)); if (d.length() > 0.05) told.current.onMoved({ how: 'move', by: flip(d) }); }
     else if (gizmo.mode === 'rotate') { const m = new THREE.Matrix4().extractRotation(by); told.current.onMoved({ how: 'turn', turn: [[1, 0, 0], [0, 1, 0], [0, 0, -1]].map(([x, y, z]) => flip(new THREE.Vector3(x, y, z).applyMatrix4(m))) as [Vec, Vec, Vec] }); }
     else told.current.onMoved({ how: 'stretch', by: grip.scale.toArray() as Vec });
-    grip.scale.setScalar(1);
-    window.setTimeout(() => { grabbed = false; place(); wake(); }, 0);
-  });
-  gizmo.addEventListener('objectChange', () => { place(); });
+    grip.scale.set(1, 1, 1);
+    window.setTimeout(() => { grabbed = false; grips(); place(); wake(); }, 0);
+  };
   let spread = 0; // 0 together, 1 taken apart
   const home = new THREE.Vector3(); // where the model should settle
   let distance = 1;
@@ -164,6 +271,20 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
     slideTo(slidX, slidY);
     distance = farEnough();
   };
+  // Turning by the little cube, and gliding round to look straight at a side.
+  const turn = new THREE.Spherical();
+  let aim: { theta: number; phi: number; then?: () => void } | null = null;
+  const lookFrom = (theta: number, phi: number) => { turn.setFromVector3(camera.position); turn.theta = theta; turn.phi = Math.max(0.001, Math.min(Math.PI - 0.001, phi)); camera.position.setFromSpherical(turn); camera.lookAt(0, 0, 0); };
+  const glide = () => {
+    if (!aim) return false;
+    turn.setFromVector3(camera.position);
+    const round = Math.atan2(Math.sin(aim.theta - turn.theta), Math.cos(aim.theta - turn.theta));
+    const down_ = aim.phi - turn.phi;
+    if (quick || Math.abs(round) + Math.abs(down_) < 0.006) { const { theta, phi, then } = aim; aim = null; lookFrom(theta, phi); then?.(); return false; }
+    lookFrom(turn.theta + round * 0.24, turn.phi + down_ * 0.24);
+    return true;
+  };
+  const gripAt = new THREE.Vector3(); // the middle of what is chosen, as the drawing measures
   const wake = () => { if (!frame) frame = requestAnimationFrame(tick); };
   const centre = new THREE.Vector3();
   const spot = new THREE.Vector3();
@@ -171,7 +292,8 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
   const tick = () => {
     frame = 0;
     let moving = controls.update();
-    if (!held) { // ease back to the middle once a size is let go
+    if (aim) moving = glide() || moving;
+    if (!held && !grabbed) { // ease back to the middle once a size is let go
       const pace = quick ? 1 : 0.18;
       const want = last?.apart ? 1 : 0;
       model.position.lerp(home, pace);
@@ -183,6 +305,9 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
     for (const child of model.children) if (child.userData.middle && child.matrixAutoUpdate) child.position.copy(child.userData.middle as Three.Vector3).sub(box.getCenter(centre)).multiplyScalar(spread * 0.55);
     floor.position.set(0, model.position.y + box.min.y - radius * 0.002, 0);
     floor.visible = spread < 0.5 && !last?.slice;
+    ground.lines.visible = Boolean(last?.grid);
+    if (last?.grid) { box.getCenter(centre); ground.lay(radius, centre.x, centre.z); ground.lines.position.set(model.position.x, model.position.y + box.min.y - radius * 0.003, model.position.z); }
+    if (!grabbed && grip.parent) grip.position.copy(gripAt).add(model.position);
     if (last?.slice) { // the knife moves with the model
       const { axis, at } = last.slice;
       const way = axes[axis].clone().negate();
@@ -191,6 +316,8 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
     }
     renderer.render(scene, camera);
     placePills();
+    turn.setFromVector3(camera.position);
+    told.current.onLook?.(turn.theta, turn.phi);
     if (moving) wake();
   };
   controls.addEventListener('change', wake);
@@ -215,7 +342,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
     const angle = Math.atan2(dy, dx);
     pill.style.setProperty('--turn', `${angle}rad`);
     pill.style.setProperty('--off', `${Math.min(pill.offsetWidth / 2 / (Math.abs(Math.cos(angle)) || 0.01), pill.offsetHeight / 2 / (Math.abs(Math.sin(angle)) || 0.01)) + 9}px`);
-    pill.style.visibility = Math.hypot(dx, dy) * radius < element.clientHeight * 0.06 ? 'hidden' : 'visible';
+    pill.style.visibility = Math.hypot(dx, dy) * radius < element.clientHeight * 0.06 ? 'hidden' : '';
   });
 
   const ray = new THREE.Raycaster();
@@ -224,21 +351,35 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
   const fingers = new Map<number, [number, number]>();
   let pinch: { gap: number; near: number; x: number; y: number; slid: [number, number] } | null = null;
   const menuAt = (event: { clientX: number; clientY: number }) => { const hit = hitAt(event); const out = hit?.face?.normal.clone().transformDirection(hit.object.matrixWorld); const p = hit?.point.clone().sub(model.position); told.current.onMenu({ id: (hit?.object.userData.piece as string | undefined) ?? null, x: event.clientX, y: event.clientY, ...(p && out ? { at: flip(p), out: flip(out) } : {}) }); };
+  // A chosen piece can be dragged by itself, as well as by its arrows. Shift and drag, or the middle button, slides the whole view.
+  let dragging: { id: number; on: boolean } | null = null;
+  let sliding: { id: number; x: number; y: number; slid: [number, number] } | null = null;
   const press = (event: PointerEvent) => {
     down = [event.clientX, event.clientY];
     window.clearTimeout(hold);
+    aim = null;
+    if (gizmo.dragging) return;
+    if (dragging) { if (dragging.on) { grip.position.setFromMatrixPosition(rest); drop(); } dragging = null; } // a second finger: put back, and go closer instead
+    if (event.pointerType === 'mouse' && (event.button === 1 || (event.button === 0 && event.shiftKey))) { event.preventDefault(); sliding = { id: event.pointerId, x: event.clientX, y: event.clientY, slid: [slidX, slidY] }; controls.enabled = false; return; }
+    if (event.button === 0 && !fingers.size && last?.hand === 'move' && grip.parent && !gizmo.axis && !event.ctrlKey && !event.metaKey && last.picked.includes(hitAt(event)?.object.userData.piece as string)) { dragging = { id: event.pointerId, on: false }; controls.enabled = false; }
     if (event.pointerType !== 'mouse') {
       fingers.set(event.pointerId, down as [number, number]);
       if (fingers.size === 2) { const [a, b] = [...fingers.values()]; pinch = { gap: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, near, x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, slid: [slidX, slidY] }; controls.enabled = false; } else hold = window.setTimeout(() => { hold = -1; menuAt(event); }, 520); // a finger held still is a right click
     }
   };
   const slide = (event: PointerEvent) => {
+    if (sliding?.id === event.pointerId) { const h = element.clientHeight || 1; slideTo(sliding.slid[0] + (event.clientX - sliding.x) / h, sliding.slid[1] + (event.clientY - sliding.y) / h); return; }
+    if (dragging?.id === event.pointerId) {
+      if (!dragging.on) { if (Math.hypot(event.clientX - down[0], event.clientY - down[1]) < 5) return; window.clearTimeout(hold); dragging.on = true; const now = [hand.x, hand.y]; [hand.x, hand.y] = down; take(facing()); [hand.x, hand.y] = now; }
+      follow(); grip.updateMatrix(); place(); wake();
+      return;
+    }
     if (!fingers.has(event.pointerId)) return;
     fingers.set(event.pointerId, [event.clientX, event.clientY]);
     if (Math.hypot(event.clientX - down[0], event.clientY - down[1]) > 8) { window.clearTimeout(hold); }
     if (pinch && fingers.size === 2) { const [a, b] = [...fingers.values()]; const by = Math.hypot(a[0] - b[0], a[1] - b[1]) / pinch.gap; closer(pinch.near * by); const h = element.clientHeight || 1; slideTo(pinch.slid[0] + ((a[0] + b[0]) / 2 - pinch.x) / h, pinch.slid[1] + ((a[1] + b[1]) / 2 - pinch.y) / h); }
   };
-  const lift = (event: PointerEvent) => { fingers.delete(event.pointerId); if (fingers.size < 2) pinch = null; if (!fingers.size) controls.enabled = true; window.clearTimeout(hold); };
+  const lift = (event: PointerEvent) => { if (dragging?.id === event.pointerId) { if (dragging.on) drop(); dragging = null; controls.enabled = true; } if (sliding?.id === event.pointerId) { sliding = null; controls.enabled = true; } fingers.delete(event.pointerId); if (fingers.size < 2) pinch = null; if (!fingers.size) controls.enabled = true; window.clearTimeout(hold); };
   const closer = (to: number) => { near = Math.min(12, Math.max(0.4, to)); distance = farEnough(); wake(); };
   const right = (event: MouseEvent) => { event.preventDefault(); if (hold !== -1) menuAt(event); };
   const twice = (event: MouseEvent) => { const id = hitAt(event)?.object.userData.piece as string | undefined; if (id) told.current.onEdit(id); };
@@ -286,7 +427,8 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
     for (const child of model.children) if (child instanceof THREE.Mesh && !child.userData.inside && last.picked.includes(child.userData.piece as string)) around.union((child.geometry.boundingBox as Three.Box3).clone());
     if (around.isEmpty()) { gizmo.detach(); return; }
     scene.add(grip);
-    around.getCenter(grip.position).add(held ? model.position : home);
+    around.getCenter(gripAt);
+    grip.position.copy(gripAt).add(model.position);
     grip.quaternion.identity();
     if (last.hand === 'stretch' && last.basis) { const [x, y, z] = last.basis.map(([a, b, c]) => new THREE.Vector3(a, b, -c).normalize()); if (x.clone().cross(y).dot(z) < 0) z.negate(); grip.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)); }
     gizmo.setMode(({ move: 'translate', turn: 'rotate', stretch: 'scale' } as const)[last.hand]);
@@ -296,7 +438,9 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
     gizmo.attach(grip);
   };
   const view: View3 = {
-    zoom: (by) => closer(near * by), fit: () => { slideTo(0, 0); closer(1); },
+    zoom: (by) => closer(near * by), fit: () => { box.getCenter(home).negate(); radius = box.getSize(new THREE.Vector3()).length() / 2 || 1; slideTo(0, 0); closer(1); },
+    orbit: (dx, dy) => { aim = null; turn.setFromVector3(camera.position); lookFrom(turn.theta - dx, turn.phi - dy); wake(); },
+    face: (side, now, then) => { const [theta, phi] = { front: [0, 0.5], back: [Math.PI, 0.5], side: [Math.PI / 2, 0.5], left: [-Math.PI / 2, 0.5], top: [0, 0], under: [0, 1], corner: [0.624, 0.376] }[side]; if (now) { aim = null; lookFrom(theta, phi * Math.PI); then?.(); } else aim = { theta, phi: phi * Math.PI, then }; wake(); },
     // A picture big enough to print, on white, without the handles.
     photo: () => {
       const size = renderer.getSize(new THREE.Vector2());
@@ -310,6 +454,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
       const wide = Math.min(2800, renderer.capabilities.maxTextureSize);
       renderer.setSize(wide, Math.round(wide * 0.7), false);
       const tall = Math.round(wide * 0.7);
+      ground.lines.visible = false;
       camera.aspect = 1 / 0.7;
       camera.clearViewOffset();
       camera.updateProjectionMatrix();
@@ -344,6 +489,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
       const same = last?.drawing === look.drawing && last.plain === look.plain && (last.kernel === look.kernel || !look.drawing.solids.some((solid) => solid.bites || solid.ease || solid.less || solid.more || solid.only));
       const first = !last || last.shape !== look.shape;
       const anchor = box.min.clone().add(model.position); // while a size is pulled, the far corner stays still
+      const before = model.position.clone();
       last = look;
       if (!same) {
         clear();
@@ -365,11 +511,16 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
         // Welds, bolts and pins. They cannot be chosen, and step aside when it is taken apart.
         for (const solid of look.drawing.fixed ?? []) { const mesh = new THREE.Mesh(shapeOf(THREE, solid), looks.of(solid, false, Boolean(look.plain))); mesh.userData = { solid, fixed: true }; mesh.raycast = () => {}; model.add(mesh); }
         box = new THREE.Box3().setFromObject(model);
-        box.getCenter(home).negate();
-        if (held) model.position.copy(anchor).sub(box.min);
+        // It stays where it is on screen while you work, and is only brought back to the middle once it has clearly outgrown the view.
+        const size = box.getSize(new THREE.Vector3()).length() / 2 || 1;
+        const off = box.getCenter(new THREE.Vector3()).add(before);
+        const still = !first && !held && off.length() < radius * 0.4 && size < radius * 1.3 && size > radius * 0.7;
+        if (held) model.position.copy(anchor).sub(box.min); else model.position.copy(before);
+        if (still) home.copy(before);
         else {
-          radius = box.getSize(new THREE.Vector3()).length() / 2;
-          if (first) model.position.copy(home); else model.position.copy(anchor).sub(box.min);
+          box.getCenter(home).negate();
+          if (!held) radius = size;
+          if (first) model.position.copy(home);
         }
         scene.add(model);
         const reach = radius * 1.6;
@@ -432,6 +583,12 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
     stop() {
       cancelAnimationFrame(frame);
       watch.disconnect();
+      window.removeEventListener('pointerdown', seeHand, true);
+      window.removeEventListener('pointermove', seeHand, true);
+      tag.remove();
+      lineUp.geometry.dispose();
+      lineUp.material.dispose();
+      ground.stop();
       letGo();
       // The controls listen on the page and look for it through the canvas, which has left the page by now. Put back for a moment, they find it and let go.
       document.body.append(renderer.domElement);

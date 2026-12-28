@@ -753,3 +753,23 @@ input.is-ruled { color: #2563b8; font-weight: 700; }
   .draw-load-line { flex: 1; min-height: 32px; padding: 0; border: 0; background: none; color: var(--ws-text); text-align: left; text-decoration: underline; text-underline-offset: 3px; }
   .draw-strength > header strong { font-size: inherit; }
   .draw-facts { padding-left: .7rem; } }
+
+/* Turning, the grid, and the hand on a piece */
+.draw-3d-wrap.is-away { position: absolute; inset: 0; visibility: hidden; }
+.draw-line-fine, .draw-line-big { fill: none; stroke: var(--ws-border); stroke-width: 1; shape-rendering: crispEdges; }
+.draw-line-fine { stroke: var(--ws-hover); }
+.draw-cube { position: absolute; top: calc(var(--ws-3) + var(--ws-control) + 14px); right: calc(var(--ws-3) + 6px); z-index: var(--ws-z-float); width: 62px; height: 62px; padding: 0; border: 0; background: none; cursor: grab; perspective: 340px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.draw-cube:active { cursor: grabbing; }
+.draw-cube-in { position: absolute; inset: 10px; transform-style: preserve-3d; }
+.draw-cube i { position: absolute; inset: 0; display: grid; place-items: center; border: 1px solid var(--ws-border-strong); background: var(--ws-surface); color: var(--ws-text); font-size: 11px; font-style: normal; font-weight: var(--ws-w-mid); backface-visibility: hidden; }
+.draw-cube i:hover { background: var(--ws-chosen); }
+.draw-cube [data-side="front"] { transform: translateZ(21px); }
+.draw-cube [data-side="back"] { transform: rotateY(180deg) translateZ(21px); }
+.draw-cube [data-side="side"] { transform: rotateY(90deg) translateZ(21px); }
+.draw-cube [data-side="left"] { transform: rotateY(-90deg) translateZ(21px); }
+.draw-cube [data-side="top"] { transform: rotateX(90deg) translateZ(21px); }
+.draw-cube [data-side="under"] { transform: rotateX(-90deg) translateZ(21px); }
+.draw-by { position: absolute; top: 0; left: 0; z-index: 2; padding: 3px 8px; border-radius: var(--ws-r-s); background: var(--ws-text); color: var(--ws-surface); font-size: var(--ws-type); font-weight: var(--ws-w-mid); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
+.draw-by[hidden] { display: none; }
+.draw-studio .draw-tools button[data-soft][aria-pressed="true"] { background: var(--ws-press); color: var(--ws-text); }
+@media (max-width: 940px) { .draw-stage:has(.draw-tip) .draw-cube { top: calc(var(--ws-control) + 88px); } }
