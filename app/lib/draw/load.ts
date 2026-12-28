@@ -34,6 +34,8 @@ export type Result = {
   rings?: number; // how many times a second it shakes by itself, with the load on
   cracks?: boolean; // what stops it is cracking from being loaded again and again, not bending
   pulls?: Pulls[]; // what passes between each two pieces that touch
+  solid?: true; // worked out all through, as a block
+  notch?: true; // the hardest place is a sharp inside corner, which a little rounding would ease
   why?: string; // it could not be worked out, and why
 };
 type Shape = { A: number; Iy: number; Iz: number; J: number; cy: number; cz: number; U: Vec; V: Vec }; // Iy: bending that moves it along V. Iz: along U

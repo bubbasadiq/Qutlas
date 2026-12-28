@@ -1,4 +1,6 @@
 // Reads a request in plain words and turns it into a part and its sizes. No AI and no network, so it is instant and free.
+import { atCorners, bitsOf, newBit, sideSize } from './block.ts';
+import type { FormItem } from './job.ts';
 import type { Approval, Note } from './review.ts';
 import { choices, type Made, type Stuff } from './stuff.ts';
 import { kitEdits, kits, sayVar } from './kits.ts';
@@ -286,13 +288,48 @@ function applyExtras(spec: Spec, extras: Extra[], drop: string | null): Spec {
   return hasEdits(edits) ? { ...spec, edits } : spec;
 }
 
+// "with a 20mm hole in the middle", "4 holes of 9mm at the corners", "a pocket 40 x 30, 10 deep"
+type Said = { kind: 'hole' | 'pocket' | 'slot'; many: number; w: number; h: number; d: number; corners: boolean };
+function takeHoles(text: string): [string, Said[]] {
+  const out: Said[] = [];
+  const size = '(\\d+(?:\\.\\d+)?)(mm|cm|in)?';
+  const deep = `(?:[ ,]+${size}\\s*deep)?`;
+  const place = '((?:[ ,]+(?:drilled )?(?:in|at|near|on) (?:the |each |every )?(?:four |4 )?(?:middle|centre|center|corners?))?)';
+  const mm = (n: string | undefined, unit: string | undefined) => (n ? Number(n) * (unit ? unitScale[unit] : 1) : 0);
+  const cut = (pattern: string, keep: (m: string[]) => Said) => { text = text.replace(new RegExp(pattern, 'g'), (...m) => { out.push(keep(m as string[])); return ' ; '; }); };
+  const many = (n: string | undefined) => Math.min(8, Number(n) || 1);
+  cut(`(?:with |and |, ?)*(?:(\\d+|an?) )?(pocket|slot)s?,? (?:of )?${size}x${size}${deep}${place}`, (m) => ({ kind: m[2] as Said['kind'], many: many(m[1]), w: mm(m[3], m[4] || m[6]), h: mm(m[5], m[6]), d: mm(m[7], m[8]), corners: /corner/.test(m[9]) }));
+  cut(`(?:with |and |, ?)*(\\d+|an?) (?:bolt )?holes?,? (?:of |at )?(?:m)?${size}${deep}${place}`, (m) => ({ kind: 'hole', many: many(m[1]), w: mm(m[2], m[3]), h: 0, d: mm(m[4], m[5]), corners: /corner/.test(m[6]) }));
+  cut(`(?:with |and |, ?)*(?:(\\d+|an?) )?(?:x )?(?:m)?${size} (?:bolt )?holes?(?: through)?${deep}${place}`, (m) => ({ kind: 'hole', many: many(m[1]), w: mm(m[2], m[3]), h: 0, d: mm(m[4], m[5]), corners: /corner/.test(m[6]) }));
+  return [text, out.filter((one) => one.w >= 1)];
+}
+function workedInto(edits: Edits, said: Said[]): Edits {
+  return { ...edits, items: edits.items?.map((item) => {
+    if (item.type !== 'form' || item.form !== 'block') return item;
+    let block: FormItem = item;
+    for (const one of said) {
+      const { w, h } = sideSize(block.p, 'top');
+      const bit = { ...newBit(block, 'top', one.kind), w: one.w, h: one.h || one.w, ...(one.kind === 'hole' || one.d ? { d: one.d } : {}) };
+      if (one.corners || one.many === 4) { const list = [...bitsOf(block), bit]; block = { ...block, cuts: atCorners({ ...block, cuts: list }, bit.id) }; continue; }
+      // More than one goes in a row along the longer way.
+      for (let i = 0; i < one.many; i += 1) { const off = ((i + 1) / (one.many + 1) - 0.5) * Math.max(w, h); block = { ...block, cuts: [...bitsOf(block), { ...bit, id: `c${bitsOf(block).length + 1}`, x: w >= h ? Math.round(off) : 0, y: w >= h ? 0 : Math.round(off) }] }; }
+    }
+    return block;
+  }) };
+}
+
 // Something from the ready designs, with any of its named sizes that were said.
 function kitFrom(text: string): Reading | null {
   const clean = tidy(text);
   const kit = kits.find((one) => one.words.test(clean));
   if (!kit) return null;
   const got: Record<string, number> = {};
+  let holesSaid: Said[] = [];
   let rest = clean;
+  if (kit.id === 'block' || kit.id === 'shaft') [rest, holesSaid] = takeHoles(rest);
+  // A cube is said with one size. A round bar is said by how long it is, and by how far across even in the words "50mm round".
+  if (kit.id === 'block' && /\bcubes?\b/.test(rest)) rest = rest.replace(new RegExp(`(?<![\\dx.])${NUM}(mm|cm|m|in)?(?![\\d.x]| ?(?:pieces|pcs))`), '$1$2x$1$2x$1$2');
+  if (kit.id === 'shaft') rest = rest.replace(/\blength\b/g, 'height').replace(/\blong\b/g, 'high').replace(new RegExp(`${NUM}${UNIT} round\\b`), '$1$2 across');
   const size = (n: string, unit?: string) => (unit ? Number(n) * unitScale[unit] : Number(n) <= 12 && Number.isInteger(Number(n)) ? Number(n) : Number(n));
   for (const key of Object.keys(kit.vars).sort((a, b) => b.length - a.length)) {
     const said = { thickness: 'thick(?:ness)?', width: 'wide|width', depth: 'deep|depth', height: 'high|height|tall', across: 'across|diameter|dia' }[key] ?? sayVar(key).toLowerCase();
@@ -304,6 +341,7 @@ function kitFrom(text: string): Reading | null {
   if (run) { const unit = run[6] ?? run[4] ?? run[2]; [[run[1], run[2]], [run[3], run[4]], [run[5], run[6]]].forEach(([n, own], i) => { if (n && open[i]) got[open[i]] = size(n, own ?? unit); }); }
   else { const one = new RegExp(`(?<![\\dx.])${NUM}(mm|cm|m|ft|in)\\b`).exec(rest); if (one && open[0]) got[open[0]] = size(one[1], one[2]); }
   const made = kitEdits(kit, Object.fromEntries(Object.entries(got).filter(([, n]) => n > 0 && n <= 6000)));
+  if (kit.id === 'block' || kit.id === 'shaft') { made.edits = workedInto(made.edits, holesSaid); const m = /\b(granite|marble|hardwood|mahogany|iroko|teak|oak|walnut|ebony|pine|bamboo|copper|acrylic)\b/.exec(clean)?.[1] ?? (/\b(wood|wooden|timber)\b/.test(clean) ? 'hardwood' : null); if (m) made.edits = { ...made.edits, items: made.edits.items?.map((item) => ({ ...item, m: m as Stuff })) }; }
   const metal = /\bstainless\b/.test(clean) ? 'stainless' : /\balumini?um\b/.test(clean) ? 'aluminium' : /\bbrass\b/.test(clean) ? 'brass' : /\b(mild )?steel\b/.test(clean) ? 'steel' : null;
   const units = /\b(\d+)\s*(?:pieces|pcs|units|sets|of (?:them|these))\b|^\s*(\d+)\s+(?!mm)[a-z]/.exec(clean);
   return { kind: 'drawn', limited: [], notes: [], spec: { model: 'own', sizes: made.sizes, units: Math.min(500, Math.max(1, Number(units?.[1] ?? units?.[2] ?? 1))), name: made.name, edits: { ...made.edits, ...(metal ? { made: metal === 'steel' ? {} : { steel: metal } } : {}) } } };
@@ -405,6 +443,11 @@ export function readRequest(text: string, current: Spec | null = null): Reading 
   if (Object.keys(stuffed).length) spec.edits = { ...spec.edits, made: { ...spec.edits?.made, ...stuffed } };
   if (same && current.name) spec.name = current.name;
   if ((to.w || to.h) && spec.edits) spec.edits = resize(spec.edits, draw(model, spec.sizes, 1, undefined, spec.edits), (spec.edits.items ?? []).map((item) => item.id), 'front', to);
+  // "Table 120x60x75" with no unit is in centimetres: in millimetres it would be a toy.
+  if (!same && limited.length > 1) {
+    const asCm = tidy(text).replace(/(?<![\dx.])(\d+(?:\.\d+)?(?:x\d+(?:\.\d+)?){1,2})(?!\d|\.\d| ?(?:mm|cm|m|ft|in)\b)/, '$1cm');
+    if (asCm !== tidy(text)) { const again = readRequest(asCm, current); if (again.kind === 'drawn' && again.limited.length < limited.length) return again; }
+  }
   return { kind: 'drawn', spec: applyExtras(spec, extras, drop), limited, notes };
 }
 

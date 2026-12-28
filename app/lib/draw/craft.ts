@@ -1,4 +1,5 @@
 // The bigger jobs done to pieces: bending, wrapping, capping, bolting, splitting, copying round a circle. Each takes the changes so far and gives back new ones.
+import { resized } from './block.ts';
 import { bodyOf } from './body.ts';
 import { asItem, itemOf, partRects, setItem, shift, putDown, type NewItem } from './edit.ts';
 import { bought, formStart, type FormName, type Params } from './forms.ts';
@@ -34,6 +35,7 @@ export function grown(item: FormItem, w: number, h: number): FormItem {
   const [kx, ky] = [w / item.w, h / item.h];
   const k = Math.abs(kx - 1) > Math.abs(ky - 1) ? kx : ky;
   const by = (keys: string[], times: number): Params => ({ ...item.p, ...Object.fromEntries(keys.filter((key) => key in item.p).map((key) => [key, Math.max(1, r1(item.p[key] * times))])) });
+  if (item.form === 'block') return settled({ ...item, ...resized(item, { w: Math.max(1, r1(w)), h: Math.max(1, r1(h)) }) });
   const own = { path: () => { const deep = profileOf(item.section ?? '')?.h ?? 0; const [sx, sy] = [[w, item.w], [h, item.h]].map(([to, from]) => (from - deep > 5 ? Math.max(0.05, (to - deep) / (from - deep)) : 1)); return { line: item.line!.map(([x, y]): P => [r1(x * sx), r1(y * sy)]) }; }, ring: () => ({ p: by(['d'], k) }), roll: () => ({ p: { ...by(['long'], kx), ...(Math.abs(ky - 1) > 0.001 ? { d: Math.max(5, r1(item.p.d * ky)) } : {}) } }), fold: () => ({ runs: item.runs!.map((run) => Math.max(5, r1(run * k))) }), blend: () => ({ p: { ...by(['w', 'w2'], kx), long: Math.max(5, r1(item.p.long * ky)) } }), spin: () => ({ p: { ...item.p, w: r1(w), h: r1(h) } }) }[item.form as 'path'];
   return settled({ ...item, ...(own ? own() : { p: by(Object.keys(item.p), k) }) });
 }

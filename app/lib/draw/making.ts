@@ -1,5 +1,6 @@
 // Can it be made as drawn? Every rule here is a workshop's, and wherever there is one clear way to put a thing right, it comes with it.
 // The designer sees a plain sentence and one button. What the cutter, bender or welder needs is worked out underneath.
+import { bitsOf, troubles } from './block.ts';
 import { bodyOf, hems, isFold } from './body.ts';
 import { asItem, itemOf, partRects, remove, setItem, setMove, shift } from './edit.ts';
 import { setForm, split } from './craft.ts';
@@ -176,6 +177,7 @@ export function snagsOf(drawing: Drawing, edits: Edits = {}): Snag[] {
       continue;
     }
 
+    if (item?.type === 'form' && item.form === 'block') { for (const one of troubles(item, isMetal(m))) add(`${one.key}:${part.id}`, `${name}: ${one.words}`, [part.id], one.fix && { words: one.fix.words, go: (now) => { const at = itemOf(now, part.id); return at?.type === 'form' ? setForm(now, part.id, { cuts: bitsOf(at).map((bit) => (one.key.endsWith(`:${bit.id}`) ? { ...bit, ...one.fix!.bit } : bit)) }) : now; } }); continue; }
     if (part.kind === 'form' && item?.type === 'form') { bent(item, name, m, add, drawing, piece, cuts); continue; }
 
     // ---- bars

@@ -531,6 +531,13 @@ input.ws-title:focus { border-color: var(--ws-on); outline: 0; box-shadow: inset
 .draw-views .is-front { grid-row: 1 / 3; }
 .draw-views svg { width: 100%; height: 100%; }
 .draw-views figcaption { color: var(--quiet); font-size: var(--small); text-align: center; }
+/* A block's worked sides follow the three views, each on a row of its own with its list beside it, and the sheet scrolls. */
+.draw-views:has(.is-worked) { grid-template: 13rem 13rem / 1.6fr 1fr; grid-auto-rows: max-content; align-content: start; height: 100%; overflow-y: auto; }
+.draw-views .is-worked { grid-column: 1 / -1; grid-template: auto / 1.6fr 1fr; gap: 1.6rem; padding-top: 1.6rem; border-top: 1px solid var(--ws-border); }
+.draw-views .is-worked svg { height: auto; }
+.draw-views .is-worked figcaption { align-self: center; color: var(--ws-text); text-align: left; }
+.is-worked ol { margin: .6rem 0 0; padding-left: 1.3rem; }
+.is-worked li { margin: .35rem 0; color: var(--ws-text-quiet); }
 .draw-list table { width: 100%; border-collapse: collapse; }
 .draw-list :is(th, td) { padding: .85rem 1rem .85rem 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 .draw-list tr:last-child td { border-bottom: 0; }
@@ -596,6 +603,8 @@ input.ws-title:focus { border-color: var(--ws-on); outline: 0; box-shadow: inset
   .draw-shapes { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .draw-views { grid-template: none / 1fr 1fr; gap: 1rem; padding: 1.2rem 1rem; }
   .draw-views .is-front { grid-area: auto / 1 / auto / 3; }
+  .draw-views:has(.is-worked) { grid-template: none / 1fr 1fr; }
+  .draw-views .is-worked { grid-template: auto auto / 1fr; gap: .8rem; }
   .draw-list { padding: .6rem 1rem 1.4rem; }
   .draw-holes-row .ask-field { flex-direction: column; align-items: stretch; gap: .2rem; font-size: var(--small); }
   .draw-sheets { grid-template-columns: 1fr; }
@@ -772,4 +781,25 @@ input.is-ruled { color: #2563b8; font-weight: 700; }
 .draw-by { position: absolute; top: 0; left: 0; z-index: 2; padding: 3px 8px; border-radius: var(--ws-r-s); background: var(--ws-text); color: var(--ws-surface); font-size: var(--ws-type); font-weight: var(--ws-w-mid); font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; }
 .draw-by[hidden] { display: none; }
 .draw-studio .draw-tools button[data-soft][aria-pressed="true"] { background: var(--ws-press); color: var(--ws-text); }
-@media (max-width: 940px) { .draw-stage:has(.draw-tip) .draw-cube { top: calc(var(--ws-control) + 88px); } }
+@media (max-width: 940px) { .draw-stage:has(.draw-strength .draw-rows) .draw-cube { visibility: hidden; } .draw-stage:has(.draw-tip) .draw-cube { top: calc(var(--ws-control) + 88px); } }
+
+/* Working on a solid block */
+.draw-block { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ws-3); max-width: min(46rem, 100%); }
+.draw-block > strong { font-size: var(--ws-type-l); font-weight: var(--ws-w-bold); }
+.draw-block-add { display: flex; gap: 4px; }
+.draw-block-add button { display: flex; align-items: center; gap: 6px; min-height: var(--ws-tool); padding: 0 12px; border: 0; border-radius: var(--ws-r); background: var(--ws-sunk); color: var(--ws-text); font-size: var(--ws-type); font-weight: var(--ws-w-mid); cursor: pointer; }
+.draw-block-add button:hover { background: var(--ws-press); }
+.draw-block .draw-rows { display: grid; flex: 1 1 100%; order: 3; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.draw-block .draw-rows .ask-field { display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: 3px; }
+.draw-block .draw-rows .ask-field > span:first-child { color: var(--ws-text-quiet); font-size: var(--ws-type-s); }
+.draw-block-acts { display: flex; align-items: center; gap: var(--ws-3); margin-left: auto; white-space: nowrap; }
+@media (max-width: 940px) { .draw-block { padding: 10px 12px; } .draw-block-add { flex: 1; } .draw-block-add button { flex: 1; justify-content: center; padding: 0 6px; } }
+.draw-knob { position: absolute; top: 0; left: 0; z-index: 2; width: 22px; height: 22px; padding: 0; border: 3px solid var(--ws-surface); border-radius: 50%; background: var(--ws-accent); box-shadow: var(--ws-lift); cursor: move; touch-action: none; }
+.draw-knob::before { content: ""; position: absolute; inset: -14px; border-radius: 50%; }
+.draw-knob:focus-visible { box-shadow: var(--ws-ring); }
+.draw-bits { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.draw-bits > li > button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: var(--ws-row); padding: 0 8px; border: 0; border-radius: var(--ws-r-s); background: none; color: var(--ws-text); font-size: var(--ws-type); text-align: left; cursor: pointer; }
+.draw-bits > li > button:hover { background: var(--ws-hover); }
+.draw-bits > li > button[aria-pressed="true"] { background: var(--ws-chosen); }
+.draw-bits small { color: var(--ws-text-quiet); font-size: var(--ws-type-s); }
+.draw-bits .draw-rows { padding: 8px 0 12px; }

@@ -21,7 +21,7 @@ import Icon, { type IconName } from './Icon';
 const sides: [Side, IconName, string][] = [['left', 'alignLeft', 'Line up the left sides'], ['centre', 'alignCentre', 'Line up the middles, across'], ['right', 'alignRight', 'Line up the right sides'], ['top', 'alignTop', 'Line up the tops'], ['middle', 'alignMiddle', 'Line up the middles, up and down'], ['bottom', 'alignBottom', 'Line up the bottoms']];
 
 // Everything about the chosen piece, as numbers. What you type is what gets cut.
-export default function Inspect({ model, drawing, edits, ids, view, deep, onChange, setChosen, onLock, onShape, onAsk, onJoint }: { onShape: () => void; onAsk: (id: string) => void; onJoint: (key: string) => void; model: string; drawing: Drawing; edits: Edits; ids: string[]; view: View; deep: boolean; onChange: (edits: Edits) => void; setChosen: (ids: string[]) => void; onLock: () => void }) {
+export default function Inspect({ block, model, drawing, edits, ids, view, deep, onChange, setChosen, onLock, onShape, onAsk, onJoint }: { block: React.ReactNode; onShape: () => void; onAsk: (id: string) => void; onJoint: (key: string) => void; model: string; drawing: Drawing; edits: Edits; ids: string[]; view: View; deep: boolean; onChange: (edits: Edits) => void; setChosen: (ids: string[]) => void; onLock: () => void }) {
   const [many, setMany] = useState(3);
   const [repeating, setRepeating] = useState(false);
   const rects = partRects(drawing, view);
@@ -121,7 +121,8 @@ export default function Inspect({ model, drawing, edits, ids, view, deep, onChan
           {shape?.cut && shape.shape === 'circle' && <Field label="Kind"><select value={shape.hole ?? ''} onChange={(event) => set({ hole: (event.target.value || undefined) as ShapeItem['hole'] })}><option value="">Plain</option><option value="tapped">Tapped</option><option value="countersunk">Countersunk</option></select></Field>}
           {shape?.cut && shape.shape === 'circle' && <Field label="Made for"><select value={fits.flatMap(({ list: all }) => all).find(({ fit }) => fit.d === shape.w && fit.kind === shape.hole && fit.note === shape.fit)?.name ?? ''} onChange={(event) => { const fit = fits.flatMap(({ list: all }) => all).find((one) => one.name === event.target.value)?.fit; if (fit) set({ w: fit.d, h: fit.d, hole: fit.kind, fit: fit.note }); else set({ fit: undefined }); }}><option value="">Its own size</option>{fits.map(({ group: kind_, list: all }) => <optgroup key={kind_} label={kind_}>{all.map(({ name: one }) => <option key={one} value={one}>{one}</option>)}</optgroup>)}</select></Field>}
           {shape?.cut && drawing.parts.some((one) => one.item?.type === 'form' && one.item.form === 'tray') && <Field label="Goes through"><select value={shape.thru ?? ''} onChange={(event) => set({ thru: (event.target.value || undefined) as ShapeItem['thru'] })}><option value="">The near side</option><option value="far">The far side</option><option value="all">Both sides</option></select></Field>}
-          {form && <FormSizes item={form} onChange={(change) => onChange(setForm(edits, id, change))} />}
+          {block}
+          {form && !block && <FormSizes item={form} onChange={(change) => onChange(setForm(edits, id, change))} />}
           {item && <Num label="Turn" {...rules('turn')} unit="°" value={item.turn ?? 0} least={-360} most={360} onChange={(turn) => set({ turn })} />}
         </div>
       )}

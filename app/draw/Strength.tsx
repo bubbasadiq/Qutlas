@@ -6,6 +6,7 @@ import { calledIn, type Wall } from '../lib/draw/holding';
 import type { Life } from '../lib/draw/shake';
 import type { Held, Load, Result, Way } from '../lib/draw/load';
 import type { Drawing } from '../lib/draw/models';
+import { blocky } from '../lib/draw/lump';
 import { platesIn } from '../lib/draw/plates';
 import { shownIn } from '../lib/draw/sums';
 import { Field } from '../request/parts';
@@ -40,6 +41,8 @@ export const usualLoad = (model: string, drawing: Drawing, kg?: number): Load =>
   const { sheet, holes, thin } = platesIn(drawing);
   const bars = drawing.parts.some((part) => part.kind === 'tube' || part.kind === 'slant');
   const base: Load = { kg: kg || (model === 'tank' ? 1000 : sheet && !bars && !(thin !== null && holes > 2) ? (model !== 'bracket' && drawing.pieces.reduce((sum, piece) => sum + piece.kg, 0) < 3 ? 5 : 20) : 100), ids: [], way: model === 'railing' ? 'front' : 'down', held: ({ railing: 'bolted', gate: 'sides', guard: 'sides', frame: 'sides', tank: 'bolted', solar: 'bolted', bracket: 'back', channel: 'sides' } as Record<string, Held>)[model] ?? 'floor' };
+  // A lump on its own sticks out from what it is fixed to, unless it has bolt holes to stand on.
+  if (blocky(drawing)) return { ...base, kg: kg || 100, ...(holes > 2 ? { held: 'bolted' as const, on: undefined } : { held: 'left' as const, on: 'edge' as const }) };
   if (model === 'bracket') return { ...base, on: 'edge' };
   // One flat plate: a flange is held by its bolts and pushed at its bore. Anything else sticks out from a wall.
   if (thin !== null) return holes > 2 ? { ...base, way: (['side', 'down', 'front'] as const)[thin], held: 'holes', on: 'bore' } : { ...base, held: 'left', on: 'edge' };
@@ -59,7 +62,7 @@ export default function Strength({ drawing, load, picked, onLoad, onResult, fixi
   const [found, setFound] = useState<{ drawing: Drawing; load: Load; result: Result } | null>(null);
   useEffect(() => {
     let gone = false;
-    const wait = window.setTimeout(() => { void askKernel('load', { drawing, load }).then((result) => { if (gone || !result) return; setFound({ drawing, load, result }); onResult(result); }); }, 120);
+    const wait = window.setTimeout(() => { void (blocky(drawing) ? askKernel('lump', { drawing, load }) : askKernel('load', { drawing, load })).then((result) => { if (gone || !result) return; setFound({ drawing, load, result }); onResult(result); }); }, 120);
     return () => { gone = true; window.clearTimeout(wait); };
   }, [drawing, load, onResult]);
   const result = found?.drawing === drawing && found.load === load ? found.result : null;
@@ -82,7 +85,8 @@ export default function Strength({ drawing, load, picked, onLoad, onResult, fixi
       </div>}
       {now && <div className={result ? 'draw-verdict' : 'draw-verdict is-old'} role="status">
         {now.why ? <p>{now.why}</p> : flatOut(now) ? <p>It lies flat, so nothing bends.</p> : <>
-          <p className={enough ? undefined : 'is-over'}><strong>{enough ? `Takes about ${weightOf(round(now.most))}` : now.most < 0.1 ? 'Cannot carry even itself like this' : `Only takes about ${weightOf(round(now.most))}`}</strong>{now.worst && <>{label(now.worst.id)} works hardest, {Math.round(now.worst.use * 100)}%. Moves {shownIn(Math.round(now.sag * 10) / 10, unit)} {unit}{!now.sagOk && !(now.worst.use > 1) ? ', which is too far' : ''}.{now.buckles && ' Its sheet would buckle first.'}{now.cracks && !enough && ' It would crack in time.'}</>}{now.tips && ' It tips over.'}</p>
+          <p className={enough ? undefined : 'is-over'}><strong>{enough ? `Takes about ${weightOf(round(now.most))}` : now.most < 0.1 ? 'Cannot carry even itself like this' : `Only takes about ${weightOf(round(now.most))}`}</strong>{now.worst && <>{label(now.worst.id)} works hardest, {Math.round(now.worst.use * 100)}%. Moves {now.sag < 0.05 ? 'under ' : ''}{shownIn(Math.max(0.1, Math.round(now.sag * 10) / 10), unit)} {unit}{!now.sagOk && !(now.worst.use > 1) ? ', which is too far' : ''}.{now.buckles && ' Its sheet would buckle first.'}{now.cracks && !enough && ' It would crack in time.'}</>}{now.tips && ' It tips over.'}</p>
+          {now.notch && (now.worst?.use ?? 0) > 0.5 && <p>A sharp inside corner works hardest. Rounding it helps.</p>}
           {saysJoints(drawing, now) && <p>{saysJoints(drawing, now)}</p>}
           <span className="draw-scale" aria-hidden="true"><i>0</i><i>All it should take</i></span>
           {!enough && <button type="button" className="primary-button" disabled={fixing} onClick={onFix}>{fixing ? 'Working it out' : 'Make it strong enough'}</button>}

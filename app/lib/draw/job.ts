@@ -4,6 +4,7 @@ import { combine } from './combine.ts';
 import { canEase } from './ease.ts';
 import { sections, sheetGauges, type LengthLine, type SheetLine } from '../steel.ts';
 import { bodyOf, type Body } from './body.ts';
+import type { Bit as Cut6 } from './block.ts';
 import { blend, bought, formNames, saddle, skin, type FormName, type Params } from './forms.ts';
 import type { Fix } from './more.ts';
 import { fromEnds, partLines, solveJoints, type Joint } from './joints.ts';
@@ -45,7 +46,7 @@ export const mostHoles = 400;
 export type BarItem = Placed & { type: 'bar'; m?: Stuff; length: number; size: number; section?: string; roll?: number; join?: boolean; shelf?: 'wood' | 'steel' }; // section: what it is when it is not one of the plain square tubes. roll: quarter turns about its own run
 export type ShapeItem = Placed & { type: 'shape'; m?: Stuff; fill?: Fill; shape: ShapeName; w: number; h: number; t: number; band?: number; corner?: number; ease?: number; flip?: boolean; wood?: boolean; cut?: boolean; text?: string; loops?: Loop[]; path?: Node[][]; shell?: number; on?: string; hole?: 'tapped' | 'countersunk'; thru?: 'all' | 'far'; fit?: string }; // thru: in a tray, which walls it goes through. Without it, the one nearest you
 // // path: an outline whose corners and edges can be worked on. shell: hollowed out, leaving walls this thick. on: drawn on the face of this piece, x and y from its corner. band: only the outline, this wide. cut: taken out instead of added
-export type FormItem = Placed & { type: 'form'; m?: Stuff; form: FormName; section?: string; roll?: number; p: Params; line?: [number, number][]; runs?: number[]; turns?: number[]; loops?: Loop[]; w: number; h: number; t: number; cut?: undefined }; // w, h and t are the box round it
+export type FormItem = Placed & { type: 'form'; m?: Stuff; form: FormName; section?: string; roll?: number; p: Params; line?: [number, number][]; runs?: number[]; turns?: number[]; loops?: Loop[]; cuts?: Cut6[]; w: number; h: number; t: number; cut?: undefined }; // cuts: what is worked into a block. w, h and t are the box round it
 export type Item = BarItem | ShapeItem | FormItem;
 // A change to a piece the drawing made: where it went, how long, how thick.
 export type Move = { d?: Vec; run?: number; size?: number; w?: number; h?: number; t?: number; corner?: number; ease?: number; m?: Stuff; fill?: Fill };
@@ -230,7 +231,7 @@ export class Job {
     const item = part.item as FormItem;
     const body = bodyOf(item);
     const metal = isMetal(this.of('steel', false, item.m)) ? this.of('steel', false, item.m) : item.form === 'spin' ? item.m! : 'steel';
-    const material: Stuff = body.profile ? (body.profile.kind === 'timber' ? (item.m && isTimber(item.m) ? item.m : 'hardwood') : metal) : bought.includes(item.form) ? 'steel' : item.form === 'blend' && item.m ? item.m : metal;
+    const material: Stuff = body.profile ? (body.profile.kind === 'timber' ? (item.m && isTimber(item.m) ? item.m : 'hardwood') : metal) : bought.includes(item.form) ? 'steel' : (item.form === 'blend' || item.form === 'block') && item.m ? item.m : metal;
     const { label } = part;
     const place = (p: Vec) => worldAt(item, p[0] - body.middle[0], p[1] - body.middle[1], p[2] - body.middle[2]);
     const o = worldAt(item, 0, 0);
@@ -253,7 +254,8 @@ export class Job {
     } else if (body.profile) {
       const long = Math.round(body.length!);
       key = this.add(`${material}|${item.form}|${JSON.stringify([item.section, item.p, item.line])}${drilled?.key ?? ''}`, { label, material, kg, ...(material === 'steel' && body.profile.priced && !drilled ? { bar: { sectionId: item.section!, length: long } } : {}), size: `${material === 'steel' ? '' : `${stuff[material].name}, `}${body.profile.name}, ${long}mm long before bending${body.words ? `, ${body.words}` : ''}${drilled?.words ?? ''}` });
-    } else key = this.add(`${material}|${item.form}|${JSON.stringify([item.p, item.loops])}${drilled?.key ?? ''}`, { label, material, kg, ...(bought.includes(item.form) ? { bought: true } : {}), size: `${stuff[material].name}${body.thick ? `, ${body.thick}mm` : ''}, ${body.words}${drilled?.words ?? ''}${bought.includes(item.form) ? ', bought in' : ''}` });
+    } else key = this.add(`${material}|${item.form}|${JSON.stringify([item.p, item.loops, item.cuts])}${drilled?.key ?? ''}`, { label, material, kg, ...(bought.includes(item.form) ? { bought: true } : {}), size: `${stuff[material].name}${body.thick ? `, ${body.thick}mm` : ''}, ${body.words}${drilled?.words ?? ''}${bought.includes(item.form) ? ', bought in' : ''}` });
+    if (item.form === 'block') { this.show(this.blockSolid(body, { label, material, part: part.id, bites }, place, way, item.p.r), key); return; }
     const one: Solid[] = [];
     for (const bit of body.bits) {
       if ('made' in bit) {
@@ -269,6 +271,18 @@ export class Job {
       if (body.whole) one.push(solid); else this.show(solid, key);
     }
     if (one.length) this.show({ ...one[0], ...(one.length > 1 ? { whole: body.thick ?? 1, more: one.slice(1) } : {}) }, key);
+  }
+
+  // A block with everything that is worked into it, as one solid.
+  private blockSolid(body: Body, given: Pick<Solid, 'label' | 'material' | 'part' | 'bites'>, place: (p: Vec) => Vec, way: (p: Vec) => Vec, ease: number): Solid {
+    const solidOf = (bit: Body['bits'][number]): Solid => {
+      if ('made' in bit) throw new Error('a block is only pushed');
+      const edge = boxOf([bit.loops[0]]);
+      const face = bit.loops[0].map(([x, y]): [number, number] => [x - edge.x, y - edge.y]);
+      return { label: given.label, material: given.material, at: place(bit.at.map((n, i) => n + bit.U[i] * edge.x + bit.V[i] * edge.y) as Vec), u: scaled(way(bit.U), edge.w), v: scaled(way(bit.V), edge.h), w: way(bit.W), face: areaOf(face) < 0 ? face.reverse() : face };
+    };
+    const [more, less] = [body.more, body.less].map((list) => (list ?? []).map(solidOf));
+    return { ...solidOf(body.bits[0]), ...given, ...(ease ? { ease } : {}), ...(more.length ? { more, whole: Math.min(...body.span) / 4 } : {}), ...(less.length ? { less } : {}) };
   }
 
   // Holes and cuts through something bent. In folded sheet each lands on its place in the flat pattern. Anything else is drilled once it is bent.

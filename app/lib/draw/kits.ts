@@ -10,7 +10,7 @@ import type { Stuff } from './stuff.ts';
 
 type Rules = Record<string, string>;
 type Thing = NewItem & { is?: Rules; as?: string };
-export type Kit = { id: string; name: string; words: RegExp; vars: Record<string, number>; order: string[]; made?: { steel?: Stuff }; build: () => Thing[] };
+export type Kit = { id: string; name: string; words: RegExp; vars: Record<string, number>; order: string[]; made?: { steel?: Stuff }; build: () => Thing[]; plain?: true }; // plain: its sizes are its own, so nothing needs a name
 const flat = (o: Partial<ShapeItem>, is: Rules = {}, as?: string): Thing => ({ type: 'shape', shape: 'square', view: 'front', x: 0, y: 0, z: 0, w: 100, h: 100, t: 5, ...o, is, as }) as Thing;
 const hole = (is: Rules, o: Partial<ShapeItem> = {}): Thing => flat({ shape: 'circle', cut: true, ...o }, { ...is, ...(is.w && !is.h ? { h: is.w } : {}) });
 const bar = (section: string, size: number, turn: number, is: Rules, as: string, view: 'front' | 'top' | 'side' = 'front', z = size / 2): Thing => ({ type: 'bar', view, x: 0, y: 0, z, length: 100, size, turn, ...(/^tube-(25x25x1.5|40x40x2)$/.test(section) ? {} : { section }), is, as }) as Thing;
@@ -68,6 +68,12 @@ export const kits: Kit[] = [
   } },
   { id: 'stand', name: 'Laptop stand', words: /\b(laptop|notebook|tablet|monitor|desk) stands?\b/, vars: { wide: 260 }, order: ['wide'], made: { steel: 'aluminium' }, build: () => [
     form('fold', { x: '125', y: '66', p_long: 'wide', z: 'wide/2' }, 'Stand', { runs: [230, 115, 240, 24], turns: [95, 103, -108], p: { long: 260, t: 4 } }),
+  ] },
+  { id: 'shaft', name: 'Round block', words: /\b(shafts?|round blocks?|pucks?|cylinders?|rollers?|solid rounds?|bush(?:es|ings?)?)\b|\b(?:round|solid round) (?:[a-z]+ )?bars?\b(?=.*\blong\b)|\bbars?\b(?=.*\bround\b.*\blong\b)|\bspacers?\b(?=.*\b(?:long|tall|high)\b)/, vars: { across: 50, height: 120 }, order: ['across', 'height'], plain: true, build: () => [
+    form('block', { p_w: 'across', p_deep: 'across', p_h: 'height', x: 'across/2', y: 'height/2', z: 'across/2' }, 'Round block', { p: { w: 50, h: 120, deep: 50, r: 0, round: 1 } }),
+  ] },
+  { id: 'block', name: 'Block', words: /\b(?<!(?:concrete|cement|hollow|sandcrete|building|engine|cylinder|solid concrete) )blocks?\b|\bcubes?\b|\bbillets?\b/, vars: { width: 100, depth: 60, height: 40 }, order: ['width', 'depth', 'height'], plain: true, build: () => [
+    form('block', { p_w: 'width', p_deep: 'depth', p_h: 'height', x: 'width/2', y: 'height/2', z: 'depth/2' }, 'Block'),
   ] },
   { id: 'phone', name: 'Phone stand', words: /\b(phone|mobile|handset) (stands?|holders?|docks?)\b/, vars: { wide: 80 }, order: ['wide'], made: { steel: 'aluminium' }, build: () => [
     form('fold', { x: '45', y: '27', p_long: 'wide', z: 'wide/2' }, 'Stand', { runs: [80, 45, 90, 14], turns: [95, 103, -108], p: { long: 80, t: 2 } }),
@@ -168,6 +174,7 @@ export function kitEdits(kit: Kit, sizes: Record<string, number> = {}): { sizes:
   const vars = Object.fromEntries(Object.entries({ ...kit.vars, ...sizes }).map(([key, n]) => [key, String(n)]));
   const more: More = { rules, vars, ...(Object.keys(names).length ? { names } : {}) };
   const own = startSizes(findModel('own')!);
-  return { sizes: own, edits: applyRules({ items, more, ...(kit.made ? { made: kit.made } : {}) }, own).edits, name: kit.name };
+  const made = applyRules({ items, more, ...(kit.made ? { made: kit.made } : {}) }, own).edits;
+  return { sizes: own, edits: kit.plain ? { items: made.items } : made, name: kit.name };
 }
 export const sayVar = (key: string) => { const words = key.replace(/_/g, ' '); return words[0].toUpperCase() + words.slice(1); };

@@ -159,6 +159,7 @@ export function shared(points: Vec[], { F, M }: Whole, c: Vec, N: Vec, side: num
   const mid = scaled(points.reduce<Vec>((sum, p) => plus(sum, p), [0, 0, 0]), 1 / n);
   const turn = plus(M, cross(minus(c, mid), F));
   const apart = Math.max(0, -dot(F, N) * side); // the first pulling the second towards itself
+  const pressed = Math.max(0, dot(F, N) * side);
   const spin = dot(turn, N);
   const flat = minus(F, scaled(N, dot(F, N)));
   const round = points.reduce((sum, p) => { const r = minus(p, mid); return sum + dot(r, r) - dot(r, N) ** 2; }, 0);
@@ -170,8 +171,9 @@ export function shared(points: Vec[], { F, M }: Whole, c: Vec, N: Vec, side: num
     // About `other` it opens along i, and turns on whichever edge is pressed.
     const edge = Math.sign(dot(cross(other, i), N)) * Math.sign(lean) * side > 0 ? hi : lo;
     const d = points.map((p) => Math.abs(dot(p, i) - edge));
+    const left = Math.max(0, Math.abs(lean) - pressed * Math.abs(dot(mid, i) - edge)); // what presses the two together holds it down before the bolts have to
     const all = d.reduce((sum, x) => sum + x * x, 0);
-    d.forEach((x, k) => { pulls[k] += lean ? (all > 1 ? (Math.abs(lean) * x) / all : Infinity) : 0; });
+    d.forEach((x, k) => { pulls[k] += left ? (all > 1 ? (left * x) / all : Infinity) : 0; });
   }
   return { pulls, sides: points.map((p) => size(plus(scaled(flat, 1 / n), alone ? [0, 0, 0] : scaled(cross(N, minus(p, mid)), spin / round)))), spin: alone ? Math.abs(spin) : 0 }; // spin: what one bolt alone has to stop by being tight
 }
