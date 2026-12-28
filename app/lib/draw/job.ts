@@ -1,5 +1,6 @@
 // The pieces every drawing is made of, the changes people make to them by hand, and the cut list that comes out.
 import type { Rib } from './free.ts';
+import type { Pull } from './pull.ts';
 import type { MultiPolygon, Polygon } from 'polygon-clipping';
 import { combine } from './combine.ts';
 import { canEase } from './ease.ts';
@@ -47,7 +48,7 @@ export const mostHoles = 400;
 export type BarItem = Placed & { type: 'bar'; m?: Stuff; length: number; size: number; section?: string; roll?: number; join?: boolean; shelf?: 'wood' | 'steel' }; // section: what it is when it is not one of the plain square tubes. roll: quarter turns about its own run
 export type ShapeItem = Placed & { type: 'shape'; m?: Stuff; fill?: Fill; shape: ShapeName; w: number; h: number; t: number; band?: number; corner?: number; ease?: number; flip?: boolean; wood?: boolean; cut?: boolean; text?: string; loops?: Loop[]; path?: Node[][]; shell?: number; on?: string; hole?: 'tapped' | 'countersunk'; thru?: 'all' | 'far'; fit?: string }; // thru: in a tray, which walls it goes through. Without it, the one nearest you
 // // path: an outline whose corners and edges can be worked on. shell: hollowed out, leaving walls this thick. on: drawn on the face of this piece, x and y from its corner. band: only the outline, this wide. cut: taken out instead of added
-export type FormItem = Placed & { type: 'form'; m?: Stuff; form: FormName; section?: string; roll?: number; p: Params; line?: [number, number][]; runs?: number[]; turns?: number[]; loops?: Loop[]; cuts?: Cut6[]; ribs?: Rib[]; w: number; h: number; t: number; cut?: undefined }; // ribs: the sections of a freeform piece. cuts: what is worked into a block. w, h and t are the box round it
+export type FormItem = Placed & { type: 'form'; m?: Stuff; form: FormName; section?: string; roll?: number; p: Params; line?: [number, number][]; runs?: number[]; turns?: number[]; loops?: Loop[]; cuts?: Cut6[]; ribs?: Rib[]; pulls?: Pull[]; w: number; h: number; t: number; cut?: undefined }; // ribs: the sections of a freeform piece. cuts: what is worked into a block. w, h and t are the box round it
 export type Item = BarItem | ShapeItem | FormItem;
 // A change to a piece the drawing made: where it went, how long, how thick.
 export type Move = { d?: Vec; run?: number; size?: number; w?: number; h?: number; t?: number; corner?: number; ease?: number; m?: Stuff; fill?: Fill };
@@ -256,7 +257,7 @@ export class Job {
     } else if (body.profile) {
       const long = Math.round(body.length!);
       key = this.add(`${material}|${item.form}|${JSON.stringify([item.section, item.p, item.line])}${drilled?.key ?? ''}`, { label, material, kg, ...(material === 'steel' && body.profile.priced && !drilled ? { bar: { sectionId: item.section!, length: long } } : {}), size: `${material === 'steel' ? '' : `${stuff[material].name}, `}${body.profile.name}, ${long}mm long before bending${body.words ? `, ${body.words}` : ''}${drilled?.words ?? ''}` });
-    } else key = this.add(`${material}|${item.form}|${JSON.stringify([item.p, item.loops, item.cuts, item.ribs])}${drilled?.key ?? ''}`, { label, material, kg, ...(bought.includes(item.form) ? { bought: true } : {}), size: `${stuff[material].name}${body.thick ? `, ${body.thick}mm` : ''}, ${body.words}${drilled?.words ?? ''}${bought.includes(item.form) ? ', bought in' : ''}` });
+    } else key = this.add(`${material}|${item.form}|${JSON.stringify([item.p, item.loops, item.cuts, item.ribs, item.pulls])}${drilled?.key ?? ''}`, { label, material, kg, ...(bought.includes(item.form) ? { bought: true } : {}), size: `${stuff[material].name}${body.thick ? `, ${body.thick}mm` : ''}, ${body.words}${drilled?.words ?? ''}${bought.includes(item.form) ? ', bought in' : ''}` });
     if (item.form === 'block') { this.show(this.blockSolid(body, { label, material, part: part.id, bites }, place, way, item.p.r), key); return; }
     const one: Solid[] = [];
     for (const bit of body.bits) {

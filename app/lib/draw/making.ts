@@ -4,7 +4,8 @@ import { bitsOf, troubles } from './block.ts';
 import { bodyOf, hems, isFold } from './body.ts';
 import { asItem, itemOf, partRects, remove, setItem, setMove, shift } from './edit.ts';
 import { setForm, setRibs, split } from './craft.ts';
-import { bestWay, freeShape, mostLayers, type Rib } from './free.ts';
+import { bestWay, freeShape, mostLayers, placesOf, type Rib } from './free.ts';
+import { through, type Pull } from './pull.ts';
 import { knife } from './frames.ts';
 import { worldAt, type Drawing, type Edits, type FormItem, type Item, type Part, type ShapeItem } from './job.ts';
 import { ways } from './solid.ts';
@@ -225,7 +226,9 @@ function flowing(item: FormItem, name: string, m: Stuff, add: (key: string, word
   const { id, p } = item;
   const ribs = item.ribs!;
   const { folds, hollow } = freeShape(ribs, { ...p, layer: 0 });
+  const pulls = item.pulls ?? [];
   const change = (next: Rib[], to?: FormItem['p']) => (now: Edits) => setRibs(now, id, next, to);
+  dented(item, name, m, add);
   if (folds.length) add(`over:${id}`, `${name} bends too tightly for how wide it is.`, [id], { words: 'Make it slimmer there', go: (now) => {
     let slim = ribs;
     for (let go = 0, bad = folds; go < 16 && bad.length; go += 1, bad = freeShape(slim, { ...p, layer: 0 }).folds) slim = slim.map((rib) => (bad.includes(rib.id) ? { ...rib, w: Math.max(2, Math.round(rib.w * 8.5) / 10), h: Math.max(2, Math.round(rib.h * 8.5) / 10) } : rib));
@@ -237,10 +240,37 @@ function flowing(item: FormItem, name: string, m: Stuff, add: (key: string, word
   const sold = stuff[m].sheet;
   if (sold.length && !sold.includes(p.layer)) { const near = sold.reduce((a, b) => (Math.abs(b - p.layer) < Math.abs(a - p.layer) ? b : a)); add(`gauge:${id}`, `${name}: ${stuff[m].name.toLowerCase()} is not sold ${mm(p.layer)}mm thick.`, [id], { words: `Use ${mm(near)}mm`, go: change(ribs, { ...p, layer: near }) }); }
   if (stack.layers.length >= mostLayers) { const thick = [...sold].filter((t) => t > p.layer).pop(); add(`many:${id}`, `${name} takes more than ${mostLayers} layers.`, [id], thick ? { words: `Use ${mm(thick)}mm`, go: change(ribs, { ...p, layer: thick }) } : undefined); }
-  if (stack.loose) { const way = bestWay(ribs, p, p.layer); add(`loose:${id}`, `${name}: some layers have nothing to rest on.`, [id], way !== p.way ? { words: 'Stack it another way', go: change(ribs, { ...p, way }) } : undefined); }
+  if (stack.loose) { const way = bestWay(ribs, p, p.layer, pulls); add(`loose:${id}`, `${name}: some layers have nothing to rest on.`, [id], way !== p.way ? { words: 'Stack it another way', go: change(ribs, { ...p, way }) } : undefined); }
   // Each ring has to overlap the one below it by enough to glue or weld.
   const need = isMetal(m) ? 6 : 14;
   if (hollow && p.t < need) add(`ring:${id}`, `${name}: rings this thin are weak and hard to join.`, [id], { words: `Make the wall ${need}mm`, go: change(ribs, { ...p, t: need }) });
+}
+
+// Places pulled in or out by hand: how much is left behind them, and whether the skin can follow.
+function dented(item: FormItem, name: string, m: Stuff, add: (key: string, words: string, ids: string[], fix?: Snag['fix']) => void) {
+  const { id, p } = item;
+  const [ribs, pulls] = [item.ribs!, item.pulls ?? []];
+  if (!pulls.length) return;
+  const { plain, made, steep, hollow } = freeShape(ribs, { ...p, layer: 0 }, pulls);
+  const least = isMetal(m) ? 2 : 6;
+  const change = (next: Pull[]) => (now: Edits) => setRibs(now, id, ribs, undefined, next);
+  const deep = pulls.flatMap((pull) => {
+    if (pull.d >= 0) return [];
+    // Measured in the finished piece, so two dents back to back are both counted. In a hollow piece the inside wall must not meet the far one.
+    const place = placesOf(ribs, p, pull)[0];
+    const before = through(plain, place);
+    const room = hollow ? (before[1] ?? 0) - (before[0] ?? 0) : before[0] ?? 0;
+    const left = hollow ? room + pull.d : through(made, { at: plus(place.at, scaled(place.out, pull.d)), out: place.out })[0] ?? 0;
+    const keep = Math.min(least, room * 0.5);
+    return room > 0 && (left < keep - 0.05 || left > room + 1) ? [{ pull, to: -Math.max(0, Math.floor(Math.min(room - keep, -pull.d - (keep - Math.min(left, keep))) * 10) / 10) }] : [];
+  });
+  if (deep.length) add(`deep:${id}`, `${name} is pushed in so far that it is too thin there.`, [id], { words: 'Make it shallower', go: change(pulls.map((pull) => { const one = deep.find((each) => each.pull === pull); return one ? { ...pull, d: one.to } : pull; }).filter((pull) => Math.abs(pull.d) >= 0.1)) });
+  const sheer = steep.filter((one) => !deep.some((each) => each.pull.id === one));
+  if (sheer.length) add(`sheer:${id}`, `${name} is pulled too sharply to be made.`, [id], { words: 'Ease it off', go: (now) => {
+    let next = pulls;
+    for (let go = 0, bad = steep; go < 12 && bad.length; go += 1, bad = freeShape(ribs, { ...p, layer: 0 }, next).steep) next = next.map((pull) => (bad.includes(pull.id) ? { ...pull, d: Math.round(pull.d * 8) / 10, f: pull.f ? Math.round(pull.f * 7) / 10 : undefined } : pull));
+    return setRibs(now, id, ribs, undefined, next.filter((pull) => Math.abs(pull.d) >= 0.1));
+  } });
 }
 
 // Bent, rolled and folded pieces.

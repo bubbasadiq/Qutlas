@@ -105,3 +105,66 @@ test('they can be asked for in words, and what was read before still is', () => 
   assert.deepEqual(item('duct 300x200 to 200 round 500 long').ribs.map(({ w, k }) => [w, k])[2], [200, 0]);
   for (const [words, model] of [['gate with a handle', 'gate'], ['round table with 4 legs', 'table'], ['planter 600x300x300', 'box'], ['cabinet with knobs', 'cabinet'], ['stool', 'table']]) assert.equal(readRequest(words).spec.model, model, words);
 });
+
+// ---- places on the skin, pulled in or out by hand
+const { volumeOf } = await import('../app/lib/draw/forms.ts');
+const { copiesOf, through } = await import('../app/lib/draw/pull.ts');
+const { placesOf, spotNear } = await import('../app/lib/draw/free.ts');
+const shut = ({ faces }) => { const met = new Map(); for (const face of faces) face.forEach((a, i) => { const key = `${a},${face[(i + 1) % face.length]}`; met.set(key, (met.get(key) ?? 0) + 1); }); return [...met].every(([key, n]) => n === 1 && met.get(key.split(',').reverse().join()) === 1); };
+const full = (p) => ({ t: 0, base: 0, sharp: 0, layer: 0, way: 1, rod: 0, ...p });
+
+test('a pull keeps the skin closed, and goes as deep as it was asked to', () => {
+  const { ribs } = freeStarts.stool.make();
+  const pull = { id: 'p1', on: 'end', at: [0, 0], d: -20, r: 150 };
+  const shape = freeShape(ribs, full(), [pull]);
+  assert.ok(shut(shape.made));
+  assert.deepEqual(shape.steep, []);
+  const [spot] = placesOf(ribs, full(), pull);
+  const top = shape.made.points.filter((_, i, all) => i % 3 === 1 && Math.hypot(all[i - 1] - spot.at[0], all[i + 1] - spot.at[2]) < 1);
+  assert.ok(Math.abs(Math.max(...top) - (spot.at[1] - 20)) < 0.5, String(top));
+  assert.ok(Math.abs(volumeOf(shape.made)) < Math.abs(volumeOf(shape.plain)));
+});
+test('a hollow piece keeps its wall where it is pulled', () => {
+  const { ribs, p } = freeStarts.planter.make();
+  const own = full({ ...p, layer: 0 });
+  const pull = { id: 'p1', on: 'side', at: [0.5, 90], d: 30, r: 90 };
+  const { made, hollow } = freeShape(ribs, own, [pull]);
+  assert.ok(hollow && shut(made));
+  const [{ at, out }] = placesOf(ribs, own, pull);
+  const wall = through(made, { at: at.map((n, k) => n + out[k] * 30), out })[0];
+  assert.ok(Math.abs(wall - p.t) < 2.5, `${wall}`);
+});
+test('repeated on the other side, on four sides or all the way round, and never twice in one place', () => {
+  const one = { id: 'a', on: 'side', at: [0.5, 30], d: 1, r: 5 };
+  assert.equal(copiesOf(one).length, 1);
+  assert.equal(copiesOf({ ...one, m: 1 }).length, 2);
+  assert.equal(copiesOf({ ...one, m: 3 }).length, 4);
+  assert.equal(copiesOf({ ...one, at: [0.5, 0], m: 2 }).length, 1);
+  assert.equal(copiesOf({ ...one, n: 7 }).length, 7);
+  assert.equal(copiesOf({ ...one, on: 'end', at: [0, 0], n: 7 }).length, 1);
+});
+test('a touched spot is found again', () => {
+  const { ribs } = freeStarts.leg.make();
+  for (const at of [[0.2, 40], [0.61, -100], [0.9, 170]]) {
+    const [{ at: spot }] = placesOf(ribs, full(), { id: 'a', on: 'side', at, d: 1, r: 5 });
+    const [{ at: back }] = placesOf(ribs, full(), { id: 'a', ...spotNear(ribs, full(), spot), d: 1, r: 5 });
+    assert.ok(Math.hypot(...spot.map((n, k) => n - back[k])) < 1);
+  }
+});
+test('said in words, sent in a link, mirrored, and put right when it goes too deep', () => {
+  const said = readRequest('curved stool with a dished seat');
+  const item = said.spec.edits.items[0];
+  assert.equal(item.pulls.length, 1);
+  assert.deepEqual(fromQuery(new URLSearchParams(toQuery(said.spec))).edits.items[0].pulls, item.pulls);
+  assert.equal(readRequest('door handle 200mm with finger grips').spec.edits.items[0].pulls.length, 4);
+  assert.equal(readRequest('knob with 12 flutes').spec.edits.items[0].pulls[0].n, 12);
+  for (const words of ['door handle 200mm with finger grips', 'knob with 12 flutes', 'fluted knob 50mm across', 'curved stool with a dished seat']) { const { spec } = readRequest(words); const drawing = draw(findModel('own'), spec.sizes, 1, undefined, spec.edits); assert.deepEqual(snagsOf(drawing, spec.edits).map((one) => one.words), [], words); }
+  const handle = readRequest('steel handle 200mm').spec;
+  const deep = { items: [{ ...handle.edits.items[0], pulls: [{ id: 'p1', on: 'side', at: [0.5, 90], d: -40, r: 30 }] }] };
+  const snags = snagsOf(draw(findModel('own'), handle.sizes, 1, undefined, deep), deep);
+  const [snag] = snags.filter((one) => one.key.startsWith('deep'));
+  assert.ok(snag?.fix, JSON.stringify(snags.map((one) => one.words)));
+  const after = snag.fix.go(deep);
+  assert.ok(after.items[0].pulls[0].d > -40);
+  assert.equal(snagsOf(draw(findModel('own'), handle.sizes, 1, undefined, after), after).some((one) => one.key.startsWith('deep')), false);
+});

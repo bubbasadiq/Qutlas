@@ -3,6 +3,7 @@
 import { combine } from './combine.ts';
 import type { FormItem } from './job.ts';
 import { volumeOf, type Made, type Params } from './forms.ts';
+import { copiesOf, pulledSkin, type Place, type Pull } from './pull.ts';
 import { areaOf, type Loop } from './shapes.ts';
 import { cross, dot, minus, plus, scaled, size, type Vec } from './vec.ts';
 
@@ -78,8 +79,9 @@ export function sectionLoop(w: number, h: number, k: number): Loop {
 }
 const ringAt = ({ at, U, V, w, h, k }: Frame): Vec[] => sectionLoop(w, h, k).map(([x, y]) => plus(at, plus(scaled(U, x), scaled(V, y))));
 
-export type Shape = { made: Made; frames: Frame[]; folds: string[]; hollow: boolean }; // frames: one for each section. folds: the sections where it is too wide for how tightly it bends
-export function freeShape(ribs: Rib[], p: Params): Shape {
+export type Shape = { made: Made; plain: Made; frames: Frame[]; folds: string[]; steep: string[]; hollow: boolean; from: number }; // plain: before anything was pulled. steep: pulls the skin cannot follow. frames: one for each section. folds: the sections where it is too wide for how tightly it bends
+// Every step along it that is drawn, with its ends rounded over.
+function framesAlong(ribs: Rib[], p: Params) {
   const line = lineOf(ribs, Boolean(p.sharp));
   const { long, stops } = line;
   const n = ribs.length;
@@ -87,21 +89,95 @@ export function freeShape(ribs: Rib[], p: Params): Shape {
   const hollow = p.t > 0 && ribs.every((rib) => Math.min(rib.w, rib.h) > 2 * p.t + 1);
   const ends = [ribs[0], ribs[n - 1]].map((rib) => (hollow ? 0 : Math.max(0, Math.min(rib.r ?? 0, rib.w / 2 - 0.2, rib.h / 2 - 0.2, long / 2 - 0.5))));
   const spots = new Set<number>(stops);
+  const steps = new Set<number>(); // only there to keep it smooth
   const each = Math.max(4, Math.min(14, Math.floor(72 / (n - 1))));
-  if (!p.sharp || ribs.some((rib) => rib.turn)) stops.slice(1).forEach((stop, i) => { for (let j = 1; j < each; j += 1) spots.add(stops[i] + ((stop - stops[i]) * j) / each); });
+  if (!p.sharp || ribs.some((rib) => rib.turn)) stops.slice(1).forEach((stop, i) => { for (let j = 1; j < each; j += 1) { const at = stops[i] + ((stop - stops[i]) * j) / each; spots.add(at); steps.add(at); } });
   ends.forEach((r, end) => { if (r > 0.2) for (let j = 1; j <= 7; j += 1) { const d = r * (1 - Math.cos((j * Math.PI) / 14)); spots.add(end ? long - d : d); } });
   if (hollow && p.base) spots.add(Math.min(p.t, long / 2));
-  const list = [...spots].sort((a, b) => a - b).filter((s, i, all) => !i || s - all[i - 1] > 1e-3 || stops.includes(s));
+  // Two steps almost in one place would leave slivers between them.
+  const kept = [...spots].filter((s) => !steps.has(s) || ![...spots].some((other) => !steps.has(other) && Math.abs(other - s) < Math.min(1, long / 60)));
+  const list = kept.sort((a, b) => a - b).filter((s, i, all) => !i || s - all[i - 1] > 1e-3 || stops.includes(s));
   const all = framed(list.map(line.at)).map((frame, i): Frame => {
     const inset = ends.reduce((sum, r, end) => { const d = end ? long - list[i] : list[i]; return d < r ? sum + r - Math.sqrt(Math.max(0, r * r - (r - d) ** 2)) : sum; }, 0);
     return { ...frame, w: Math.max(0.2, frame.w - 2 * inset), h: Math.max(0.2, frame.h - 2 * inset) };
   });
+  return { all, list, long, stops, hollow };
+}
+// The last few are kept, since the drawing, the checks and the dots on it all ask for the same one.
+const lately = new Map<string, Shape>();
+export function freeShape(ribs: Rib[], p: Params, pulls: Pull[] = []): Shape {
+  const name = JSON.stringify([ribs, p.t, p.base, p.sharp, pulls]);
+  const found = lately.get(name);
+  if (found) return found;
+  const shape = shapeOf(ribs, p, pulls);
+  if (lately.size > 24) lately.delete(lately.keys().next().value!);
+  lately.set(name, shape);
+  return shape;
+}
+function shapeOf(ribs: Rib[], p: Params, pulls: Pull[]): Shape {
+  const { all, list, long, stops, hollow } = framesAlong(ribs, p);
   const outer = all.map(ringAt);
   const folds = new Set<string>();
   outer.slice(1).forEach((ring, i) => { const step = minus(all[i + 1].at, all[i].at); if (ring.some((q, j) => dot(minus(q, outer[i][j]), all[i].T) < -0.02 * size(step))) folds.add(ribs[stops.reduce((best, stop, k) => (Math.abs(stop - list[i]) < Math.abs(stops[best] - list[i]) ? k : best), 0)].id); });
   const from = hollow && p.base ? list.findIndex((s) => s >= Math.min(p.t, long / 2) - 1e-6) : 0;
   const inner = hollow ? all.slice(from).map((frame) => ringAt({ ...frame, w: frame.w - 2 * p.t, h: frame.h - 2 * p.t })) : null;
-  return { made: closed(outer, inner, from > 0), frames: stops.map((stop) => all[list.indexOf(stop)]), folds: [...folds], hollow };
+  const plain = closed(outer, inner, from > 0);
+  const hollowFrom = inner ? outer.length * ringSteps : Infinity;
+  const { made, bad } = pulledSkin(plain, hollowFrom, p.t, pulls.map((pull) => ({ pull, places: copiesOf(pull).map((at) => placeIn(all, list, long, pull.on, at)) })));
+  return { made, plain, frames: stops.map((stop) => all[list.indexOf(stop)]), folds: [...folds], steep: bad, hollow, from: hollowFrom };
+}
+
+// ---- places on the skin
+const spoke = ({ w, h, k }: Pick<Frame, 'w' | 'h' | 'k'>, deg: number): [number, number] => { const a = (((deg % 360) + 360) % 360) / (360 / ringSteps); const i = Math.floor(a) % ringSteps; const ring = sectionLoop(w, h, k); const [p, q] = [ring[i], ring[(i + 1) % ringSteps]]; const t = a - Math.floor(a); return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]; };
+const inFrame = ({ at, U, V }: Frame, [x, y]: [number, number]): Vec => plus(at, plus(scaled(U, x), scaled(V, y)));
+function placeIn(all: Frame[], list: number[], long: number, on: Pull['on'], [a, b]: [number, number]): Place {
+  if (on !== 'side') {
+    const end = on === 'end' ? all[all.length - 1] : all[0];
+    // What is asked for past the edge of a round end is brought back onto it.
+    const [ex, ey] = spoke(end, (Math.atan2(b, a) * 180) / Math.PI);
+    const far = Math.hypot(a * end.w, b * end.h) / 2;
+    const most = Math.hypot(ex, ey);
+    const k = far > most ? most / far : 1;
+    return { at: inFrame(end, [(a * k * end.w) / 2, (b * k * end.h) / 2]), out: scaled(end.T, on === 'end' ? 1 : -1) };
+  }
+  const s = Math.min(1, Math.max(0, a)) * long;
+  const i = Math.min(list.length - 2, Math.max(0, list.findIndex((_, j) => j === list.length - 2 || s < list[j + 1])));
+  const t = Math.min(1, Math.max(0, (s - list[i]) / (list[i + 1] - list[i] || 1)));
+  const on_ = (deg: number, k: 0 | 1) => inFrame(all[i + k], spoke(all[i + k], deg));
+  const mix = (deg: number) => { const [p, q] = [on_(deg, 0), on_(deg, 1)]; return plus(p, scaled(minus(q, p), t)); };
+  const out = unit(cross(minus(mix(b + 4), mix(b - 4)), minus(on_(b, 1), on_(b, 0))));
+  const at = mix(b);
+  const mid = plus(all[i].at, scaled(minus(all[i + 1].at, all[i].at), t));
+  return { at, out: dot(out, minus(at, mid)) < 0 ? scaled(out, -1) : out };
+}
+// Where a pull stands on the piece before anything is pulled.
+export function placesOf(ribs: Rib[], p: Params, pull: Pull): Place[] { const { all, list, long } = framesAlong(ribs, p); return copiesOf(pull).map((at) => placeIn(all, list, long, pull.on, at)); }
+// The nearest part of the skin to a point.
+export function spotNear(ribs: Rib[], p: Params, point: Vec): Pick<Pull, 'on' | 'at'> {
+  const { all, list, long } = framesAlong(ribs, p);
+  let best: Pick<Pull, 'on' | 'at'> = { on: 'side', at: [0.5, 0] };
+  let far = Infinity;
+  const r3 = (x: number) => Math.round(x * 1000) / 1000;
+  all.forEach((frame, i) => {
+    const d = minus(point, frame.at);
+    const deg = (Math.atan2(dot(d, frame.V) / frame.h, dot(d, frame.U) / frame.w) * 180) / Math.PI;
+    for (const by of [-6, -3, 0, 3, 6]) { const gap = size(minus(point, inFrame(frame, spoke(frame, deg + by)))); if (gap < far - 1e-6) { far = gap; best = { on: 'side', at: [r3(list[i] / long), Math.round(deg + by)] }; } }
+  });
+  for (let step = 0.5 / (list.length - 1); best.on === 'side' && step > 2e-4; step /= 2) for (const by of [-step, step]) {
+    const at: [number, number] = [Math.min(1, Math.max(0, best.at[0] + by)), best.at[1]];
+    const gap = size(minus(point, placeIn(all, list, long, 'side', at).at));
+    if (gap < far) { far = gap; best = { on: 'side', at: [r3(at[0]), at[1]] }; }
+  }
+  if (!(p.t > 0)) for (const on of ['start', 'end'] as const) {
+    const end = on === 'end' ? all[all.length - 1] : all[0];
+    const d = minus(point, end.at);
+    const [x, y] = [dot(d, end.U), dot(d, end.V)];
+    const [ex, ey] = spoke(end, (Math.atan2(y / end.h, x / end.w) * 180) / Math.PI);
+    const inside = Math.hypot(x, y) <= Math.hypot(ex, ey) * 1.001;
+    const gap = Math.abs(dot(d, end.T));
+    if (inside && gap < far + 1e-6) { far = gap; best = { on, at: [r3((2 * x) / end.w), r3((2 * y) / end.h)] }; }
+  }
+  return best;
 }
 // The skin: walls, ends, and the hollow inside with a floor to it or open at both ends.
 function closed(outer: Vec[][], inner: Vec[][] | null, floor: boolean): Made {
@@ -131,7 +207,7 @@ export type Stack = { way: 0 | 1 | 2; across: [0 | 1 | 2, 0 | 1 | 2]; t: number;
 const planes: [0 | 1 | 2, 0 | 1 | 2][] = [[2, 1], [0, 2], [0, 1]];
 
 // Where a flat plane goes through a closed skin.
-function sliced({ points, faces }: Made, way: 0 | 1 | 2, level: number): Loop[] {
+function sliced({ points }: Made, faces: number[][], way: 0 | 1 | 2, level: number): Loop[] {
   const [a, b] = planes[way];
   const next = new Map<string, string>();
   const spot = new Map<string, [number, number]>();
@@ -174,8 +250,16 @@ export function stacked(made: Made, t: number, way: 0 | 1 | 2, rod: number): Sta
   const [lo, hi] = [Math.min(...along), Math.max(...along)];
   const count = Math.min(mostLayers, Math.max(1, Math.round((hi - lo) / t)));
   const from = (lo + hi) / 2 - (count * t) / 2;
-  const levels = Array.from({ length: count }, (_, i): Layer[] => {
-    const loops = sliced(made, way, Math.min(hi - 1e-3, Math.max(lo + 1e-3, from + (i + 0.5) * t)) + 1.7e-5);
+  const cuts = Array.from({ length: count }, (_, i) => Math.min(hi - 1e-3, Math.max(lo + 1e-3, from + (i + 0.5) * t)) + 1.7e-5);
+  // Each triangle is only looked at by the layers it goes through.
+  const through = cuts.map((): number[][] => []);
+  for (const face of made.faces) {
+    const [a, b, c] = face.map((k) => made.points[k * 3 + way]);
+    const [least, most] = [Math.min(a, b, c), Math.max(a, b, c)];
+    for (let i = Math.max(0, Math.floor((least - from) / t - 0.5) - 1); i < count && cuts[i] <= most; i += 1) if (cuts[i] >= least) through[i].push(face);
+  }
+  const levels = cuts.map((level, i): Layer[] => {
+    const loops = sliced(made, through[i], way, level);
     const parts = loops.length > 1 ? combine('xor', [loops[0]], ...loops.slice(1).map((loop): [Loop] => [loop])).map((polygon) => polygon.map((loop) => (loop as Loop).slice(0, -1))) : loops.map((loop) => [loop]);
     return parts.map((part) => ({ at: from + i * t, loops: part.map((loop, k) => (areaOf(loop) > 0 === !k ? loop : [...loop].reverse())) }));
   });
@@ -202,8 +286,8 @@ function rodsIn(levels: Layer[][], rod: number): [number, number][] {
   return [good.reduce((a, p) => (Math.hypot(p[0] - mid[0], p[1] - mid[1]) < Math.hypot(a[0] - mid[0], a[1] - mid[1]) ? p : a))];
 }
 // The way of stacking that gives the fewest pieces, none of them loose.
-export function bestWay(ribs: Rib[], p: Params, t: number): 0 | 1 | 2 {
-  const { made } = freeShape(ribs, { ...p, layer: 0 });
+export function bestWay(ribs: Rib[], p: Params, t: number, pulls: Pull[] = []): 0 | 1 | 2 {
+  const { made } = freeShape(ribs, { ...p, layer: 0 }, pulls);
   const score = ([1, 2, 0] as const).map((way) => { const one = stacked(made, t, way, 0); return { way, n: one.layers.length + one.loose * 100 }; });
   return score.reduce((best, one) => (one.n < best.n * 0.6 ? one : best)).way;
 }

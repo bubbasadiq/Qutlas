@@ -3,11 +3,12 @@ import { blockParts, type Bit as Cut6 } from './block.ts';
 import { along, bits, blend, coneFlat, flatRoll, folded, formNames, handlePath, rolled, round, spin, wound, volumeOf, type FormName, type Made, type Params, type Side } from './forms.ts';
 import { freeShape, stacked, type Rib, type Stack } from './free.ts';
 import { trayOf, type Face } from './tray.ts';
+import type { Pull } from './pull.ts';
 import { profileOf, spun, type Profile } from './section.ts';
 import { areaOf, boxOf, type Loop } from './shapes.ts';
 import type { Vec } from './vec.ts';
 
-export type FormShape = { form: FormName; section?: string; roll?: number; p: Params; line?: [number, number][]; runs?: number[]; turns?: number[]; loops?: Loop[]; cuts?: Cut6[]; ribs?: Rib[]; t: number };
+export type FormShape = { form: FormName; section?: string; roll?: number; p: Params; line?: [number, number][]; runs?: number[]; turns?: number[]; loops?: Loop[]; cuts?: Cut6[]; ribs?: Rib[]; pulls?: Pull[]; t: number };
 // Either a skin, or an outline pushed along: U and V are the way its two directions run, W the push.
 type Bit = { made: Made } | { loops: Loop[]; at: Vec; U: Vec; V: Vec; W: Vec };
 export type FlatOf = { width: number; height: number; loops?: Loop[]; bends: [number, number, number, number][]; angles?: number[]; sides?: Side[]; faces?: Face[] }; // sides: along a sheet folded one way. faces: every flat part of one folded more than one way
@@ -27,8 +28,8 @@ export const isFold = (turn = 0) => Math.abs(turn) > 0;
 
 const known = new Map<string, Body>();
 export function bodyOf(item: FormShape): Body {
-  const { form, section, roll, p, line, runs, turns, loops, cuts, ribs, t } = item;
-  const name = JSON.stringify([form, section, roll, p, line, runs, turns, loops, cuts, ribs, form === 'spin' || form === 'free' ? 0 : t]);
+  const { form, section, roll, p, line, runs, turns, loops, cuts, ribs, pulls, t } = item;
+  const name = JSON.stringify([form, section, roll, p, line, runs, turns, loops, cuts, ribs, pulls, form === 'spin' || form === 'free' ? 0 : t]);
   const found = known.get(name);
   if (found) return found;
   const made = build(item);
@@ -41,11 +42,11 @@ export function bodyOf(item: FormShape): Body {
   return body;
 }
 
-function build({ form, section, roll, p, line, runs, turns, loops, cuts, ribs }: FormShape): Omit<Body, 'middle' | 'span' | 'name'> {
+function build({ form, section, roll, p, line, runs, turns, loops, cuts, ribs, pulls }: FormShape): Omit<Body, 'middle' | 'span' | 'name'> {
   if (form === 'block') { const { base, more, less, mm3, words } = blockParts(p, cuts); return { bits: [base], more, less, mm3, words, checks: [] }; }
   if (form === 'free') {
-    const { made, hollow } = freeShape(ribs!, p);
-    const about = `${ribs!.length} sections${hollow ? `, hollow, ${mm(p.t)}mm wall${p.base ? ' and floor' : ', open at both ends'}` : ', solid'}`;
+    const { made, hollow } = freeShape(ribs!, p, pulls);
+    const about = `${ribs!.length} sections${pulls?.length ? ', shaped by hand' : ''}${hollow ? `, hollow, ${mm(p.t)}mm wall${p.base ? ' and floor' : ', open at both ends'}` : ', solid'}`;
     if (!p.layer) return { bits: [{ made }], mm3: Math.abs(volumeOf(made)), ...(hollow ? { thick: p.t } : {}), words: `freeform, ${about}`, checks: [] };
     const stack = stacked(made, p.layer, p.way as 0 | 1 | 2, p.rod);
     const [U, V, W] = [stack.across[0], stack.across[1], stack.way].map((k) => [X, Y, Z][k]);

@@ -28,7 +28,7 @@ import { liveUrl, putOnline, refresh, specOf, titleOf, unsent, useAccount, type 
 import Comments, { type Pin } from './Comments';
 import Crew from './Crew';
 import Dialog from './Dialog';
-import { draggedRib, FreeBar, freeMarks, FreeSizes, type RibChange } from './FreeBar';
+import { draggedPull, draggedRib, FreeBar, freeMarks, FreeSizes, newPull, type PullChange, type RibChange } from './FreeBar';
 import { BlockBar, BlockSizes, type Spot6 } from './BlockBar';
 import { bitAt, bitsOf, outlineOfBit, resized, settledAt, sideAt, sideSize, spotOnSide, waysOfSide, type Bit, type Side6 } from '../lib/draw/block';
 import { bodyOf } from '../lib/draw/body';
@@ -536,6 +536,9 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   const free = only?.type === 'form' && only.form === 'free' && !locked.includes(only.id) ? only : null;
   const [ribId, setRibId] = useState<string | null>(null);
   const rib = free?.ribs?.find((one) => one.id === ribId) ?? null;
+  const [pullId, setPullId] = useState<string | null>(null); // a place on its skin, pulled in or out
+  const pull = free?.pulls?.find((one) => one.id === pullId) ?? null;
+  const [placing, setPlacing] = useState(false); // the next touch on it is a new place to pull
   const freeAlone = own && spec.edits?.items?.length === 1 && spec.edits.items[0].type === 'form' && spec.edits.items[0].form === 'free';
   const bit = block ? bitsOf(block).find((one) => one.id === bitId) ?? null : null;
   const items_ = spec.edits?.items ?? [];
@@ -544,22 +547,28 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   // eslint-disable-next-line react-hooks/preserve-manual-memoization -- kept by hand, so the 3D view is only told when it changes
   const marks = useMemo(() => marksOf(block, bit, side6), [block, bit, side6]);
   // eslint-disable-next-line react-hooks/preserve-manual-memoization -- the same
-  const freeMark = useMemo(() => (free ? freeMarks(free, rib) : null), [free, rib]);
+  const freeMark = useMemo(() => (free ? freeMarks(free, rib, pull, placing) : null), [free, rib, pull, placing]);
   const changeRibs: RibChange = (ribs, did, p) => { if (free) setEdits(setRibs(spec.edits ?? {}, free.id, ribs, p), true, did); };
-  const pulledDot = useRef<{ item: FormItem; rib: string | null } | null>(null);
+  const changePulls: PullChange = (pulls, did) => { if (free) setEdits(setRibs(spec.edits ?? {}, free.id, free.ribs!, undefined, pulls), true, did); };
+  const holdRib = (id: string | null) => { setRibId(id); setPullId(null); setPlacing(false); };
+  const holdPull = (id: string | null) => { setPullId(id); setRibId(null); setPlacing(false); };
+  const place = (on = true) => { setRibId(null); setPullId(null); setPlacing(on); if (on && !in3d) setTab('3D'); if (on && narrow) setSheet(null); };
+  const pulledDot = useRef<{ item: FormItem; rib: string | null; pull: string | null } | null>(null);
   const dragDot = (key: string, by: Vec, done: boolean) => {
     if (!free) return;
-    if (key[0] !== '#') setRibId(key);
+    if (key[0] === '~') holdPull(key.slice(1)); else if (key[0] !== '#') holdRib(key);
     if (by.some(Boolean)) {
-      if (!pulledDot.current) { pulledDot.current = { item: free, rib: ribId }; mark(); }
+      if (!pulledDot.current) { pulledDot.current = { item: free, rib: ribId, pull: pullId }; mark(); }
       const from = pulledDot.current;
-      const ribs = draggedRib(from.item, key, by, from.rib);
-      setEdits(setRibs({ ...spec.edits, items: spec.edits!.items!.map((one) => (one.id === from.item.id ? from.item : one)) }, free.id, ribs), false, key[0] === '#' ? 'Changed a section' : 'Moved a section');
+      const before = { ...spec.edits, items: spec.edits!.items!.map((one) => (one.id === from.item.id ? from.item : one)) };
+      if (key[0] === '~' || from.pull) setEdits(setRibs(before, free.id, from.item.ribs!, undefined, draggedPull(from.item, key, by, from.pull)), false, 'Pulled its surface');
+      else setEdits(setRibs(before, free.id, draggedRib(from.item, key, by, from.rib)), false, key[0] === '#' ? 'Changed a section' : 'Moved a section');
     }
     if (done) pulledDot.current = null;
   };
   const workOn = (id: string | null, touch?: Touch) => {
     const item = id ? itemOf(spec.edits ?? {}, id) : undefined;
+    if (placing && free && item === free && touch?.at) { const made = newPull(free, touch.at); if (made) { changePulls(made.pulls, 'Pulled its surface'); holdPull(made.id); } else setPlacing(false); return; }
     if (item?.type !== 'form' || item.form !== 'block' || !touch?.at || !touch.out) { setBitId(null); setSpot6(null); return; }
     const o = worldAt(item, 0, 0, 0);
     const { middle } = bodyOf(item);
@@ -727,7 +736,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
       templates: () => { const pages = patternPages(drawing.pieces); if (pages.length) save(`${file} full size.pdf`, pdf(pages), 'application/pdf'); else tell('Nothing here needs a pattern.'); },
       open: () => opener.current?.click(), share: () => { onShare(); setWindow('share'); }, versions: () => setWindow('versions'), history: () => setWindow('history'), order: () => setWindow('order'), names: () => setWindow('names'), rules: () => setWindow('rules'), sheet: () => setWindow('sheet'), steps: () => setWindow('steps'), joints: () => setWindow('joints'), fix: () => openJoint(), swing: () => { setTab('3D'); setSwinging(true); }, numbers: () => toggle('right'), pieces: () => toggle('left'),
       search: () => { if (narrow) setSheet('left'); else { setFull(false); setLayout({ showLeft: true }); } window.setTimeout(() => find_.current?.focus(), 60); }, comment: () => { if (touch?.spot) { setPin({ view: touch.view ?? view, x: touch.spot[0], y: touch.spot[1] }); setOpenNote(null); talk(); } else { setTab('Edit'); setTool('comment'); } }, stuff: () => setWindow('stuff'),
-      grid: () => setLayout({ grid: !layout.grid }), round: () => (in3d ? view3.current?.face('corner') : turnRound()),
+      pull: () => place(), grid: () => setLayout({ grid: !layout.grid }), round: () => (in3d ? view3.current?.face('corner') : turnRound()),
       move3: () => setHand('move'), turn3: () => setHand('turn'), stretch3: () => setHand('stretch'), dim: () => setTool('size'),
       about: () => setWindow('about'), look: () => { if (tab === 'Edit') window.setTimeout(() => pad.current?.show(), 40); }, keep: () => { const items = lift(spec.edits ?? {}, drawing, here); if (!items.length) return; const words = (here.length === 1 ? drawing.parts.find((part) => part.id === here[0])?.label : spec.edits?.more?.called?.[groupOf({ edits: spec.edits ?? {}, ids: here }) ?? '']) ?? `${here.length} pieces`; const list = [{ name: words, items }, ...mine.filter((one) => one.name !== words)].slice(0, 40); setMine(list); try { window.localStorage.setItem(MINE, JSON.stringify(list)); tell(`${words} is kept. Add it to any drawing with N M.`); } catch { tell('This device has no room to keep it.'); } },
     } as Record<typeof what, () => void>)[what]?.();
@@ -777,7 +786,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
       return;
     }
     if (key === 'Enter') { if (shaping) { event.preventDefault(); shape(null); } else if (repeatLast()) event.preventDefault(); return; }
-    if (key === 'Escape') { if (hand) { event.preventDefault(); setHand(null); } else if (in3d && here.length) { event.preventDefault(); setPicked([]); } return; }
+    if (key === 'Escape') { if (placing || pull || rib) { event.preventDefault(); holdRib(null); } else if (hand) { event.preventDefault(); setHand(null); } else if (in3d && here.length) { event.preventDefault(); setPicked([]); } return; }
     const one = all.find((each) => each.key === key);
     if (/^[A-Z]$/.test(key) && all.some((each) => each.key?.startsWith(`${key} `))) {
       event.preventDefault();
@@ -936,7 +945,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
               {turned && (flat ? <FlatOr turned onFlat={() => setTab('Edit')} onTurn={() => {}} /> : <LookFrom now="turned" onView={lookAt} onTurn={() => view3.current?.face('corner')} />)}
               {tab === '3D' && (swinging || Object.keys(spec.edits?.more?.swings ?? {}).length > 0) && can === 'change' && <Swings drawing={drawing} edits={spec.edits ?? {}} change={(edits, did) => setEdits(edits, true, did)} ids={swinging ? here : []} angles={angles} setAngles={setAngles} />}
               {in3d && <div className="draw-dock">
-                {free && can === 'change' && !load && !slice && !apart && !hand && <FreeBar item={free} rib={rib} sizes={narrow || !right} onRib={setRibId} onChange={changeRibs} />}
+                {free && can === 'change' && !load && !slice && !apart && !hand && <FreeBar item={free} rib={rib} pull={pull} placing={placing} sizes={narrow || !right} onRib={holdRib} onChange={changeRibs} onPull={holdPull} onPulls={changePulls} onPlacing={place} />}
                 {block && can === 'change' && !load && !slice && !apart && !hand && <BlockBar sizes={narrow || !right} item={block} spot={spot6?.id === block.id ? spot6 : null} bit={bit} onBit={(to) => setBitId(to)} onChange={changeBlock} />}
                 {slice && <div className="draw-options"><div className="draw-knife"><div className="draw-switch" role="group" aria-label="Cut from">{(['Side', 'Top', 'Front'] as const).map((words, axis) => <button key={words} type="button" aria-pressed={slice.axis === axis} onClick={() => setSlice({ ...slice, axis: axis as Slice['axis'] })}>{words}</button>)}</div><input type="range" min="2" max="100" value={Math.round(slice.at * 100)} aria-label="How far through" onChange={(event) => setSlice({ ...slice, at: Number(event.target.value) / 100 })} /></div></div>}
                 <div className="draw-tools" role="toolbar" aria-label="Tools">
@@ -968,7 +977,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
           tabs={<Tabs label="On the right" now={side} list={[...(narrow && can === 'change' && !folded ? [['tools', 'Tools'] as [Side, string]] : []), ['sizes', here.length && !folded && (tab === 'Edit' || tab === '3D') ? 'Piece' : 'Design'], ['comments', waitingFor ? `Comments ${waitingFor}` : 'Comments']]} onPick={setSide} />}>
           <div className="draw-panel">
             {side === 'tools' && narrow ? <ToolList {...tools} onKeys={() => setWindow('keys')} /> : side === 'comments' && !nothing ? <Comments notes={written} setNotes={setNotes} pin={pin} setPin={setPin} open={openNote} setOpen={setOpenNote} show={(note) => { if (note.view) { setView(note.view); setTab('Edit'); } }} ok={spec.ok} valid={signed} approve={approve} can={can !== 'look'} />
-                : <fieldset className="draw-fields" disabled={can !== 'change'}>{here.length > 0 && !folded && (tab === 'Edit' || tab === '3D') ? <Inspect key={here.join()} onShape={() => shape(here[0])} onAsk={(id) => { const one = commands(kit).find((each) => each.id === id); if (one) run(one); }} onJoint={openJoint} model={model.id} drawing={drawing} block={block ? <BlockSizes item={block} bit={bit} onBit={setBitId} onChange={changeBlock} resize={(to) => { if (lone) change(`#${Object.keys(to)[0]}`, Object.values(to)[0]); else changeBlock(resized(block, to), 'Changed its size'); }} /> : free ? <FreeSizes item={free} rib={rib} material={(drawing.pieces.find((piece) => piece.key === pieceId)?.material ?? 'steel') as Stuff} onChange={changeRibs} onRib={setRibId} /> : null} edits={spec.edits ?? {}} ids={here} view={view} deep={own && spec.sizes.deep > 0} onChange={setEdits} setChosen={setPicked} onLock={() => { setSpec({ ...spec, locked: [...new Set([...locked, ...here])] }, false); setPicked([]); }} /> : <>
+                : <fieldset className="draw-fields" disabled={can !== 'change'}>{here.length > 0 && !folded && (tab === 'Edit' || tab === '3D') ? <Inspect key={here.join()} onShape={() => shape(here[0])} onAsk={(id) => { const one = commands(kit).find((each) => each.id === id); if (one) run(one); }} onJoint={openJoint} model={model.id} drawing={drawing} block={block ? <BlockSizes item={block} bit={bit} onBit={setBitId} onChange={changeBlock} resize={(to) => { if (lone) change(`#${Object.keys(to)[0]}`, Object.values(to)[0]); else changeBlock(resized(block, to), 'Changed its size'); }} /> : free ? <FreeSizes item={free} rib={rib} material={(drawing.pieces.find((piece) => piece.key === pieceId)?.material ?? 'steel') as Stuff} onChange={changeRibs} onRib={holdRib} pull={pull} onPull={holdPull} onPulls={changePulls} onPlacing={place} /> : null} edits={spec.edits ?? {}} ids={here} view={view} deep={own && spec.sizes.deep > 0} onChange={setEdits} setChosen={setPicked} onLock={() => { setSpec({ ...spec, locked: [...new Set([...locked, ...here])] }, false); setPicked([]); }} /> : <>
               {narrow && (own && can === 'change' ? <input className="draw-name" aria-label="What is it" placeholder="What is it?" maxLength={60} value={spec.name ?? ''} onChange={(event) => setSpec({ ...spec, name: event.target.value || undefined }, false)} /> : <h2>{title}</h2>)}
               <div className="draw-rows">
             {spec.edits?.more?.vars && <Sizes edits={spec.edits} sizes={spec.sizes} onChange={(edits, did) => setEdits(edits, true, did)} />}

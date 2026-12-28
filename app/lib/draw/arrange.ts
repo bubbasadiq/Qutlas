@@ -4,6 +4,8 @@ import { grown, setLine, swap } from './craft.ts';
 import type { Drawing, Edits, FormItem, Item } from './job.ts';
 import { turned } from './shapes.ts';
 import { cornersOf, type Solid, type View } from './solid.ts';
+import { placesOf, spotNear } from './free.ts';
+import type { Vec } from './vec.ts';
 
 export type Done = { edits: Edits; ids: string[] };
 type P = [number, number];
@@ -100,7 +102,12 @@ function reflected(item: Item, view: View, way: 'across' | 'up', line: number): 
   if (item.type === 'bar') return { ...rest, ...at, turn: r2(-turn) } as NewItem;
   if (item.type === 'shape') return { ...rest, ...at, turn: r2(way === 'across' ? -turn : 180 - turn), flip: !item.flip || undefined } as NewItem;
   if (item.form === 'path') { const out = setLine({ items: [item] }, item.id, item.line!.map(([x, y]): P => (way === 'across' ? [-x, y] : [x, -y]))).items![0] as FormItem; return { ...rest, line: out.line, w: out.w, h: out.h, ...at, turn: r2(-turn) } as NewItem; }
-  if (item.form === 'free') return { ...rest, ...at, turn: r2(-turn), ribs: item.ribs!.map((rib) => ({ ...rib, at: rib.at.map((n, k) => (k === (way === 'across' ? 0 : 1) ? -n : n)), ...(rib.turn ? { turn: -rib.turn } : {}) })) } as NewItem;
+  if (item.form === 'free') {
+    const over = (p: Vec) => p.map((n, k) => (k === (way === 'across' ? 0 : 1) ? -n : n)) as Vec;
+    const ribs = item.ribs!.map((rib) => ({ ...rib, at: over(rib.at), ...(rib.turn ? { turn: -rib.turn } : {}) }));
+    const pulls = item.pulls?.map((pull) => ({ ...pull, ...spotNear(ribs, item.p, over(placesOf(item.ribs!, item.p, pull)[0].at)) }));
+    return { ...rest, ...at, turn: r2(-turn), ribs, ...(pulls ? { pulls } : {}) } as NewItem;
+  }
   return { ...rest, ...at, turn: r2(way === 'across' ? -turn : 180 - turn) } as NewItem;
 }
 // Turned over where they are, or copied over a line.

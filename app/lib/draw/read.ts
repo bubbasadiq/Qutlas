@@ -1,6 +1,7 @@
 // Reads a request in plain words and turns it into a part and its sizes. No AI and no network, so it is instant and free.
 import { atCorners, bitsOf, newBit, sideSize } from './block.ts';
 import { newFree, settled } from './craft.ts';
+import type { Pull } from './pull.ts';
 import { bestWay, freeStarts, type FreeStart, type Rib } from './free.ts';
 import type { FormItem } from './job.ts';
 import type { Approval, Note } from './review.ts';
@@ -339,6 +340,10 @@ function freeFrom(text: string): Reading | null {
   if (spare) { if (long === undefined && start !== 'knob') long = mm(spare[1], spare[2]); else if (across === undefined) across = mm(spare[1], spare[2]); }
   if (/\b(vases?|pots?)\b/.test(head) && across === undefined && long !== undefined) across = long * 0.65;
   const fit = (n: number | undefined, least: number, most: number) => (n === undefined ? undefined : Math.min(most, Math.max(least, n)));
+  const shaped = /\b(?:dished|scooped|hollowed|sculpted|comfortable|contoured) (?:seat|top)\b|\b(?:seat|top) (?:that is )?(?:dished|scooped)\b/.test(clean);
+  const grips = /\b(?:finger|ergonomic|contoured) ?(?:grips?|grooves?|handles?)?\b/.test(clean) && start === 'handle';
+  const flutes = start === 'knob' ? /\b(\d+) (?:flutes|grooves|dents|scallops)\b|\b(?:fluted|scalloped|grooved)\b/.exec(clean) : null;
+  if (flutes) rest = rest.replace(flutes[0], ' ; ');
   const wood = /\b(granite|marble|hardwood|mahogany|iroko|teak|oak|walnut|ebony|pine|bamboo|plywood|ply|mdf|acrylic|copper|brass|stainless|aluminium|aluminum|steel)\b/.exec(clean)?.[1];
   const m = (wood === 'ply' ? 'plywood' : wood === 'aluminum' ? 'aluminium' : wood ?? (/\b(wood|wooden|timber)\b/.test(clean) ? 'hardwood' : undefined)) as Stuff | undefined;
   const item = newFree(start, 0, 0, { ...(across ? { across: fit(across, 10, 2000) } : {}), ...(long ? { long: fit(long, 15, 3000) } : {}) }, m) as FormItem;
@@ -349,7 +354,14 @@ function freeFrom(text: string): Reading | null {
   const nearest = (n: number) => (sheet.length ? sheet.reduce((a, b) => (Math.abs(b - n) < Math.abs(a - n) ? b : a)) : n);
   if (layer) p = { ...p, layer: nearest(Number(layer[1] ?? layer[2]) || p.layer || 18) }; else if (p.layer) p = { ...p, layer: nearest(p.layer) };
   if (p.layer && !(start === 'planter' || start === 'stool')) p = { ...p, way: bestWay(ribs, p, p.layer) };
-  const done = settled({ ...item, ribs, p });
+  const slim = Math.min(...ribs.map((rib) => Math.min(rib.w, rib.h)));
+  const last = ribs[ribs.length - 1];
+  const pulls: Pull[] = [
+    ...(shaped ? [{ id: 'p1', on: 'end' as const, at: [0, 0] as [number, number], d: -Math.min(14, Math.round(Math.min(last.w, last.h) * 0.05)), r: Math.round(Math.min(last.w, last.h) * 0.44) }] : []),
+    ...(grips ? [0.3, 0.43, 0.57, 0.7].map((s, i) => ({ id: `p${i + 1}`, on: 'side' as const, at: [s, 90] as [number, number], d: -Math.min(3, slim * 0.16), r: Math.round(ribs[last === ribs[0] ? 0 : ribs.length - 1].at[1] * 0.07) })) : []),
+    ...(flutes ? [{ id: 'p1', on: 'side' as const, at: [0.72, 0] as [number, number], d: -Math.round(last.w * 0.05 * 10) / 10, r: Math.round(last.w * 0.18 * 10) / 10, f: 0.2, n: Math.min(16, Math.max(3, Number(flutes[1] ?? 8))) }] : []),
+  ];
+  const done = settled({ ...item, ribs, ...(pulls.length ? { pulls } : {}), p });
   const edits: Edits = { items: [{ ...done, id: '+1', x: done.w / 2, y: done.h / 2, z: done.t / 2 } as Item] };
   const units = /\b(\d+)\s*(?:pieces|pcs|units|sets|of (?:them|these))\b|^\s*(\d+)\s+(?!mm)[a-z]/.exec(clean);
   const name = /\bshades?\b/.test(head) ? 'Lampshade' : /\bvases?\b/.test(head) ? 'Vase' : freeStarts[start].name;
