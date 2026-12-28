@@ -3,6 +3,8 @@
 import { useMemo, useState } from 'react';
 import { shift } from '../lib/draw/edit';
 import { fixings, processes, runs, waysToJoin, whyNot, type FixingId, type Kind, type Run } from '../lib/draw/fixings';
+import { calledIn, fitted, strainOf } from '../lib/draw/holding';
+import type { Result } from '../lib/draw/load';
 import { manyFor, pairsIn, planJoints, sizeFor } from '../lib/draw/joinery';
 import type { Drawing, Edits } from '../lib/draw/models';
 import { newKeyIn, put, type Fix } from '../lib/draw/more';
@@ -13,12 +15,12 @@ import JointPicture from './JointPicture';
 import Num from './Num';
 
 type Work = { drawing: Drawing; edits: Edits; change: (edits: Edits, did?: string) => void; onClose: () => void };
-const labelIn = (drawing: Drawing, id: string) => drawing.parts.find((part) => part.id === id)?.label ?? 'Something gone';
+const labelIn = calledIn;
 const joinedIn = (drawing: Drawing, key: string) => drawing.joined?.find((one) => one.key === key);
 const near = (n: number) => `${Math.round(n * 10) / 10}mm`;
 
 // Joining what is chosen: what holds it, how big and how many. Only what suits the two materials is offered.
-export default function Join({ drawing, edits, ids, start, change, onClose }: Work & { ids: string[]; start?: string }) {
+export default function Join({ drawing, edits, ids, start, pulls, change, onClose }: Work & { ids: string[]; start?: string; pulls?: Result['pulls'] }) {
   const joints = edits.more?.joints;
   const from = start ? joints?.[start] : undefined;
   const pairs = useMemo(() => pairsIn(drawing, from ? [from.a, from.b] : ids), [drawing, ids, from]);
@@ -58,6 +60,10 @@ export default function Join({ drawing, edits, ids, start, change, onClose }: Wo
   const ready = made();
   const charge = ready && planJoints(drawing, Object.fromEntries(Object.entries(ready.more?.joints ?? {}).filter(([key, one]) => one !== joints?.[key]))).charge;
   const price = charge && !charge.other ? joiningCharge(charge) : 0;
+  // With a load on, how hard the joint would work, and what would hold if this does not.
+  const chosen = ready && pulls ? Object.values(ready.more?.joints ?? {}).filter((one) => one.how === how && fit.some((pair) => [one.a, one.b].every((id) => id === pair.a || id === pair.b))) : [];
+  const works = chosen.map((one) => ({ one, use: strainOf(drawing, one, pulls) })).filter((each): each is { one: Fix; use: number } => each.use !== null).sort((a, b) => b.use - a.use)[0];
+  const better = works && works.use > 1 ? fitted(drawing, works.one, pulls) : null;
   const join = () => { if (!ready || !fixing) return; change(ready, `${fixing.name} joint`); onClose(); };
   const sides = first && (['through', 'tapped', 'into'].includes(fixing!.makes) ? (first.how === 'face' ? ['Goes in from', first.over.label, first.under.label] : null) : fixing!.makes === 'halving' ? ['Cut from the front of', first.a.label, first.b.label] : fixing!.makes === 'tongue' ? ['Tongue on', first.edge.label, first.face.label] : null);
   const title = from ? 'Change the joint' : ids.length > 2 ? `Join ${ids.length} pieces` : 'Join';
@@ -84,6 +90,7 @@ export default function Join({ drawing, edits, ids, start, change, onClose }: Wo
               {sides && <Field label={sides[0]}><select value={set.flip ? '1' : ''} onChange={(event) => setSet({ ...set, flip: event.target.value ? 1 : undefined })}><option value="">{sides[1]}</option><option value="1">{sides[2] === sides[1] ? 'The other one' : sides[2]}</option></select></Field>}
             </div>}
             {first && pairs.length > 1 && fit.length < pairs.length && <p>Suits {fit.length} of the {pairs.length} places. The rest are left as they are.</p>}
+            {works && <div className="joint-gap"><span role="status">{works.use > 1 ? 'Too weak for the load' : 'Holds the load'}, {works.use > 9.99 ? 'far over' : `${Math.round(works.use * 100)}% used`}.</span>{better && <button type="button" className="secondary-button" onClick={() => setSet({ ...set, size: better.size, n: better.n, run: better.run })}>Use {[fixing.size === 'M' ? `M${better.size}` : better.size ? `${better.size}mm` : '', fixing.many ? `${better.n} of them` : better.run && better.run !== works.one.run ? runs[better.run].toLowerCase() : ''].filter(Boolean).join(', ')}</button>}</div>}
             {first && <p className="joint-price">{price ? `${formatNaira(price)}, VAT included.` : 'We price this one.'}</p>}
             <button type="button" className="primary-button" disabled={!first} onClick={join}>{from ? 'Change it' : fit.length > 1 ? `Join ${fit.length} places` : 'Join them'}</button>
           </div>

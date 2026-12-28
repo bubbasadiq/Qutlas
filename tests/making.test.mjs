@@ -8,6 +8,7 @@ import { cuttingFile } from '../app/lib/draw/files.ts';
 import { aboutOf, fitOf, loadKernel, skinsOf } from '../app/lib/draw/kernel.ts';
 import { kitEdits, kits } from '../app/lib/draw/kits.ts';
 import { fromQuery, toQuery } from '../app/lib/draw/link.ts';
+import { boltHolding, fitted, jointUse } from '../app/lib/draw/holding.ts';
 import { loadOf } from '../app/lib/draw/load.ts';
 import { snagsOf } from '../app/lib/draw/making.ts';
 import { draw, findModel, models, startSizes } from '../app/lib/draw/models.ts';
@@ -198,6 +199,79 @@ test('a plate is made thick enough, whether folded, flat or ready made', () => {
   assert.ok(two.done && two.result.most >= 40 && two.edits.items[0].t < 12, JSON.stringify(two.edits.items[0].t));
   const three = stiffen(own, startSizes(own), of(newForm('fold', 'front', 300, 300, 200, { runs: [40, 80, 40], turns: [90, 90], p: { long: 300, t: 1.5 } })), { kg: 200, ids: ['+1'], way: 'down', held: 'back' });
   assert.ok(three.done && three.edits.items[0].p.t > 1.5);
+});
+
+// ---- what holds it together
+const post = { type: 'bar', view: 'front', x: 0, y: 500, z: 0, length: 1000, size: 40, turn: 90 };
+const arm = { type: 'bar', view: 'front', x: 270, y: 700, z: 0, length: 500, size: 40, turn: 0 };
+const withJoints = (items, joints) => { const { more, ...rest } = of(...items); return { ...rest, more: { ...more, joints } }; };
+const armOut = { kg: 20, ids: ['+2'], way: 'down', held: 'bolted' };
+const lapped = () => drawn(of(plate({ x: 100, y: 300, z: 3, w: 200, h: 100, t: 6 }), plate({ x: 200, y: 300, z: 9, w: 200, h: 100, t: 6 })));
+const pushed = (F, M, p = [150, 300, 6]) => ({ a: '+1', b: '+2', list: [{ p, load: [...F, ...M], own: [0, 0, 0, 0, 0, 0] }] });
+test('a weld round a tube works as hard as the textbook says', () => {
+  const got = loadOf(drawn(withJoints([post, arm], { j1: { a: '+1', b: '+2', how: 'fillet', size: 2, run: 'round' } })), armOut);
+  // 40 by 40 line of weld, its own second moment of length, and the turn at the face of the post.
+  const [M, I] = [20 * 9.81 * 250, 2 * 40 * 20 ** 2 + (2 * 40 ** 3) / 12];
+  const hand = (M * 20) / I / (0.7 * 2 * 135);
+  assert.equal(got.held[0].key, 'j1');
+  assert.ok(got.held[0].use > hand && got.held[0].use < hand * 1.2, `${got.held[0].use} against ${hand}`);
+});
+test('what passes through a joint balances what hangs on it', () => {
+  const got = loadOf(drawn(of(post, arm)), armOut);
+  const [one] = got.pulls;
+  const down = one.list.reduce((sum, { load }) => sum + load[1], 0);
+  near(Math.abs(down), 20 * 9.81, 0.001);
+  assert.equal(got.weld, 3);
+});
+test('bolts share a push, a twist and a prise as the textbook says', () => {
+  const d = lapped();
+  const [shear, pull] = [(0.6 * 400 * 58) / 1.25 / 1.5, (0.9 * 400 * 58) / 1.25 / 1.5];
+  const use = (n, F, M) => jointUse(d, { a: '+1', b: '+2', how: 'bolt', size: 10, n }, pushed(F, M));
+  near(use(1, [10000, 0, 0], [0, 0, 0]), 10000 / shear, 0.001);
+  near(use(4, [10000, 0, 0], [0, 0, 0]), 2500 / shear, 0.001);
+  near(use(4, [0, 0, 0], [0, 0, 2e5]), 2e5 / (4 * Math.hypot(30, 30)) / shear, 0.001);
+  near(use(4, [0, 0, 0], [0, 2e5, 0]), (2e5 * 80) / (2 * 20 ** 2 + 2 * 80 ** 2) / pull, 0.001); // turning on the far edge
+  near(use(2, [0, 0, -5000], [0, 0, 0]), 2500 / pull, 0.001);
+  assert.equal(use(2, [0, 0, 5000], [0, 0, 0]), 0, 'pressed together, bolts do nothing');
+  assert.ok(use(1, [0, 0, 0], [0, 0, 2e5]) > 5, 'one bolt cannot stop it turning');
+  near(jointUse(d, { a: '+2', b: '+1', how: 'bolt', size: 10, n: 2 }, pushed([0, 0, -5000], [0, 0, 0])), 2500 / pull, 0.001); // whichever way round the joint was made
+});
+test('the smallest thing that holds is found, and it does hold', () => {
+  const d = lapped();
+  for (const [how, F] of [['bolt', 25000], ['pop', 6000], ['lap', 60000], ['tapped', 9000]]) {
+    const pulls = [pushed([F, 0, 0], [0, 0, 1e5])];
+    const fix = { a: '+1', b: '+2', how };
+    const made = fitted(d, fix, pulls);
+    assert.ok(made && jointUse(d, made, pulls[0]) <= 1, how);
+  }
+  assert.equal(fitted(d, { a: '+1', b: '+2', how: 'epoxy' }, [pushed([10, 0, 0], [0, 0, 0])]), null, 'glue is not something we work out');
+});
+test('a weak joint is found and made stronger, and nothing else is touched', () => {
+  const edits = withJoints([post, arm], { j1: { a: '+1', b: '+2', how: 'fillet', size: 2, run: 'one' } });
+  const load = { ...armOut, kg: 34 };
+  const before = loadOf(drawn(edits), load);
+  assert.equal(before.worst.id, 'joint:j1');
+  assert.ok(before.most < 34);
+  const after = stiffen(own, startSizes(own), edits, load);
+  assert.ok(after.done && after.result.most >= 34, JSON.stringify(after.changed));
+  assert.deepEqual(after.changed, ['joint:fillet']);
+  assert.deepEqual(after.edits.items, edits.items);
+});
+test('two rails that meet at a post are held by the post, not by each other', () => {
+  const model = findModel('tank');
+  const got = loadOf(draw(model, startSizes(model), 1), { kg: 1000, ids: [], way: 'down', held: 'bolted' });
+  assert.ok(!got.pulls.some(({ a, b }) => /^Ring rail/.test(a) && /^Ring rail/.test(b)));
+  assert.ok(got.weld <= 4, `${got.weld}`);
+});
+test('a bracket says what bolts it needs', () => {
+  const model = findModel('bracket');
+  const got = loadOf(draw(model, startSizes(model), 1), { kg: 20, ids: [], way: 'down', held: 'back', on: 'edge' });
+  // Two bolts up the leg, turning on its bottom edge, 6mm or so above the corner.
+  const [F, up, low] = [20 * 9.81, 128, 53];
+  near(got.bolts.pull, (F * 197 * up) / (up ** 2 + low ** 2), 0.12);
+  assert.ok(got.bolts.d >= 5);
+  assert.equal(boltHolding((0.9 * 400 * 58) / 1.25 / 1.5 - 1, 0), 10);
+  assert.equal(boltHolding(1e6, 0), null);
 });
 
 // ---- what is handed over
