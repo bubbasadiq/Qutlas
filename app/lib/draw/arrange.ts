@@ -1,6 +1,8 @@
 // Putting pieces where they belong: level with each other, touching, spaced, turned together, copied in rows and columns, or turned over.
 import { asItem, itemOf, itemRect, joinRects, partRects, putDown, setItem, shift, type NewItem, type Rect } from './edit.ts';
-import { grown, setLine, swap } from './craft.ts';
+import { grown, setLine, settled, swap } from './craft.ts';
+import { bodyOf } from './body.ts';
+import { flexAt, layoutOf, withCuts } from './flex.ts';
 import type { Drawing, Edits, FormItem, Item } from './job.ts';
 import { turned } from './shapes.ts';
 import { cornersOf, type Solid, type View } from './solid.ts';
@@ -107,6 +109,15 @@ function reflected(item: Item, view: View, way: 'across' | 'up', line: number): 
     const ribs = item.ribs!.map((rib) => ({ ...rib, at: over(rib.at), ...(rib.turn ? { turn: -rib.turn } : {}) }));
     const pulls = item.pulls?.map((pull) => ({ ...pull, ...spotNear(ribs, item.p, over(placesOf(item.ribs!, item.p, pull)[0].at)) }));
     return { ...rest, ...at, turn: r2(-turn), ribs, ...(pulls ? { pulls } : {}) } as NewItem;
+  }
+  // Curved one way round, it is the other way round in a mirror: the same sheet from its other end.
+  if (item.form === 'flex') {
+    const to = { ...item, p: { ...item.p, a: item.p.b, b: item.p.a }, turn: r2((way === 'across' ? -turn : 180 - turn) - item.p.deg) };
+    const crown = (one: FormItem) => { const p = withCuts(one.p, one.m); const { middle } = bodyOf(one); const [x, y] = flexAt(p, p.a + layoutOf(p).arc / 2, 0.5); return turned([x - middle[0], y - middle[1]], one.turn ?? 0); };
+    const next = settled(to);
+    const [[ax, ay], [bx, by]] = [crown(item), crown(next)];
+    const { id: gone, ...left } = next; void gone;
+    return { ...left, x: r1((way === 'across' ? 2 * line - item.x - ax : item.x + ax) - bx), y: r1((way === 'across' ? item.y + ay : 2 * line - item.y - ay) - by) } as NewItem;
   }
   return { ...rest, ...at, turn: r2(way === 'across' ? -turn : 180 - turn) } as NewItem;
 }

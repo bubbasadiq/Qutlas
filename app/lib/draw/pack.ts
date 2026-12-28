@@ -1,5 +1,6 @@
 // Everything a workshop needs to make a design, in one folder: the drawing, what is done to each piece and in what order, a cutting file for each thickness, how each bar is bent, and the 3D file.
 import { strToU8, zipSync } from 'fflate';
+import { bodyOf } from './body.ts';
 import { along, handlePath } from './forms.ts';
 import { cuttingFile, flatPieces } from './files.ts';
 import type { Drawing, FormItem, Piece } from './job.ts';
@@ -18,7 +19,7 @@ export function stepsFor(piece: Piece, item?: FormItem): string[] {
   const m = piece.material as Stuff;
   const { flat } = piece;
   const out: string[] = [];
-  if (flat) { if (isTimber(m) && Math.min(flat.width, flat.height) > 250) out.push('Glue up boards'); out.push(cutBy(m, piece.thickness)); } else if (item?.form === 'spin') out.push(isMetal(m) ? 'Turn on a lathe' : 'Turn'); else if (item?.form === 'free') out.push(piece.thickness ? '3D print, or shape and weld' : 'Mill or 3D print'); else if (item?.form === 'blend') out.push(piece.thickness ? 'Develop, cut, roll and weld' : 'Mill'); else out.push('Saw to length');
+  if (flat) { if (isTimber(m) && Math.min(flat.width, flat.height) > 250) out.push('Glue up boards'); out.push(item?.form === 'flex' ? (flat.slits ? 'Laser cut' : 'Rout with a 3mm cutter') : cutBy(m, piece.thickness)); } else if (item?.form === 'spin') out.push(isMetal(m) ? 'Turn on a lathe' : 'Turn'); else if (item?.form === 'free') out.push(piece.thickness ? '3D print, or shape and weld' : 'Mill or 3D print'); else if (item?.form === 'blend') out.push(piece.thickness ? 'Develop, cut, roll and weld' : 'Mill'); else out.push('Saw to length');
   const tapped = flat?.holes.some((hole) => hole.kind === 'tapped');
   const sunk = flat?.holes.some((hole) => hole.kind === 'countersunk');
   if (tapped) out.push('Tap');
@@ -29,6 +30,7 @@ export function stepsFor(piece: Piece, item?: FormItem): string[] {
   if (flat?.bends.length) out.push(flat.bends.length === 1 ? 'Fold once' : flat.bends.length === 2 ? 'Fold twice' : `Fold ${flat.bends.length} times`);
   if (item?.form === 'path' || item?.form === 'handle') out.push('Bend to the bend list');
   if (item?.form === 'ring' || item?.form === 'spiral' || item?.form === 'roll') out.push('Roll');
+  if (item?.form === 'flex') out.push(`Bend round a ${Math.round(item.p.d * 10) / 10}mm former`, ...(bodyOf(item).flex?.sets ? [] : ['Fix both ends while it is bent']));
   if (/weld|fillet|butt/i.test(piece.size)) out.push('Weld');
   const finish = /, (painted[^,]*(?:, (?:gloss|matt|satin))?|galvanised|polished|brushed|anodised[^,]*|varnished|stained[^,]*|left to rust)/.exec(piece.size);
   if (finish) out.push(capital(finish[1])); else if (m === 'steel' || m === 'chequer') out.push('Clean and prime');

@@ -3,6 +3,7 @@ import { reachOf } from '../lib/draw/solid';
 import { asSection, bendable, bolt, capEnd, centreOf, extend, inLayers, joinBars, newForm, newFree, nodesIn, offsetShape, ownShape, roundSpots, alongLine, atSpots, lineOf, sectionOf, setForm, setLine, setPath, spinShape, split, swap, tabs, wrap } from '../lib/draw/craft';
 import { align, asItem, even, itemOf, mirror, partRects, putDown, remove, repeat, setItem, setMove, shift, type NewItem, type Side } from '../lib/draw/edit';
 import { bought, formNames, type FormName } from '../lib/draw/forms';
+import { madeFrom, sheetFor } from '../lib/draw/flex';
 import { freeStarts, type FreeStart } from '../lib/draw/free';
 import { endsOf } from '../lib/draw/joints';
 import { draw, findModel, nameOf, startSizes, type BarItem, type Drawing, type Edits, type FormItem, type Item, type ShapeItem, type View } from '../lib/draw/models';
@@ -212,6 +213,7 @@ export function commands(kit: Kit): Command[] {
         add('Shape', 'spin', 'Spin it into a round part', 'S S', { also: 'revolve lathe turn', run: () => mine((next, id) => spinShape(next, id), 'Spun it round') });
         add('Shape', 'hollow', 'Hollow it out', 'S H', { also: 'shell', ask: { label: 'Wall thickness', start: mm(5), go: (by) => mine((next, id) => ({ edits: setItem(next, id, { shell: by } as Partial<Item>), ids: [id] }), 'Hollowed it out') } });
         add('Sheet', 'fold', 'Fold it', 'W F', { ask: { label: 'Degrees', plain: true, start: '90', go: (n) => mine((next, id) => foldOf(next, id, n), 'Folded it') } });
+        add('Sheet', 'flex-up', 'Curve it with cuts', 'W B', { also: 'living hinge kerf bend flexible lattice plywood', ask: { label: 'Inside, across', start: mm(200), go: (d) => mine((next, id) => curveOf(next, id, d), 'Curved it') } });
         add('Sheet', 'roll-up', 'Roll it up', 'W R', { ask: { label: 'Inside, across', start: mm(100), go: (d) => mine((next, id) => rollOf(next, id, d), 'Rolled it') } });
       }
       const holes = shapes.filter((each) => each.cut && each.shape === 'circle');
@@ -255,7 +257,7 @@ export function commands(kit: Kit): Command[] {
     add('Add', 'bolt', spot ? 'Bolt here' : 'Bolt', 'N O', { pick: () => [6, 8, 10, 12, 16, 20].map((d) => ({ words: `M${d}`, hint: `${d + 1}mm hole`, run: () => carryOut(kit, { do: 'bolt', by: d }) })) });
     add('Add', 'free', 'Freeform', 'N J', { also: 'loft sweep blend organic curved handle leg vase planter stool duct sculpt sections', pick: () => (Object.keys(freeStarts) as FreeStart[]).map((start) => ({ words: freeStarts[start].name, run: () => { const all = drawing.solids.length ? drawing.solids.map(reachOf) : []; const made = putDown(edits, [newFree(start, all.length ? Math.max(...all.map((each) => each.hi[0])) + 40 : 0, all.length ? Math.min(...all.map((each) => each.lo[1])) : 0)]); take({ ...made, edits: put(made.edits, 'names', made.ids[0], freeStarts[start].name) }, `Added a ${freeStarts[start].name.toLowerCase()}`); kit.go('3D'); } })) });
     for (const [round, key] of [[0, 'N G'], [1, 'N V']] as const) add('Add', round ? 'block-round' : 'block', round ? 'Round block' : 'Block', key, { also: 'solid billet cube machined mill lathe cylinder shaft', run: () => { const all = drawing.solids.length ? drawing.solids.map(reachOf) : []; const right = all.length ? Math.max(...all.map((one) => one.hi[0])) + 40 : 0; const floor = all.length ? Math.min(...all.map((one) => one.lo[1])) : 0; const p = round ? { w: 50, h: 120, deep: 50, r: 0, round: 1 } : { w: 100, h: 40, deep: 60, r: 0, round: 0 }; take(putDown(edits, [newForm('block', 'front', right + p.w / 2, floor + p.h / 2, p.deep / 2, { p })]), round ? 'Added a round block' : 'Added a block'); kit.go('3D'); } });
-    for (const [form, key] of [['path', 'N T'], ['ring', 'N R'], ['roll', 'N L'], ['fold', 'N F'], ['tray', 'N Y'], ['blend', 'N C'], ['spin', 'N U'], ['hinge', 'N I'], ['handle', 'N A'], ['lock', 'N D'], ['castor', 'N W'], ['foot', 'N E']] as [FormName, string][]) add('Add', `form-${form}`, `${formNames[form]}${spot ? ' here' : ''}`, key, { run: () => { const [x, y] = spot ?? beside(kit, (newForm(form, view, 0, 0, 0) as FormItem).w); take(putDown(edits, [newForm(form, view, x, y, depthNow(kit, bought.includes(form) ? 10 : 48))]), `Added a ${formNames[form].toLowerCase()}`); } });
+    for (const [form, key] of [['path', 'N T'], ['ring', 'N R'], ['roll', 'N L'], ['flex', 'N Q'], ['fold', 'N F'], ['tray', 'N Y'], ['blend', 'N C'], ['spin', 'N U'], ['hinge', 'N I'], ['handle', 'N A'], ['lock', 'N D'], ['castor', 'N W'], ['foot', 'N E']] as [FormName, string][]) add('Add', `form-${form}`, `${formNames[form]}${spot ? ' here' : ''}`, key, { run: () => { const [x, y] = spot ?? beside(kit, (newForm(form, view, 0, 0, 0) as FormItem).w); take(putDown(edits, [newForm(form, view, x, y, depthNow(kit, bought.includes(form) ? 10 : 48))]), `Added a ${formNames[form].toLowerCase()}`); } });
     if (kit.mine.length) add('Add', 'mine', 'One of my parts', 'N M', { pick: () => kit.mine.map((each) => ({ words: each.name, run: () => { const made = putDown(edits, each.items); const [cx, cy] = centreOf(drawing, made.edits, made.ids, view); const [x, y] = spot ?? beside(kit, 400); take({ edits: shift(made.edits, made.ids, view, x - cx, y - cy), ids: made.ids }, `Added ${each.name.toLowerCase()}`); } })) });
     if (kit.clip) add('Do', 'paste', spot ? 'Paste here' : 'Paste', 'Ctrl V', { run: () => kit.act('paste') });
     add('Do', 'all', 'Choose everything', 'Ctrl A', { also: 'select all', run: () => kit.choose(drawing.parts.map((each) => each.id).filter((id) => !kit.locked.includes(id))) });
@@ -346,6 +348,15 @@ function rollOf(edits: Edits, id: string, d: number) {
   const item = itemOf(edits, id) as ShapeItem;
   const deg = Math.min(360, Math.round((item.h / (Math.PI * (d / 2 + 0.4 * item.t))) * 180));
   return swap(edits, id, { ...newForm('roll', item.view, item.x, item.y, item.z, { p: { d, deg: deg > 350 ? 360 : Math.max(10, deg), long: item.w, t: Math.min(item.t, 12) }, m: item.m }), turn: item.turn } as NewItem);
+}
+// Curved in the middle by a quarter turn, or as far as there is board for.
+function curveOf(edits: Edits, id: string, d: number) {
+  const item = itemOf(edits, id) as ShapeItem;
+  const m = madeFrom(item.m ?? (item.wood ? 'plywood' : edits.made?.steel ?? 'steel'));
+  const t = sheetFor(m, item.t);
+  const deg = Math.max(5, Math.min(90, Math.floor((item.h / (d / 2 + t / 2)) * (180 / Math.PI))));
+  const left = Math.max(0, Math.round((item.h - ((d / 2 + t / 2) * deg * Math.PI) / 180) * 5) / 10);
+  return swap(edits, id, { ...newForm('flex', item.view, item.x, item.y, item.z, { p: { d, deg, long: item.w, a: left, b: left, t }, m }), turn: item.turn, tilt: [0, 90] } as NewItem);
 }
 const lineIn = (item: FormItem) => item.line!;
 // A hole or a plate on what is under the hand: on a sloping face it lies in that face.

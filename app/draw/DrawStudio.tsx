@@ -403,7 +403,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   const own = model.id === 'own';
   const nothing = !drawing.solids.length;
   const [turned, setTurned] = useState(false); // in Edit, turned round in 3D instead of flat
-  const [tab, setTab_] = useState<(typeof tabs)[number]>((own && !spec.edits?.more?.vars && !spec.edits?.items?.some((item) => item.type === 'form' && (item.form === 'block' || item.form === 'free'))) || can === 'note' ? 'Edit' : '3D');
+  const [tab, setTab_] = useState<(typeof tabs)[number]>((own && !spec.edits?.more?.vars && !spec.edits?.items?.some((item) => item.type === 'form' && (item.form === 'block' || item.form === 'free' || item.form === 'flex'))) || can === 'note' ? 'Edit' : '3D');
   const setTab = (to: (typeof tabs)[number]) => { setTab_(to); setTurned(false); };
   const in3d = tab === '3D' || turned;
   const [tool, setTool_] = useState<ToolName>(can === 'note' ? 'comment' : can === 'look' ? 'select' : own && nothing ? 'draw' : 'select');

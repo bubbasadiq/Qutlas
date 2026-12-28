@@ -40,6 +40,7 @@ export function cuttingFile(pieces: Piece[]) {
       out.push(0, 'SEQEND', 8, 'CUT');
     }
     for (const hole of flat.holes) out.push(0, 'CIRCLE', 8, 'CUT', 10, n(x + hole.x), 20, n(hole.y), 30, 0, 40, n(hole.d / 2));
+    for (const [x1, y1, x2, y2] of flat.slits ?? []) out.push(0, 'LINE', 8, 'CUT', 10, n(x + x1), 20, n(y1), 30, 0, 11, n(x + x2), 21, n(y2), 31, 0); // cut once, down the middle
     for (const [x1, y1, x2, y2] of flat.bends) out.push(0, 'LINE', 8, 'BEND', 10, n(x + x1), 20, n(y1), 30, 0, 11, n(x + x2), 21, n(y2), 31, 0);
     const text = Math.max(5, Math.min(30, flat.width / 16));
     const words = [`${piece.label}, cut ${piece.quantity}`, `${piece.thickness}mm ${nameOfStuff(piece.material)}`];
@@ -109,7 +110,7 @@ export function drawingPages(drawing: Drawing, sheet: Sheet): Art[][] {
 
   for (const piece of flatPieces(drawing.pieces)) {
     const { flat } = piece;
-    if (!flat.holes.length && !flat.bends.length && !flat.disc && !flat.corner && !flat.loops && flat.outline.length === 4) continue;
+    if (!flat.holes.length && !flat.bends.length && !flat.slits && !flat.disc && !flat.corner && !flat.loops && flat.outline.length === 4) continue;
     const side2 = 78;
     const lines = [
       `${piece.thickness}mm ${nameOfStuff(piece.material)}, cut ${piece.quantity}`,

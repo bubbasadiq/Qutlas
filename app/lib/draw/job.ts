@@ -3,6 +3,7 @@ import type { Rib } from './free.ts';
 import type { Pull } from './pull.ts';
 import type { MultiPolygon, Polygon } from 'polygon-clipping';
 import { combine } from './combine.ts';
+import { madeFrom } from './flex.ts';
 import { canEase } from './ease.ts';
 import { sections, sheetGauges, type LengthLine, type SheetLine } from '../steel.ts';
 import { bodyOf, type Body } from './body.ts';
@@ -20,7 +21,7 @@ import { cornersOf, looseParts, ways, type Bite, type Hole, type Solid, type Vie
 import { cross, dot, minus, plus, scaled, size as longOf, unitAt, type Vec } from './vec.ts';
 
 export type Material = 'steel' | 'stainless' | 'aluminium' | 'wood' | 'plywood' | 'hardwood' | 'granite' | 'mahogany' | 'iroko' | 'teak' | 'oak' | 'walnut' | 'ebony' | 'pine' | 'bamboo' | 'mdf' | 'chequer' | 'brass' | 'copper' | 'acrylic' | 'glass' | 'marble' | 'quartz' | 'panel'; // wood: board of any kind. panel: shown so the drawing makes sense, not made by us
-export type Flat = { width: number; height: number; outline: [number, number][]; holes: Hole[]; bends: [number, number, number, number][]; disc?: boolean; corner?: number; ease?: number; pattern?: string; loops?: Loop[]; angles?: number[] }; // loops: every line to cut, where the edge is not a plain rectangle or disc
+export type Flat = { width: number; height: number; outline: [number, number][]; holes: Hole[]; bends: [number, number, number, number][]; slits?: [number, number, number, number][]; disc?: boolean; corner?: number; ease?: number; pattern?: string; loops?: Loop[]; angles?: number[] }; // loops: every line to cut, where the edge is not a plain rectangle or disc
 export type Piece = {
   key: string;
   label: string;
@@ -233,7 +234,7 @@ export class Job {
     const item = part.item as FormItem;
     const body = bodyOf(item);
     const metal = isMetal(this.of('steel', false, item.m)) ? this.of('steel', false, item.m) : item.form === 'spin' ? item.m! : 'steel';
-    const material: Stuff = body.profile ? (body.profile.kind === 'timber' ? (item.m && isTimber(item.m) ? item.m : 'hardwood') : metal) : bought.includes(item.form) ? 'steel' : (item.form === 'blend' || item.form === 'block' || item.form === 'free') && item.m ? item.m : metal;
+    const material: Stuff = body.profile ? (body.profile.kind === 'timber' ? (item.m && isTimber(item.m) ? item.m : 'hardwood') : metal) : bought.includes(item.form) ? 'steel' : item.form === 'flex' ? madeFrom(item.m) : (item.form === 'blend' || item.form === 'block' || item.form === 'free') && item.m ? item.m : metal;
     const { label } = part;
     const place = (p: Vec) => worldAt(item, p[0] - body.middle[0], p[1] - body.middle[1], p[2] - body.middle[2]);
     const o = worldAt(item, 0, 0);
@@ -252,7 +253,7 @@ export class Job {
       const before = this.with;
       const square = (item.form === 'fold' || item.form === 'tray') && angles!.every((angle) => Math.abs(Math.abs(angle) - 90) < 0.01);
       this.with = { key: `${before.key}|${item.form}${JSON.stringify([item.p, item.runs, item.turns])}${drilled?.key ?? ''}`, words: `${body.words ? `, ${body.words}` : ''}${drilled?.words ?? ''}${square || !angles ? '' : `, to ${[...new Set(angles.map((angle) => round(Math.abs(angle))))].join(' and ')} degrees`}${before.words}`, unpriced: before.unpriced || !square || Boolean(drilled?.words) };
-      key = this.flat(label, material, body.thick, { width, height, outline: outlineOf(width, height, {}), holes: drilled?.holes ?? [], bends, loops, angles }, material);
+      key = this.flat(label, material, body.thick, { width, height, outline: outlineOf(width, height, {}), holes: drilled?.holes ?? [], bends, loops, angles, slits: body.flat.slits }, material);
       this.with = before;
     } else if (body.profile) {
       const long = Math.round(body.length!);
@@ -345,7 +346,7 @@ export class Job {
         const [a, b, c] = [at(0, 0), at(1, 0), at(0, 1)];
         const [bx, by, cx, cy] = [b[0] - a[0], b[1] - a[1], c[0] - a[0], c[1] - a[1]];
         const det = bx * cy - by * cx;
-        const spread = [side.at - (i ? (side.at - sides![i - 1].at - sides![i - 1].run) / 2 : 0), side.at + side.run + (sides![i + 1] ? (sides![i + 1].at - side.at - side.run) / 2 : 0)]; // out to the middle of each fold
+        const spread = [side.at - (i ? (side.at - sides![i - 1].at - sides![i - 1].run) / 2 : 0), side.at + side.run + (sides![i + 1] ? (sides![i + 1].at - side.at - side.run) / 2 : 0)].map((n, k) => (body.flex ? side.at + k * side.run : n)); // out to the middle of each fold
         if (Math.abs(det) < 0.05) { // seen on edge
           const edge = [at(0, 0), at(side.run, 0), at(side.run, long), at(0, long)].map(([x, y]): [number, number] => [x, y]);
           const wide = [...edge, ...edge.map(([x, y]): [number, number] => [x + 0.5, y + 0.5])];
@@ -366,14 +367,14 @@ export class Job {
         if (round_ && Math.abs(Math.abs(det) - 1) < 0.001 && box.x >= spread[0] && box.x + box.w <= spread[1] && box.y >= 0 && box.y + box.h <= long) holes.push({ x: round(box.x + box.w / 2), y: round(box.y + box.h / 2), d: item.w });
         else cut.push(...lands as Polygon[]);
       }
-      if (!hit) continue;
+      if (!hit) { if (body.flex) warn('a hole can only go through its flat ends.'); continue; }
       this.struck.add(item.id);
       bites.push({ view: item.view, loops: shapes.flat() });
       names.push(name);
     }
     if (!bites.length) return null;
     if (sides) {
-      const left = cut.length ? combine('difference', [[[0, 0], [width, 0], [width, long], [0, long]]], ...cut) : null;
+      const left = cut.length ? combine('difference', body.flat?.loops ? asPolygons(body.flat.loops) : [[[0, 0], [width, 0], [width, long], [0, long]]], ...cut) : null;
       if (left && left.length > 1) warn('the cuts leave it in more than one piece.');
       return { bites, words: '', key: JSON.stringify(bites.length), holes, ...(left ? { loops: left.flat().map((loop) => (loop.length > 1 && loop[0][0] === loop[loop.length - 1][0] && loop[0][1] === loop[loop.length - 1][1] ? loop.slice(0, -1) : loop) as Loop) } : {}) };
     }

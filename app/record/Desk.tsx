@@ -193,6 +193,7 @@ function Known({ all, who }: { all: All; who: string }) {
   const { totals, learned } = all;
   const [wrong, setWrong] = useState('');
   const bends = Object.entries(learned.bends).map(([key, { n }]) => { const [material, t] = key.split('|') as [Stuff, string]; return { key, name: `${stuff[material].name}, ${t}mm`, n, set: pressTo(material, Number(t), 90, learned)!.set }; }).sort((a, b) => b.n - a.n);
+  const curves = Object.entries(learned.curves ?? {}).map(([key, { n, sum }]) => { const [material, t] = key.split('|') as [Stuff, string]; return { key, name: `${stuff[material].name}, ${t}mm`, n, by: Math.round((sum / n) * 100) }; }).sort((a, b) => b.n - a.n);
   const cuts = Object.entries(learned.sizes).map(([key, { n, sum }]) => { const [material, what] = key.split('|') as [Stuff, string]; return { key, name: `${stuff[material].name}, ${what === 'hole' ? 'holes' : 'sizes'}`, n, by: Math.round((sum / n) * 10) / 10 }; }).sort((a, b) => b.n - a.n);
   const download = async () => {
     try {
@@ -211,6 +212,7 @@ function Known({ all, who }: { all: All; who: string }) {
       {totals.first !== null && totals.latest !== null && <div><dt>Our bend advice, out by</dt><dd>{totals.first}° at first, {totals.latest}° now</dd></div>}
     </dl></section>
     <section><h2>Bending to 90°</h2>{bends.length ? <ul className="record-plans">{bends.map((one) => <li key={one.key}><strong>{one.name}</strong><span>Set the press to {one.set}°, from {one.n} {one.n === 1 ? 'bend' : 'bends'}</span></li>)}</ul> : <p>Nothing has been bent and measured yet.</p>}</section>
+    <section><h2>Curved boards</h2>{curves.length ? <ul className="record-plans">{curves.map((one) => <li key={one.key}><strong>{one.name}</strong><span>Reached {one.by}% of the size we said, from {one.n} measured</span></li>)}</ul> : <p>None has been bent and measured yet.</p>}</section>
     <section><h2>Cutting</h2>{cuts.length ? <ul className="record-plans">{cuts.map((one) => <li key={one.key}><strong>{one.name}</strong><span>{one.by ? `${Math.abs(one.by)}mm ${one.by > 0 ? 'over' : 'under'} on average` : 'True on average'}, from {one.n} measured</span></li>)}</ul> : <p>Nothing has been cut and measured yet.</p>}</section>
     <section><h2>Who looked, and what was done</h2><ul className="record-plans">{all.log.map((one, i) => <li key={i}><strong>{one.who}</strong><span>{one.what}{one.id && ` ${one.id}`}, {day(one.at)}</span></li>)}</ul></section>
     <button type="button" className="secondary-button" onClick={() => void download()}>Download everything</button>{wrong && <p className="ask-error" role="alert">{wrong}</p>}

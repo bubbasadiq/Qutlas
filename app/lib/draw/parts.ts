@@ -2,6 +2,7 @@
 import type { Check, Plan } from '../record.ts';
 import { quoteOrder, type CutLine } from '../steel.ts';
 import type { Piece } from './job.ts';
+import { bodyOf } from './body.ts';
 import { without } from './basket.ts';
 import { draw, findModel, type Drawing } from './models.ts';
 import { jobRows } from './pack.ts';
@@ -13,14 +14,14 @@ const one = (n: number) => Math.round(n * 10) / 10;
 // How far out a cut may be: what an ordinary workshop keeps to.
 const giveOf = (m: Stuff, size: number) => (isMetal(m) ? (size > 1000 ? 2 : 1) : isTimber(m) ? 2 : 1.5);
 
-function checksFor(piece: Piece, span?: [number, number, number]): Check[] {
+function checksFor(piece: Piece, span?: [number, number, number], curve?: Check): Check[] {
   const m = piece.material as Stuff;
   const size = (key: Check['key'], want: number): Check => ({ key, want: one(want), give: giveOf(m, want) });
   const { flat, line } = piece;
   if (flat) {
     const hole = [...flat.holes].sort((a, b) => b.d - a.d)[0];
     const angle = flat.bends.length ? flat.angles?.find((n) => Math.abs(n) > 1 && Math.abs(n) < 165) ?? (flat.angles ? undefined : 90) : undefined;
-    return [size('width', flat.width), size('height', flat.height), ...(hole ? [{ key: 'hole' as const, want: one(hole.d), give: 0.5 }] : []), ...(angle ? [{ key: 'angle' as const, want: one(Math.abs(angle)), give: 1 }] : [])];
+    return [size('width', flat.width), size('height', flat.height), ...(hole ? [{ key: 'hole' as const, want: one(hole.d), give: 0.5 }] : []), ...(angle ? [{ key: 'angle' as const, want: one(Math.abs(angle)), give: 1 }] : []), ...(curve ? [curve] : [])];
   }
   if (line?.type === 'length') return [size('length', line.length)];
   return span ? [size('width', span[0]), size('height', span[1]), size('deep', span[2])] : [];
@@ -31,11 +32,14 @@ export function plansOf(drawing: Drawing): Plan[] {
     if (piece.bought || piece.material === 'panel') return [];
     const part = drawing.parts.find((each) => each.id === drawing.solids.find((solid) => solid.piece === piece.key)?.part);
     const span = part?.item?.type === 'form' ? ([part.item.w, part.item.h, part.item.t] as [number, number, number]) : undefined;
+    const bent = part?.item?.type === 'form' && part.item.form === 'flex' ? part.item : undefined;
+    const say = bent && bodyOf(bent).flex?.r;
+    const curve: Check | undefined = bent && { key: 'curve', want: one(bent.p.d), give: 1, ...(say ? { say: one(say * 2) } : {}) };
     const run = !piece.flat && piece.line?.type !== 'length' && !span && part ? (part.kind === 'tube' ? part.length : part.run) : undefined;
     // Layers all come off the same cutter in one go, so one is measured for the rest.
     const layer = Boolean(piece.flat) && part?.item?.type === 'form' && part.item.form === 'free';
     if (layer) layers += 1;
-    const checks = layer && layers > 1 ? [] : run ? [{ key: 'length' as const, want: one(run), give: giveOf(piece.material as Stuff, run) }] : checksFor(piece, span);
+    const checks = layer && layers > 1 ? [] : run ? [{ key: 'length' as const, want: one(run), give: giveOf(piece.material as Stuff, run) }] : checksFor(piece, span, curve);
     return [{ name: piece.label, material: piece.material as Stuff, size: piece.size, n: piece.quantity, ...(piece.thickness ? { t: piece.thickness } : {}), steps, checks }];
   });
 }

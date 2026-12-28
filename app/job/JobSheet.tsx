@@ -83,7 +83,7 @@ function Make({ job, part, name, link, onDone, onSheet }: { job: ForWorkshop; pa
         {(part.checks.length > 0 || part.press) && <div className="ask-row">
           {part.press && <Field label="Press was set to" unit="°"><input inputMode="decimal" value={draft.set} placeholder={String(part.press.set)} onChange={(event) => set({ set: event.target.value })} required /></Field>}
           {part.checks.map((one) => { const out = Number.isFinite(got[one.key]) ? outBy(one, got) : null; return (
-            <div key={one.key}><Field label={`${checkName(one.key, part.checks)}, should be ${one.want}`} unit={unitOf(one.key)}><input inputMode="decimal" value={draft.got[one.key] ?? ''} onChange={(event) => set({ got: { ...draft.got, [one.key]: event.target.value } })} required /></Field>
+            <div key={one.key}><Field label={`${checkName(one.key, part.checks)}, should be ${one.want}${one.key === 'curve' ? ' or less' : ''}`} unit={unitOf(one.key)}><input inputMode="decimal" value={draft.got[one.key] ?? ''} onChange={(event) => set({ got: { ...draft.got, [one.key]: event.target.value } })} required /></Field>
               {out ? <p className="ask-error">{Math.abs(out)}{unitOf(one.key)} {out > 0 ? 'over' : 'under'}</p> : null}</div>
           ); })}
         </div>}

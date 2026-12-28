@@ -1,7 +1,8 @@
 // Reads a request in plain words and turns it into a part and its sizes. No AI and no network, so it is instant and free.
 import { atCorners, bitsOf, newBit, sideSize } from './block.ts';
-import { newFree, settled } from './craft.ts';
+import { newForm, newFree, settled } from './craft.ts';
 import type { Pull } from './pull.ts';
+import { sheetFor } from './flex.ts';
 import { bestWay, freeStarts, type FreeStart, type Rib } from './free.ts';
 import type { FormItem } from './job.ts';
 import type { Approval, Note } from './review.ts';
@@ -323,6 +324,35 @@ function workedInto(edits: Edits, said: Said[]): Edits {
   }) };
 }
 
+// A board that curves because of the cuts in it: "plywood that bends to 200mm", "living hinge in 3mm ply, 400 long".
+function flexFrom(text: string): Reading | null {
+  const clean = tidy(text);
+  const woods = '(?:plywood|ply|mdf|acrylic|board|wood|wooden|sheet|panel)';
+  if (!new RegExp(`\\bliving hinges?\\b|\\bkerf(?:ed)?\\b|\\b(?:bendy|flexible|bendable|curved|flexing) (?:\\d+(?:\\.\\d+)?mm )?${woods}\\b|\\b${woods}(?: \\w+)? (?:that|which|to) (?:can )?(?:bends?|curves?|flex(?:es)?)\\b`).test(clean)) return null;
+  if (/\b(table|desk|shelf|shelves|bench|chair|bed|gate|handrail)\b/.test(clean)) return null;
+  let rest = clean;
+  const take = (words: RegExp) => { const found = words.exec(rest); if (found) rest = rest.replace(found[0], ' ; '); return found; };
+  const mm = (n: string, unit?: string) => Number(n) * (unit ? unitScale[unit] : 1);
+  const named = /\b(plywood|ply|mdf|acrylic|stainless|aluminium|aluminum|brass|copper|steel)\b/.exec(clean)?.[1];
+  const m = (named === 'ply' || !named ? 'plywood' : named === 'aluminum' ? 'aluminium' : named) as Stuff;
+  const deg = take(/(\d+)\s*(?:degrees?|deg|°)/)?.[1] ?? (take(/\bhalf (?:a )?(?:circle|round)\b|\bu shape\b/) ? '180' : '90');
+  const round = take(new RegExp(`${NUM}${UNIT}\\s*(?:bend |inside )?radius|radius (?:of |to )?${NUM}${UNIT}`));
+  const across = round ? null : take(new RegExp(`(?:bends?|curves?|flex(?:es)?) (?:to|round|around) (?:a )?${NUM}${UNIT}|${NUM}${UNIT}\\s*(?:inside|across|diameter)`));
+  const thin = take(new RegExp(`${NUM}mm\\s*(?:thick|ply|plywood|mdf|acrylic|steel|board|sheet)\\b`)) ?? take(new RegExp(`(?<![\\dx.])(\\d(?:\\.\\d+)?|1[0-9])mm\\b`));
+  const long = take(new RegExp(`${NUM}${UNIT}\\s*(?:long|length|wide|width)`));
+  const pair = take(new RegExp(`(?<![\\dx.])${NUM}${UNIT}x${NUM}${UNIT}`));
+  const t = sheetFor(m, Math.min(18, Number(thin?.[1] ?? 6)));
+  const d = Math.min(6000, Math.max(5, round ? 2 * mm(round[1] ?? round[3], round[2] ?? round[4]) : across ? mm(across[1] ?? across[3], across[2] ?? across[4]) : 200));
+  const turn = Math.min(350, Math.max(5, Number(deg)));
+  const arc = ((d + t) * turn * Math.PI) / 360;
+  const whole = pair ? mm(pair[1], pair[2]) : arc + 200;
+  const flat = Math.max(0, Math.round((whole - arc) / 2));
+  const item = newForm('flex', 'front', 0, 0, 0, { m, p: { d, deg: turn, long: Math.min(3000, Math.max(20, pair ? mm(pair[3], pair[4]) : long ? mm(long[1], long[2]) : 300)), a: Math.min(3000, flat), b: Math.min(3000, flat), t } }) as Omit<FormItem, 'id'>;
+  const units = /\b(\d+)\s*(?:pieces|pcs|units|sets|of (?:them|these))\b/.exec(clean);
+  const own = { ...item, id: '+1', x: item.w / 2, y: item.h / 2, z: item.t / 2 } as Item;
+  return { kind: 'drawn', limited: [], notes: [], spec: { model: 'own', sizes: startSizes(findModel('own')!), units: Math.min(500, Math.max(1, Number(units?.[1] ?? 1))), name: 'Curved board', edits: { items: [own], more: { names: { '+1': 'Curved board' } } } } };
+}
+
 // Freeform things people ask for by name. The first thing named is what they want, so "gate with a handle" is still a gate.
 function freeFrom(text: string): Reading | null {
   const clean = tidy(text);
@@ -426,7 +456,7 @@ function lengthFrom(text: string): Reading | null {
 }
 
 export function readRequest(text: string, current: Spec | null = null): Reading {
-  if (!current) { const kit = freeFrom(text) ?? kitFrom(text) ?? lengthFrom(text); if (kit) return kit; }
+  if (!current) { const kit = flexFrom(text) ?? freeFrom(text) ?? kitFrom(text) ?? lengthFrom(text); if (kit) return kit; }
   let { rest: clean } = takeExtras(tidy(text), current);
   const { extras, drop } = takeExtras(tidy(text), current);
   // A drawing made by hand has no sizes of its own to set, so width and height stretch it.

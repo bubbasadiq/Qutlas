@@ -4,6 +4,7 @@ import { bitsOf, troubles } from './block.ts';
 import { bodyOf, hems, isFold } from './body.ts';
 import { asItem, itemOf, partRects, remove, setItem, setMove, shift } from './edit.ts';
 import { setForm, setRibs, split } from './craft.ts';
+import { cutsFor, flexible, meets, reachable, sheetFor, sheetsFor, withCuts } from './flex.ts';
 import { bestWay, freeShape, mostLayers, placesOf, type Rib } from './free.ts';
 import { through, type Pull } from './pull.ts';
 import { knife } from './frames.ts';
@@ -287,6 +288,26 @@ function bent(item: FormItem, name: string, m: Stuff, add: (key: string, words: 
   if ((item.form === 'ring' || item.form === 'spiral') && profile && p.d / 2 < profile.h * 5 - 0.5) add(`tight:${id}`, `${name}: rolled this small, the bar can wrinkle.`, [id], { words: `Make it ${mm(up(profile.h * 10, 10))}mm across`, go: set({ p: { ...p, d: up(profile.h * 10, 10) } }) });
   if (item.form === 'spiral' && profile && p.rise < profile.w) add(`rise:${id}`, `${name}: its turns run into each other.`, [id], { words: 'Open the turns', go: set({ p: { ...p, rise: up(profile.w + 2) } }) });
   if (item.form === 'roll' && p.d < p.t * 10) add(`tight:${id}`, `${name}: ${mm(p.t)}mm sheet does not roll that small.`, [id], { words: `Make it ${mm(up(p.t * 10, 1))}mm inside`, go: set({ p: { ...p, d: up(p.t * 10, 1) } }) });
+  if (item.form === 'flex') {
+    if (item.m && !flexible.includes(item.m)) add(`bends:${id}`, `${name}: ${nameOfStuff(item.m)} does not bend this way.`, [id], { words: 'Make it plywood', go: set({ m: 'plywood', p: { ...p, t: sheetFor('plywood', p.t) } }) });
+    else if (!sheetsFor(m).some((one) => Math.abs(one - p.t) < 0.01)) add(`thick:${id}`, `${name}: ${nameOfStuff(m)} is not sold ${mm(p.t)}mm thick.`, [id], { words: `Make it ${mm(sheetFor(m, p.t))}mm`, go: set({ p: { ...p, t: sheetFor(m, p.t) } }) });
+    if (!cutsFor(p, m)) {
+      const can = reachable(p, m);
+      const thin = sheetsFor(m).reverse().find((t) => t < p.t && cutsFor({ ...p, t }, m));
+      add(`tight:${id}`, `${name}: ${mm(p.t)}mm ${nameOfStuff(m)} does not curve this tightly.`, [id], thin ? { words: `Use ${mm(thin)}mm`, go: set({ p: { ...p, t: thin } }) } : can ? { words: `Make it ${mm(can)}mm inside`, go: set({ p: { ...p, d: can } }) } : undefined);
+    }
+    if (meets(withCuts(p, item.m))) add(`meets:${id}`, `${name}: its ends run into each other.`, [id], { words: 'Stop at half a circle', go: set({ p: { ...p, deg: 180 } }) });
+    const flat = piece.flat;
+    const { sides = [] } = bodyOf(item).flat ?? {};
+    for (const hole of flat?.holes ?? []) { // clear of the first cut, or it breaks through
+      const side = sides.find((one) => hole.x >= one.at && hole.x <= one.at + one.run);
+      const gap = side && (side.at ? hole.x - side.at : side.at + side.run - hole.x) - hole.d / 2;
+      const cut = cuts.find((one) => Math.abs(one.w - hole.d) < 0.05 && within(one, partRects(drawing, one.view).get(id) ?? { x: 0, y: 0, w: 0, h: 0 }));
+      if (gap !== undefined && gap < rules.web(p.t) - 0.05) add(`fold:${cut?.id ?? id}`, 'A hole is too close to where the board starts to curve.', [cut?.id ?? id]);
+    }
+    const [sl, sw] = rules.sheet;
+    if (flat && (Math.max(flat.width, flat.height) > sl + 0.5 || Math.min(flat.width, flat.height) > sw + 0.5)) add(`sheet:${id}`, `${name} opens out to ${mm(flat.width)} x ${mm(flat.height)}mm, bigger than a ${sl} x ${sw}mm sheet.`, [id]);
+  }
   if (item.form === 'fold') {
     const turns = item.turns ?? [];
     const bend = (i: number) => (isFold(turns[i]) && !hems(turns[i])) || (isFold(turns[i - 1]) && !hems(turns[i - 1]));

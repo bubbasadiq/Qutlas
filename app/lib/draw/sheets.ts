@@ -136,6 +136,7 @@ export function patternPages(pieces: Piece[]): Art[][] {
     const cross = 4;
     tile(`${piece.label.split(', ')[0]}, cut ${piece.quantity}`, flat.width, flat.height, (at) => [
       { k: 'path', loops: (flat.loops ?? [flat.outline]).map((loop) => loop.map(at)), stroke: ink.line, w: 0.3 },
+      ...(flat.slits ?? []).map(([x1, y1, x2, y2]): Art => ({ k: 'poly', open: true, pts: [at([x1, y1]), at([x2, y2])], stroke: ink.line, w: 0.3 })),
       ...flat.bends.map(([x1, y1, x2, y2]): Art => ({ k: 'poly', open: true, dash: true, pts: [at([x1, y1]), at([x2, y2])], stroke: ink.dim, w: 0.3 })),
       ...flat.holes.flatMap((hole): Art[] => { const [x, y] = at([hole.x, hole.y]); return [{ k: 'circle', x, y, r: hole.d / 2, stroke: ink.line, w: 0.3 }, { k: 'poly', open: true, pts: [[x - cross, y], [x + cross, y]], stroke: ink.line, w: 0.2 }, { k: 'poly', open: true, pts: [[x, y - cross], [x, y + cross]], stroke: ink.line, w: 0.2 }]; }),
     ]);

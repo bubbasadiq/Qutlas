@@ -395,6 +395,7 @@ export function flatArt(flat: Flat, box: Box, size: number): Art[] {
   const P = (x: number, y: number): Point => [x0 + x * scale, y0 + (flat.height - y) * scale];
   return [
     { k: 'path', loops: (flat.loops ?? [flat.outline]).map((loop) => loop.map(([x, y]) => P(x, y))), fill: '#f1f4f6', stroke: ink.line, w: size * 0.09 },
+    ...(flat.slits ?? []).map(([x1, y1, x2, y2]): Art => ({ k: 'poly', open: true, pts: [P(x1, y1), P(x2, y2)], stroke: ink.line, w: size * 0.06 })),
     ...flat.bends.map(([x1, y1, x2, y2]): Art => ({ k: 'poly', open: true, dash: true, pts: [P(x1, y1), P(x2, y2)], stroke: ink.dim, w: size * 0.09 })),
     ...flat.holes.map((hole): Art => { const [x, y] = P(hole.x, hole.y); return { k: 'circle', x, y, r: (hole.d / 2) * scale, fill: '#ffffff', stroke: ink.line, w: size * 0.09 }; }),
     ...across(x0, x0 + flat.width * scale, y0 - size * 0.9, say(flat.width), size),
