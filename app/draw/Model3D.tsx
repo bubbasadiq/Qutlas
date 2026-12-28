@@ -29,6 +29,7 @@ type Stage = { show: (look: Look) => void; hold: (axis: number, event: PointerEv
 
 // The thing in 3D. Drag it to turn it, pull a size to change it, tap a piece to see what it is.
 // three.js is only fetched when this first appears. Until then, or where a device cannot show 3D, the drawn picture stays up.
+const unplaced = { visibility: 'hidden' } as const; // until it has been put where it belongs, once
 export default function Model3D({ mark, onKnob, onPoint, drawing, name, shape, picked, apart, slice, plain, hand, basis, swing, heat, skin, view3, handles, grid, away, words, onLook, onPick, onEdit, onMenu, onMoved, onPull, onPulled, children }: Look & {
   onPoint?: (key: string, by: Vec, done: boolean) => void;
   onKnob?: (dx: number, dy: number, done: boolean) => void; away?: boolean; words?: (mm: number) => string; onLook?: (round: number, down: number) => void; // away: kept ready behind the flat drawing. onLook: which way it is seen from, as it turns
@@ -67,14 +68,14 @@ export default function Model3D({ mark, onKnob, onPoint, drawing, name, shape, p
     <div className={pulling >= 0 ? 'draw-3d is-pulling' : 'draw-3d'}>
       <div ref={holder} className={ready ? 'draw-canvas is-ready' : 'draw-canvas'} role="img" aria-label={`${name} in 3D. Drag to turn it.`} />
       {!ready && children?.()}
-      {ready && mark?.points?.map((point) => <button key={point.key} type="button" className={point.way ? 'draw-dot is-grip' : point.on ? 'draw-dot is-on' : 'draw-dot'} aria-label={point.label} aria-pressed={point.way ? undefined : Boolean(point.on)} ref={(element) => { if (element) dots.current.set(point.key, element); else dots.current.delete(point.key); }}
+      {ready && mark?.points?.map((point) => <button key={point.key} style={unplaced} type="button" className={point.way ? 'draw-dot is-grip' : point.on ? 'draw-dot is-on' : 'draw-dot'} aria-label={point.label} aria-pressed={point.way ? undefined : Boolean(point.on)} ref={(element) => { if (element) dots.current.set(point.key, element); else dots.current.delete(point.key); }}
         onPointerDown={(event) => { event.preventDefault(); event.stopPropagation(); event.currentTarget.focus({ preventScroll: true }); event.currentTarget.setPointerCapture(event.pointerId); stage.current?.drag(event.nativeEvent, event.currentTarget, point, (by, done) => onPoint?.(point.key, by, done)); }}
         onKeyDown={(event) => { const way = ({ ArrowLeft: [-1, 0, 0], ArrowRight: [1, 0, 0], ArrowUp: [0, 1, 0], ArrowDown: [0, -1, 0], PageUp: [0, 0, 1], PageDown: [0, 0, -1] } as Record<string, Vec>)[event.key]; if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onPoint?.(point.key, [0, 0, 0], true); } else if (way) { event.preventDefault(); event.stopPropagation(); const n = (event.shiftKey ? 10 : 1) * (way[0] + way[1] + way[2]); onPoint?.(point.key, (point.way ?? way.map(Math.abs)).map((one) => one * n) as Vec, true); } }} />)}
-      {ready && mark?.knob && <button type="button" className="draw-knob" aria-label="Drag it along its side" ref={(element) => { knob.current = element; }}
+      {ready && mark?.knob && <button type="button" style={unplaced} className="draw-knob" aria-label="Drag it along its side" ref={(element) => { knob.current = element; }}
         onPointerDown={(event) => { event.preventDefault(); event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId); stage.current?.along(event.nativeEvent, onKnob ?? (() => {})); }}
         onKeyDown={(event) => { const by = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] } as Record<string, [number, number]>)[event.key]; if (by) { event.preventDefault(); event.stopPropagation(); const n = event.shiftKey ? 10 : 1; onKnob?.(by[0] * n, by[1] * n, true); } }} />}
       {ready && handles.map((handle, axis) => handle && (
-        <button key={handle.key} ref={(element) => { pills.current[axis] = element; }} type="button" className={pulling === axis ? 'draw-pull is-held' : 'draw-pull'} hidden={apart || Boolean(slice) || Boolean(hand)}
+        <button key={handle.key} ref={(element) => { pills.current[axis] = element; }} type="button" style={unplaced} className={pulling === axis ? 'draw-pull is-held' : 'draw-pull'} hidden={apart || Boolean(slice) || Boolean(hand)}
           aria-label={`${handle.label}, ${handle.value} millimetres. Drag to change, or use the arrow keys.`}
           onPointerDown={(event) => {
             event.preventDefault();
@@ -329,9 +330,9 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
     placePills();
     lines.position.copy(model.position);
     lines.visible = Boolean(last?.mark?.loops.length) && spread < 0.01;
-    for (const point of last?.mark?.points ?? []) { const one = dots().get(point.key); if (one) { const [x, y] = clearOf(point); one.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`; } }
+    for (const point of last?.mark?.points ?? []) { const one = dots().get(point.key); if (one) { const [x, y] = clearOf(point); one.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`; one.style.visibility = ''; } }
     const dot = knob();
-    if (dot && last?.mark?.knob) { const [x, y] = onScreen(knobAt(last.mark.knob.at)); dot.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`; }
+    if (dot && last?.mark?.knob) { const [x, y] = onScreen(knobAt(last.mark.knob.at)); dot.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`; dot.style.visibility = ''; }
     turn.setFromVector3(camera.position);
     told.current.onLook?.(turn.theta, turn.phi);
     if (moving) wake();
