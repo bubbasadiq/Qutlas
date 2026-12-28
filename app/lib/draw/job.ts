@@ -268,7 +268,7 @@ export class Job {
       if ('made' in bit) {
         const points = bit.made.points.flatMap((_, i, all) => (i % 3 ? [] : place([all[i], all[i + 1], all[i + 2]])));
         const box = [0, 1, 2].map((k) => { const all = points.filter((_, i) => i % 3 === k); return [Math.min(...all), Math.max(...all)]; });
-        this.show({ label, material, at: box.map((one) => one[0]) as Vec, u: [box[0][1] - box[0][0], 0, 0], v: [0, box[1][1] - box[1][0], 0], w: [0, 0, box[2][1] - box[2][0]], made: { points, faces: bit.made.faces, rings: bit.made.rings }, part: part.id, bites, ...(core ? { core } : {}) }, key);
+        this.show({ label, material, at: box.map((one) => one[0]) as Vec, u: [box[0][1] - box[0][0], 0, 0], v: [0, box[1][1] - box[1][0], 0], w: [0, 0, box[2][1] - box[2][0]], made: { points, faces: bit.made.faces, rings: bit.made.rings }, part: part.id, bites, ...(core ? { core } : {}), ...(body.flex ? { slit: true } : {}) }, key);
         continue;
       }
       const edge = boxOf([bit.loops[0]]);
