@@ -222,7 +222,7 @@ input.ws-title:focus { border-color: var(--ws-on); outline: 0; box-shadow: inset
 .draw-tools button .draw-icon { width: 20px; height: 20px; }
 .draw-tools button:hover:not(:disabled) { background: var(--ws-hover); }
 .draw-tools button:active:not(:disabled) { background: var(--ws-press); }
-.draw-tools button[aria-pressed="true"] { background: var(--ws-on); color: var(--ws-on-text); }
+.draw-tools button[aria-pressed="true"], .draw-tools button[aria-pressed="true"]:hover:not(:disabled) { background: var(--ws-on); color: var(--ws-on-text); }
 .draw-tools button:disabled { color: var(--ws-text-off); cursor: default; }
 .draw-tools button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .draw-options { display: flex; align-items: center; justify-content: center; gap: var(--ws-2); padding: 6px; border-bottom: var(--ws-edge); }
@@ -419,8 +419,6 @@ input.ws-title:focus { border-color: var(--ws-on); outline: 0; box-shadow: inset
 .draw-starts button:focus-visible { border-radius: var(--radius); }
 .draw-starts .is-blank { grid-area: span 2 / span 2; }
 .draw-starts .is-blank button { justify-content: space-between; gap: 1rem; padding: clamp(1.2rem, 2.2vw, 2rem); border-radius: var(--radius); background: var(--navy) radial-gradient(circle at 1px 1px, #ffffff2e 1px, transparent 1.4px) 0 0 / 1.4rem 1.4rem; color: var(--white); }
-.draw-starts .is-logo { grid-column: span 2; }
-.draw-starts .is-logo button > span { aspect-ratio: auto; padding: 4%; }
 @media (hover: hover) {
   .draw-starts button:hover > span { background: var(--mill); }
   .draw-starts .is-blank button:hover { background-color: var(--navy-dark); } }
@@ -724,3 +722,33 @@ input.is-ruled { color: #2563b8; font-weight: 700; }
   .ws-tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 4px 8px 10px; }
   .ws-tiles button { height: 60px; font-size: 11.5px; }
 }
+
+/* What to put right, each with its own button. */
+.draw-notes.is-alert li > span { display: flex; flex-wrap: wrap; gap: 0 var(--ws-3); }
+.draw-notes.is-alert { gap: 0; }
+.draw-notes.is-alert li:not(.is-all) { position: relative; padding: 7px 0 7px 14px; border-radius: 0; background: none; }
+.draw-notes.is-alert li:not(.is-all)::before { content: ""; position: absolute; top: 12px; left: 0; width: 6px; height: 6px; border-radius: 50%; background: var(--ws-accent); }
+.draw-notes.is-alert li.is-all { padding: 0 0 4px; background: none; }
+.draw-notes.is-alert .secondary-button { height: var(--ws-control); min-height: 0; padding: 0 var(--ws-3); border-radius: var(--ws-r-s); font-size: var(--ws-type); }
+.draw-ready { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--ws-text-quiet); font-weight: var(--ws-w-mid); }
+.draw-ready svg { width: 15px; height: 15px; color: var(--ws-on); }
+.draw-more { display: flex; flex-wrap: wrap; gap: 2px var(--ws-4); margin: 0; }
+/* A load on the design. */
+.draw-strength { position: absolute; top: var(--ws-3); left: var(--ws-3); z-index: var(--ws-z-float); display: grid; gap: var(--ws-2); width: 236px; padding: var(--ws-2) var(--ws-3) var(--ws-3); border-radius: var(--ws-r-l); background: var(--ws-surface); box-shadow: var(--ws-lift); }
+.draw-strength > header { display: flex; align-items: center; justify-content: space-between; margin-right: -6px; font-size: var(--ws-type-l); }
+.draw-verdict { display: grid; gap: var(--ws-2); padding-top: var(--ws-2); border-top: var(--ws-edge); transition: opacity var(--ws-fast); }
+.draw-verdict.is-old { opacity: .55; }
+.draw-verdict p { margin: 0; color: var(--ws-text-quiet); }
+.draw-verdict p strong { display: block; color: var(--ws-text); font-size: var(--ws-type-l); }
+.draw-verdict p.is-over strong { color: var(--ws-bad); }
+.draw-verdict .primary-button { justify-self: start; height: var(--ws-control); min-height: 0; padding: 0 var(--ws-3); border-radius: var(--ws-r-s); font-size: var(--ws-type); }
+.draw-scale { display: flex; justify-content: space-between; padding-top: 10px; background: linear-gradient(90deg, #dfe6ee, #9db8d9 21%, #6f86c4 42%, #f2c14e 62%, #e8871e 83%, #b3261e) top / 100% 6px no-repeat; color: var(--ws-text-quiet); font-size: var(--ws-type-s); }
+.draw-scale i { font-style: normal; }
+.draw-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 1.2rem; margin: 0; padding: .3rem .7rem .9rem 4.7rem; font-size: .92em; }
+.draw-facts dt { color: var(--quiet); }
+.draw-facts dd { margin: 0; }
+@media (max-width: 47.99rem) {
+  .draw-strength { top: var(--ws-2); left: var(--ws-2); right: var(--ws-2); width: auto; }
+  .draw-load-line { flex: 1; min-height: 32px; padding: 0; border: 0; background: none; color: var(--ws-text); text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+  .draw-strength > header strong { font-size: inherit; }
+  .draw-facts { padding-left: .7rem; } }

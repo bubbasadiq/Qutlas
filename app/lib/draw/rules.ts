@@ -8,6 +8,10 @@ import { sum } from './sums.ts';
 export const fields = ['x', 'y', 'z', 'w', 'h', 't', 'length', 'turn', 'corner'] as const;
 export type Field = (typeof fields)[number];
 export const fieldNames: Record<Field, string> = { x: 'Left to right', y: 'Height', z: 'Front to back', w: 'Width', h: 'Height', t: 'Thickness', length: 'Length', turn: 'Turn', corner: 'Corner' };
+// A size that belongs to a bent, rolled or folded piece is written p_ and its name: p_deep, p_t.
+const formField = (field: string) => (/^p_[a-z0-9]{1,8}$/.test(field) ? field.slice(2) : null);
+const formNames_: Record<string, string> = { w: 'Width', h: 'Height', deep: 'Depth', long: 'Length', t: 'Thickness', d: 'Across', front: 'Front', back: 'Back', left: 'Left', right: 'Right', lip: 'Lip', r: 'Bend radius' };
+export const fieldName = (field: string) => { const own = formField(field); return own ? formNames_[own] ?? own : fieldNames[field as Field] ?? field; };
 export const splitKey = (key: string): [string, string] => { const at = key.lastIndexOf('.'); return [key.slice(0, at), key.slice(at + 1)]; };
 
 export function readField(item: Item, field: string): number | null {
@@ -18,11 +22,15 @@ export function readField(item: Item, field: string): number | null {
   if (field === 'top') return rect().y + rect().h;
   if (field === 'wide') return rect().w;
   if (field === 'tall') return rect().h;
+  const own = formField(field);
+  if (own) return item.type === 'form' ? item.p[own] ?? null : null;
   const now = (item as unknown as Record<string, unknown>)[field];
   return typeof now === 'number' ? now : field === 'turn' || field === 'corner' ? 0 : field === 'length' && item.type === 'form' ? bodyOf(item).length ?? null : null;
 }
-function write(edits: Edits, item: Item, field: Field, value: number): Edits {
+function write(edits: Edits, item: Item, field: string, value: number): Edits {
   const n = Math.round(value * 100) / 100;
+  const own = formField(field);
+  if (own) return item.type === 'form' && own in item.p && n >= 0 ? setForm(edits, item.id, { p: { ...item.p, [own]: n } }) : edits;
   if (['w', 'h', 't', 'length'].includes(field) && n < 0.5) return edits;
   if (item.type === 'form' && (field === 'w' || field === 'h')) return setForm(edits, item.id, grown(item, field === 'w' ? n : item.w, field === 'h' ? n : item.h));
   if (item.type === 'form' && (field === 't' || field === 'length')) return edits;
@@ -49,9 +57,9 @@ export function applyRules(edits: Edits, sizes: Record<string, number> = {}): { 
       const [id, field] = splitKey(key);
       const item = itemOf(next, id);
       const value = sum(words, 'mm', look);
-      if (!item || value === null || Math.abs(value) > 20000 || !(fields as readonly string[]).includes(field)) { broken.add(key); continue; }
+      if (!item || value === null || Math.abs(value) > 20000 || !((fields as readonly string[]).includes(field) || formField(field))) { broken.add(key); continue; }
       if (Math.abs((readField(item, field) ?? NaN) - value) < 0.06) continue;
-      const done = write(next, item, field as Field, value);
+      const done = write(next, item, field, value);
       if (done !== next) { next = done; moved = true; }
     }
     if (!moved) return { edits: next, broken: [...broken], circling: false };
@@ -79,4 +87,24 @@ export function tie(kind: Tie, own: Item, to: Item): [string, string] | null {
   if (kind === 'left') return [`${me}.x`, `{${it}.left}-${gap(b.x - a.x - a.w)}-{${me}.wide}/2`];
   if (kind === 'above') return [`${me}.y`, `{${it}.top}+${gap(a.y - b.y - b.h)}+{${me}.tall}/2`];
   return [`${me}.y`, `{${it}.bottom}-${gap(b.y - a.y - a.h)}-{${me}.tall}/2`];
+}
+
+// A size changed by hand wins over the named sizes behind it. Where it is simply one named size, that size takes the new value and everything else follows.
+// A rule that ties a piece to another piece still holds.
+export function givingWay(before: Edits | undefined, after: Edits): Edits {
+  const rules = after.more?.rules;
+  if (!rules || before?.more?.rules !== rules && JSON.stringify(before?.more?.rules) !== JSON.stringify(rules) || JSON.stringify(before?.more?.vars) !== JSON.stringify(after.more?.vars)) return after;
+  let more = after.more!;
+  for (const [key, words] of Object.entries(rules)) {
+    if (words.includes('{')) continue;
+    const [id, field] = splitKey(key);
+    const [was, now] = [itemOf(before!, id), itemOf(after, id)];
+    if (!was || !now || was === now) continue;
+    const [a, b] = [readField(was, field), readField(now, field)];
+    if (a === null || b === null || Math.abs(a - b) < 0.02) continue;
+    const name = words.trim();
+    if (more.vars && Object.keys(more.vars).includes(name) && /^[\d.]+$/.test(more.vars[name])) more = { ...more, vars: { ...more.vars, [name]: String(Math.round(b * 100) / 100) } };
+    else { const left = { ...more.rules }; delete left[key]; more = { ...more, rules: left }; }
+  }
+  return more === after.more ? after : { ...after, more };
 }

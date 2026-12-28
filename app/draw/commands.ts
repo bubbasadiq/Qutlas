@@ -1,5 +1,5 @@
 // Everything that can be done to a drawing, in one list. The command bar, the right-click menus, the keys and the list of keys all read it, so they never disagree.
-import { bendable, bolt, capEnd, centreOf, extend, joinBars, newForm, nodesIn, offsetShape, ownShape, roundSpots, alongLine, atSpots, lineOf, sectionOf, setForm, setLine, setPath, spinShape, split, swap, tabs, wrap } from '../lib/draw/craft';
+import { asSection, bendable, bolt, capEnd, centreOf, extend, joinBars, newForm, nodesIn, offsetShape, ownShape, roundSpots, alongLine, atSpots, lineOf, sectionOf, setForm, setLine, setPath, spinShape, split, swap, tabs, wrap } from '../lib/draw/craft';
 import { align, asItem, even, itemOf, mirror, partRects, putDown, remove, repeat, setItem, setMove, shift, type NewItem, type Side } from '../lib/draw/edit';
 import { bought, formNames, type FormName } from '../lib/draw/forms';
 import { endsOf } from '../lib/draw/joints';
@@ -22,7 +22,7 @@ export type Kit = {
   unit: Unit; can: 'change' | 'note' | 'look'; can_undo: boolean; can_redo: boolean; tool: ToolName; full: boolean; apart: boolean; slicing: boolean; hiding: boolean; locked: string[]; clip: boolean; mine: { name: string; items: NewItem[] }[]; tube: number;
   change: (edits: Edits, did?: string) => void; choose: (ids: string[]) => void; go: (tab: '3D' | 'Edit' | 'Drawing' | 'Cut list') => void;
   setView: (view: View) => void; setTool: (tool: ToolName) => void; shape: (id: string | null) => void; setNode: (node: Spot | null) => void; setUnit: (unit: Unit) => void; lock: (ids: string[]) => void;
-  act: (what: 'undo' | 'redo' | 'copy' | 'cut' | 'paste' | 'fit' | 'fitChosen' | 'zoomIn' | 'zoomOut' | 'full' | 'apart' | 'slice' | 'keys' | 'say' | 'shapes' | 'letters' | 'pdf' | 'dxf' | 'step' | 'stl' | 'png' | 'csv' | 'file' | 'picture' | 'templates' | 'open' | 'share' | 'versions' | 'history' | 'order' | 'names' | 'rules' | 'sheet' | 'steps' | 'swing' | 'joints' | 'fix' | 'numbers' | 'pieces' | 'search' | 'comment' | 'stuff' | 'move3' | 'turn3' | 'stretch3' | 'dim' | 'keep' | 'about' | 'look') => void;
+  act: (what: 'load' | 'fixAll' | 'pack' | '3mf' | 'glb' | 'obj' | 'undo' | 'redo' | 'copy' | 'cut' | 'paste' | 'fit' | 'fitChosen' | 'zoomIn' | 'zoomOut' | 'full' | 'apart' | 'slice' | 'keys' | 'say' | 'shapes' | 'letters' | 'pdf' | 'dxf' | 'step' | 'stl' | 'png' | 'csv' | 'file' | 'picture' | 'templates' | 'open' | 'share' | 'versions' | 'history' | 'order' | 'names' | 'rules' | 'sheet' | 'steps' | 'swing' | 'joints' | 'fix' | 'numbers' | 'pieces' | 'search' | 'comment' | 'stuff' | 'move3' | 'turn3' | 'stretch3' | 'dim' | 'keep' | 'about' | 'look') => void;
   say: (words: string) => void;
 };
 export type Command = {
@@ -249,7 +249,7 @@ export function commands(kit: Kit): Command[] {
     add('Add', 'slot', spot ? 'Slot here' : 'Slot', 'N S', { text: { label: 'Long by wide', start: `${mm(40)} x ${mm(12)}`, go: (words) => { const [w, h] = words.split(/[x×,* ]+/).map((n) => Number(n) * units[unit].mm); if (w > 0 && h > 0) holeAt(kit, 'slot', w, h); } } });
     add('Add', 'plate', spot ? 'Plate here' : 'Plate', 'N P', { text: { label: 'Wide by tall', start: `${mm(200)} x ${mm(200)}`, go: (words) => { const [w, h] = words.split(/[x×,* ]+/).map((n) => Number(n) * units[unit].mm); if (w > 0 && h > 0) plateAt(kit, w, h); } } });
     add('Add', 'bolt', spot ? 'Bolt here' : 'Bolt', 'N O', { pick: () => [6, 8, 10, 12, 16, 20].map((d) => ({ words: `M${d}`, hint: `${d + 1}mm hole`, run: () => carryOut(kit, { do: 'bolt', by: d }) })) });
-    for (const [form, key] of [['path', 'N T'], ['ring', 'N R'], ['roll', 'N L'], ['fold', 'N F'], ['blend', 'N C'], ['spin', 'N U'], ['hinge', 'N I'], ['handle', 'N A'], ['lock', 'N D'], ['castor', 'N W'], ['foot', 'N E']] as [FormName, string][]) add('Add', `form-${form}`, `${formNames[form]}${spot ? ' here' : ''}`, key, { run: () => { const [x, y] = spot ?? beside(kit, (newForm(form, view, 0, 0, 0) as FormItem).w); take(putDown(edits, [newForm(form, view, x, y, depthNow(kit, bought.includes(form) ? 10 : 48))]), `Added a ${formNames[form].toLowerCase()}`); } });
+    for (const [form, key] of [['path', 'N T'], ['ring', 'N R'], ['roll', 'N L'], ['fold', 'N F'], ['tray', 'N Y'], ['blend', 'N C'], ['spin', 'N U'], ['hinge', 'N I'], ['handle', 'N A'], ['lock', 'N D'], ['castor', 'N W'], ['foot', 'N E']] as [FormName, string][]) add('Add', `form-${form}`, `${formNames[form]}${spot ? ' here' : ''}`, key, { run: () => { const [x, y] = spot ?? beside(kit, (newForm(form, view, 0, 0, 0) as FormItem).w); take(putDown(edits, [newForm(form, view, x, y, depthNow(kit, bought.includes(form) ? 10 : 48))]), `Added a ${formNames[form].toLowerCase()}`); } });
     if (kit.mine.length) add('Add', 'mine', 'One of my parts', 'N M', { pick: () => kit.mine.map((each) => ({ words: each.name, run: () => { const made = putDown(edits, each.items); const [cx, cy] = centreOf(drawing, made.edits, made.ids, view); const [x, y] = spot ?? beside(kit, 400); take({ edits: shift(made.edits, made.ids, view, x - cx, y - cy), ids: made.ids }, `Added ${each.name.toLowerCase()}`); } })) });
     if (kit.clip) add('Do', 'paste', spot ? 'Paste here' : 'Paste', 'Ctrl V', { run: () => kit.act('paste') });
     add('Do', 'all', 'Choose everything', 'Ctrl A', { also: 'select all', run: () => kit.choose(drawing.parts.map((each) => each.id).filter((id) => !kit.locked.includes(id))) });
@@ -268,6 +268,10 @@ export function commands(kit: Kit): Command[] {
     if (edits.more?.dims) add('Sizes', 'dims-off', 'Clear the sizes put on it', 'M C', { run: () => kit.change({ ...edits, more: { ...edits.more, dims: undefined } }, 'Cleared the sizes') });
     if (edits.more?.joints) add('Join', 'joints', 'See the joints', 'J L', { run: () => kit.act('joints') });
     if (edits.more?.steps) add('Join', 'steps', 'See the steps', 'J V', { run: () => kit.act('steps') });
+  }
+  if (drawing.solids.length) {
+    add('Sizes', 'load', 'Put a load on it', 'M S', { also: 'strength stress fea simulate hold weight strong', run: () => kit.act('load') });
+    add('Do', 'fix-all', 'Make it easy to make', 'H F', { also: 'dfm manufacturable check fix sort out', run: () => kit.act('fixAll') });
   }
   add('Sizes', 'measure', 'Measure', 'M', { run: () => { kit.go('Edit'); kit.setTool('measure'); } });
   add('Sizes', 'unit', `Sizes in ${units[unit].name.toLowerCase()}`, 'M I', { also: 'units inches feet metres centimetres millimetres mm cm', pick: () => (Object.keys(units) as Unit[]).map((each) => ({ words: units[each].name, run: () => kit.setUnit(each) })) });
@@ -297,6 +301,10 @@ export function commands(kit: Kit): Command[] {
     add('File', 'pdf', 'Drawing, PDF', 'Ctrl P', { run: () => kit.act('pdf') });
     add('File', 'picture', '3D picture', 'Ctrl Shift P', { run: () => { kit.go('3D'); kit.act('picture'); } });
     add('File', 'png', 'Line picture, PNG', 'O P', { run: () => kit.act('png') });
+    add('File', 'pack', 'Everything for the workshop', 'O W', { also: 'zip handover handoff job card bom package', run: () => kit.act('pack') });
+    add('File', '3mf', '3D print with colours, 3MF', 'O M', { run: () => kit.act('3mf') });
+    add('File', 'glb', '3D for the web and phones, GLB', 'O G', { also: 'gltf', run: () => kit.act('glb') });
+    add('File', 'obj', '3D for drawing programs, OBJ', 'O J', { run: () => kit.act('obj') });
     add('File', 'dxf', 'Cutting file, DXF', 'O D', { run: () => kit.act('dxf') });
     add('File', 'step', '3D file, STEP', 'O S', { also: 'export cad', run: () => kit.act('step') });
     add('File', 'stl', '3D print, STL', 'O T', { also: 'export', run: () => kit.act('stl') });
@@ -320,14 +328,6 @@ const sectionPicks = (go: (section: string) => void) => Object.values(kinds).fla
 const madePicks = (kit: Kit) => { const part = kit.drawing.parts.find((one) => one.id === kit.ids[0]); const bar = part && part.kind !== 'board'; const list = (Object.keys(stuff) as Stuff[]).filter((id) => !bar || stuff[id].bars); return [...list.filter((id) => woods.includes(id) || !bar || stuff[id].bars)].map((id) => ({ words: stuff[id].name, colour: stuff[id].look.color, run: () => makeOf(kit, id) })); };
 const finishPicks = (kit: Kit) => { const now = kit.edits.more?.looks?.[kit.ids[0] ?? 'all']; return (Object.keys(finishes) as Finish[]).map((f) => ({ words: finishes[f].name, run: () => paint(kit, { f, ...(finishes[f].colour ? { c: now?.c ?? (f === 'stained' ? '#6e2f22' : '#17181c') } : {}) }) })); };
 // A bar as one with a section of its own, whoever made it.
-export function asSection(edits: Edits, drawing: Drawing, id: string, section?: string): Edits {
-  const part = drawing.parts.find((one) => one.id === id);
-  const now = itemOf(edits, id) ?? (part && asItem(part));
-  if (now?.type !== 'bar') return edits;
-  const to = section ?? sectionOf(now as BarItem);
-  const profile = profileOf(to)!;
-  return swap(edits, id, { ...now, section: to, size: profile.h, roll: section ? undefined : (now as BarItem).roll } as NewItem).edits;
-}
 function foldOf(edits: Edits, id: string, angle: number) {
   const item = itemOf(edits, id) as ShapeItem;
   const half = Math.max(item.t * 6, item.h / 2);
@@ -375,10 +375,10 @@ export function shortList(kit: Kit, all: Command[]): Command[] {
 export function everyCommand(kit: Kit): Command[] {
   const plate = { type: 'shape', view: 'front', shape: 'square', x: 0, y: 0, z: 3, w: 200, h: 100, t: 5 } as const;
   const bar = { type: 'bar', view: 'front', y: 500, z: 20, turn: 0, length: 400, size: 40 } as const;
-  const edits: Edits = { items: [{ ...plate, id: '+1', like: 'c' }, { ...plate, id: '+2', path: [[[0, 0, 0.3, 5], [1, 0, 0, 0], [1, 1, 0, 0], [0, 1, 0, 0]]], shape: 'own', x: 300 }, { ...bar, id: '+3', x: 0 }, { ...bar, id: '+4', x: 400 }, { ...plate, id: '+5', shape: 'circle', w: 20, h: 20, cut: true }, newForm('path', 'front', 900, 0, 30)].map((item, i) => ({ ...item, id: `+${i + 1}` }) as Item), more: { groups: { '+3': 'g', '+4': 'g' }, hidden: { '+5': 1 }, looks: { all: { f: 'galvanised' } }, joints: {}, rules: { '+1.x': '0' }, dims: {}, guides: {}, welds: {}, steps: {}, ops: { '+1': { op: 'cut', with: ['+2'] } } } };
+  const edits: Edits = { items: [{ ...plate, id: '+1', like: 'c' }, { ...plate, id: '+2', path: [[[0, 0, 0.3, 5], [1, 0, 0, 0], [1, 1, 0, 0], [0, 1, 0, 0]]], shape: 'own', x: 300 }, { ...bar, id: '+3', x: 0 }, { ...bar, id: '+4', x: 400 }, { ...plate, id: '+5', shape: 'circle', w: 20, h: 20, cut: true }, newForm('path', 'front', 900, 0, 30), newForm('tray', 'front', 1500, 0, 100)].map((item, i) => ({ ...item, id: `+${i + 1}` }) as Item), more: { groups: { '+3': 'g', '+4': 'g' }, hidden: { '+5': 1 }, looks: { all: { f: 'galvanised' } }, joints: {}, rules: { '+1.x': '0' }, dims: {}, guides: {}, welds: {}, steps: {}, ops: { '+1': { op: 'cut', with: ['+2'] } } } };
   const model = findModel('own')!;
   const base: Kit = { ...kit, edits, drawing: draw(model, startSizes(model), 1, undefined, edits), node: null, edge: null, face: null, spot: null, shaping: null, locked: ['x'], clip: true, can: 'change', can_undo: true, can_redo: true, tab: '3D', mine: [{ name: '', items: [] }] };
   const out = new Map<string, Command>();
-  for (const more of [{ ids: [] }, { ids: ['+1'] }, { ids: ['+3'] }, { ids: ['+3', '+4'] }, { ids: ['+1', '+5', '+4'] }, { ids: ['+5'] }, { ids: ['+2'], shaping: '+2', node: { loop: 0, at: 0 } }, { ids: ['+2'], shaping: '+2', edge: { loop: 0, at: 0, x: 0, y: 0 } }, { ids: ['+2'], shaping: '+2', edge: { loop: 0, at: 1, x: 0, y: 0 } }] as Partial<Kit>[]) for (const one of commands({ ...base, ...more })) if (!out.has(one.id)) out.set(one.id, one);
+  for (const more of [{ ids: [] }, { ids: ['+1'] }, { ids: ['+3'] }, { ids: ['+3', '+4'] }, { ids: ['+1', '+5', '+4'] }, { ids: ['+5'] }, { ids: ['+7'] }, { ids: ['+2'], shaping: '+2', node: { loop: 0, at: 0 } }, { ids: ['+2'], shaping: '+2', edge: { loop: 0, at: 0, x: 0, y: 0 } }, { ids: ['+2'], shaping: '+2', edge: { loop: 0, at: 1, x: 0, y: 0 } }] as Partial<Kit>[]) for (const one of commands({ ...base, ...more })) if (!out.has(one.id)) out.set(one.id, one);
   return [...out.values()].map((one) => (one.id === 'op-cut' ? { ...one, words: 'Cut the others out of the first' } : one.id === 'tie' ? { ...one, words: 'Make one follow the other' } : one));
 }

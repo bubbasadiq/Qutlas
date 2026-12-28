@@ -4,11 +4,12 @@ import { useEffect, useRef, useState } from 'react';
 import { carved, kernelReady, loadKernel } from '../lib/draw/kernel';
 import { volumeOf } from '../lib/draw/forms';
 import type { Drawing } from '../lib/draw/models';
+import type { Result } from '../lib/draw/load';
 import type { Loop } from '../lib/draw/shapes';
 import { standing, type Solid } from '../lib/draw/solid';
 import type { Vec } from '../lib/draw/vec';
 import { twoFingers } from './fingers';
-import { dress, looksFor, smooth } from './looks';
+import { dress, looksFor, smooth, warmed } from './looks';
 import type * as Three from 'three';
 
 export type Handle = { key: string; label: string; value: number; words?: string } | null; // words: shown instead of the number. Left to right, up, and front to back
@@ -18,12 +19,12 @@ export type HandMode = 'move' | 'turn' | 'stretch';
 export type Moved = { how: 'move'; by: Vec } | { how: 'turn'; turn: [Vec, Vec, Vec] } | { how: 'stretch'; by: Vec }; // turn: where the three directions of the drawing go
 export type Swinging = { ids: string[]; at: Vec; axis: 0 | 1 | 2; deg: number };
 export type View3 = { zoom: (by: number) => void; fit: () => void; photo: () => string };
-type Look = { drawing: Drawing; shape: string; picked: string[]; apart: boolean; slice: Slice | null; kernel?: boolean; plain?: boolean; hand?: HandMode | null; basis?: [Vec, Vec, Vec] | null; swing?: Swinging[] }; // plain: colours only, no patterns. hand: how the chosen piece is moved by hand, along basis // kernel: here to cut shapes through bars
+type Look = { drawing: Drawing; shape: string; picked: string[]; apart: boolean; slice: Slice | null; kernel?: boolean; plain?: boolean; hand?: HandMode | null; basis?: [Vec, Vec, Vec] | null; swing?: Swinging[]; heat?: Record<string, number> | null; skin?: Result['skin'] }; // plain: colours only, no patterns. hand: how the chosen piece is moved by hand, along basis // kernel: here to cut shapes through bars
 type Stage = { show: (look: Look) => void; hold: (axis: number, event: PointerEvent, value: number, change: (value: number) => void, done: () => void) => void; view: View3; stop: () => void };
 
 // The thing in 3D. Drag it to turn it, pull a size to change it, tap a piece to see what it is.
 // three.js is only fetched when this first appears. Until then, or where a device cannot show 3D, the drawn picture stays up.
-export default function Model3D({ drawing, name, shape, picked, apart, slice, plain, hand, basis, swing, view3, handles, onPick, onEdit, onMenu, onMoved, onPull, onPulled, children }: Look & {
+export default function Model3D({ drawing, name, shape, picked, apart, slice, plain, hand, basis, swing, heat, skin, view3, handles, onPick, onEdit, onMenu, onMoved, onPull, onPulled, children }: Look & {
   view3?: React.RefObject<View3 | null>; onEdit: (piece: string) => void; onMenu: (touch: Touch) => void; onMoved: (moved: Moved) => void;
   name: string; handles: Handle[]; onPick: (piece: string | null, more: boolean) => void; onPull: (key: string, value: number) => void; onPulled: () => void; children?: () => React.ReactNode; // children: what to show until 3D is there
 }) {
@@ -47,7 +48,7 @@ export default function Model3D({ drawing, name, shape, picked, apart, slice, pl
     return () => { gone = true; stage.current?.stop(); stage.current = null; if (view3) view3.current = null; };
   }, [view3]);
 
-  useEffect(() => { if (ready) stage.current?.show({ drawing, shape, picked, apart, slice, kernel, plain, hand, basis, swing }); }, [ready, drawing, shape, picked, apart, slice, kernel, plain, hand, basis, swing]);
+  useEffect(() => { if (ready) stage.current?.show({ drawing, shape, picked, apart, slice, kernel, plain, hand, basis, swing, heat, skin }); }, [ready, drawing, shape, picked, apart, slice, kernel, plain, hand, basis, swing, heat, skin]);
 
   return (
     <div className={pulling >= 0 ? 'draw-3d is-pulling' : 'draw-3d'}>
@@ -254,6 +255,8 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
   renderer.domElement.addEventListener('dblclick', twice);
   const letGo = twoFingers(renderer.domElement, (dx, dy) => { const h = element.clientHeight || 1; slideTo(slidX - dx / h, slidY - dy / h); }, (by) => closer(near * by));
 
+  const warm = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+  let warmOf: Look['skin'];
   const clear = () => { model.traverse((child) => { if (child instanceof THREE.Mesh || child instanceof THREE.LineSegments) child.geometry.dispose(); }); scene.remove(model); };
 
   // Pieces swung on their hinges, or following the hand, stand somewhere other than where they were drawn.
@@ -373,9 +376,20 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
         camera.far = radius * 60;
       }
       for (const child of model.children) if (child instanceof THREE.Mesh && !child.userData.inside) looks.of(child.userData.solid as Solid, look.picked.includes(child.userData.piece as string), Boolean(look.plain)); // made before the knife is set on them
+      // Coloured by how hard each piece works, once a load is on it.
+      const warmth = (child: Three.Object3D) => (look.heat ? looks.heat(look.heat[child.userData.piece as string] ?? null) : null);
+      for (const child of model.children) if (look.heat && child instanceof THREE.Mesh && !child.userData.inside) warmth(child);
+      // A plate has its colours laid over it, as they change from place to place.
+      if (!same || warmOf !== look.skin) {
+        for (const child of model.children.filter((one) => one.userData.warm)) { model.remove(child); (child as Three.Mesh).geometry.dispose(); }
+        warmOf = look.skin;
+        const wholes = new Map<string, { at: number[]; use: number[] }>();
+        for (const { id, at, use } of look.skin ?? []) { const one = wholes.get(id) ?? { at: [], use: [] }; for (const n of at) one.at.push(n); for (const n of use) one.use.push(n); wholes.set(id, one); }
+        for (const child of [...model.children]) { const one = wholes.get(child.userData.piece as string); if (!one || !(child instanceof THREE.Mesh) || child.userData.inside) continue; const over = new THREE.Mesh(warmed(THREE, child.geometry, one.at, one.use), warm); over.userData = { warm: true, solid: child.userData.solid, piece: child.userData.piece, middle: child.userData.middle }; over.raycast = () => {}; model.add(over); }
+      }
       const planes = look.slice ? [knife] : null;
       for (const one of [...looks.all(), edge, strong]) if ((one.clippingPlanes?.length ?? 0) !== (planes?.length ?? 0)) { one.clippingPlanes = planes; one.needsUpdate = true; }
-      for (const child of model.children) if (child.userData.inside) child.visible = Boolean(look.slice); else if (child instanceof THREE.Mesh) child.material = looks.of(child.userData.solid as Solid, look.picked.includes(child.userData.piece as string), Boolean(look.plain)); else if (child instanceof THREE.LineSegments) child.material = look.picked.includes(child.userData.piece as string) ? strong : edge;
+      for (const child of model.children) if (child.userData.warm) continue; else if (child.userData.inside) child.visible = Boolean(look.slice); else if (child instanceof THREE.Mesh) child.material = warmth(child) ?? looks.of(child.userData.solid as Solid, look.picked.includes(child.userData.piece as string), Boolean(look.plain)); else if (child instanceof THREE.LineSegments) child.material = look.picked.includes(child.userData.piece as string) ? strong : edge;
       place();
       grips();
       if (!held) { fit(); if (first) camera.position.setLength(distance); }
@@ -413,12 +427,19 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
       cancelAnimationFrame(frame);
       watch.disconnect();
       letGo();
+      // The controls listen on the page and look for it through the canvas, which has left the page by now. Put back for a moment, they find it and let go.
+      document.body.append(renderer.domElement);
       controls.dispose();
       gizmo.dispose();
+      // three.js shares one small picture between every view, and it remembers each view it was in until it is let go of.
+      for (const one of looks.all()) (renderer.properties.get(one) as { uniforms?: { dfgLUT?: { value?: Three.Texture | null } } }).uniforms?.dfgLUT?.value?.dispose();
       looks.stop();
+      warm.dispose();
       clear();
       scene.environment?.dispose();
+      sun.shadow.map?.dispose();
       renderer.dispose();
+      renderer.forceContextLoss(); // browsers only allow so many, and do not take them back by themselves
       renderer.domElement.remove();
     },
   };

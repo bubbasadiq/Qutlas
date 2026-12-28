@@ -1,6 +1,7 @@
 // The things Qutlas can draw by itself. Each model turns a few sizes into real pieces: what to show, what to cut, what to check.
 // Pure functions, no network. All sizes are in millimetres. x runs left to right, y up, z front to back.
 import { sheetGauges } from '../steel.ts';
+import { bought } from './forms.ts';
 import { planJoints, type Plan } from './joinery.ts';
 import { Job, outlineOf, spread, type Drawing, type Edits, type Flat } from './job.ts';
 import type { Hole } from './solid.ts';
@@ -353,9 +354,16 @@ function cabinet(s: Sizes, job: Job): Drawing {
 
 const flatThickness = (start: number, choices = thicknesses) => pick('thickness', 'Thickness', start, choices);
 
+// What a drawing made by hand can be made of: anything flat if it is all plates, metal that bends if it is all bent, else what bars come in.
+export function madeLike(model: string, edits?: Edits): string {
+  if (model !== 'own') return model;
+  const items = (edits?.items ?? []).filter((item) => !(item.type === 'shape' && item.cut) && !(item.type === 'form' && bought.includes(item.form)));
+  return !items.length ? model : items.every((item) => item.type === 'shape') ? 'plate' : items.every((item) => item.type === 'form') ? 'bracket' : model;
+}
 // A blank sheet. Everything on it is drawn by hand.
 function ownDrawing(s: Sizes, job: Job): Drawing {
   job.deep = s.deep;
+  job.loosePlate = madeLike('own', job.edits) === 'plate';
   return job.done();
 }
 

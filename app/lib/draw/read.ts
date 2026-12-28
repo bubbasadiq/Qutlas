@@ -1,6 +1,7 @@
 // Reads a request in plain words and turns it into a part and its sizes. No AI and no network, so it is instant and free.
 import type { Approval, Note } from './review.ts';
 import { choices, type Made, type Stuff } from './stuff.ts';
+import { kitEdits, kits, sayVar } from './kits.ts';
 import type { ShapeName } from './shapes.ts';
 import { holds, strongEnough } from './strength.ts';
 import { addThing, hasEdits, remove, resize, setItem, stretch, wholeRect } from './edit.ts';
@@ -281,7 +282,31 @@ function applyExtras(spec: Spec, extras: Extra[], drop: string | null): Spec {
   return hasEdits(edits) ? { ...spec, edits } : spec;
 }
 
+// Something from the ready designs, with any of its named sizes that were said.
+function kitFrom(text: string): Reading | null {
+  const clean = tidy(text);
+  const kit = kits.find((one) => one.words.test(clean));
+  if (!kit) return null;
+  const got: Record<string, number> = {};
+  let rest = clean;
+  const size = (n: string, unit?: string) => (unit ? Number(n) * unitScale[unit] : Number(n) <= 12 && Number.isInteger(Number(n)) ? Number(n) : Number(n));
+  for (const key of Object.keys(kit.vars).sort((a, b) => b.length - a.length)) {
+    const said = { thickness: 'thick(?:ness)?', width: 'wide|width', depth: 'deep|depth', height: 'high|height|tall', across: 'across|diameter|dia' }[key] ?? sayVar(key).toLowerCase();
+    const found = new RegExp(`${NUM}${UNIT}\\s*(?:${said})\\b|\\b(?:${said})\\s*(?:of|is|to|at|=)?\\s*${NUM}${UNIT}(?![\\dx])`).exec(rest);
+    if (found) { got[key] = size(found[1] ?? found[3], found[2] ?? found[4]); rest = rest.replace(found[0], ' ; '); }
+  }
+  const open = kit.order.filter((key) => !(key in got));
+  const run = new RegExp(`${NUM}${UNIT}x${NUM}${UNIT}(?:x${NUM}${UNIT})?`).exec(rest);
+  if (run) { const unit = run[6] ?? run[4] ?? run[2]; [[run[1], run[2]], [run[3], run[4]], [run[5], run[6]]].forEach(([n, own], i) => { if (n && open[i]) got[open[i]] = size(n, own ?? unit); }); }
+  else { const one = new RegExp(`(?<![\\dx.])${NUM}(mm|cm|m|ft|in)\\b`).exec(rest); if (one && open[0]) got[open[0]] = size(one[1], one[2]); }
+  const made = kitEdits(kit, Object.fromEntries(Object.entries(got).filter(([, n]) => n > 0 && n <= 6000)));
+  const metal = /\bstainless\b/.test(clean) ? 'stainless' : /\balumini?um\b/.test(clean) ? 'aluminium' : /\bbrass\b/.test(clean) ? 'brass' : /\b(mild )?steel\b/.test(clean) ? 'steel' : null;
+  const units = /\b(\d+)\s*(?:pieces|pcs|units|sets|of (?:them|these))\b|^\s*(\d+)\s+(?!mm)[a-z]/.exec(clean);
+  return { kind: 'drawn', limited: [], notes: [], spec: { model: 'own', sizes: made.sizes, units: Math.min(500, Math.max(1, Number(units?.[1] ?? units?.[2] ?? 1))), name: made.name, edits: { ...made.edits, ...(metal ? { made: metal === 'steel' ? {} : { steel: metal } } : {}) } } };
+}
+
 export function readRequest(text: string, current: Spec | null = null): Reading {
+  if (!current) { const kit = kitFrom(text); if (kit) return kit; }
   let { rest: clean } = takeExtras(tidy(text), current);
   const { extras, drop } = takeExtras(tidy(text), current);
   // A drawing made by hand has no sizes of its own to set, so width and height stretch it.

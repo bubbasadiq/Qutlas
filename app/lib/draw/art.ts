@@ -48,7 +48,7 @@ function skinIn(solid: Solid) {
   return worked.get(solid) ?? solid.made ?? null;
 }
 // Its sides that can be seen, with lines only where it turns sharply or turns away.
-function skinSides({ points, faces }: { points: number[]; faces: number[][] }, eye: Vec, shade: (n: Vec) => string): Side[] {
+function skinSides({ points, faces }: { points: number[]; faces: number[][] }, eye: Vec, shade: (n: Vec) => string, thick?: number): Side[] {
   const at = (i: number): Vec => [points[i * 3], points[i * 3 + 1], points[i * 3 + 2]];
   // Normals in the drawing's own space, turned to look outwards whichever way the skin was wound.
   let volume = 0;
@@ -61,7 +61,7 @@ function skinSides({ points, faces }: { points: number[]; faces: number[][] }, e
   const out: Side[] = [];
   const whole = {};
   const wide = [0, 1, 2].map((k) => { let [lo, hi] = [Infinity, -Infinity]; for (let i = k; i < points.length; i += 3) { lo = Math.min(lo, points[i]); hi = Math.max(hi, points[i]); } return hi - lo; });
-  const deep = Math.max(1, Math.min(...wide));
+  const deep = thick ? thick * 4 : Math.max(1, Math.min(...wide));
   for (let i = 0; i < faces.length; i += 1) {
     const normal = units[i];
     if (!normal || dot(normal, eye) < 0.001) continue;
@@ -119,7 +119,7 @@ function sidesOf(solid: Solid, { eye }: Camera, flatView: boolean): Side[] {
   const plain = flatView && !solid.bites?.length && !solid.only?.length && !solid.more?.length && (!solid.less?.length || solid.coped) ? outlineFrom(solid, eye) : null;
   if (plain) { const deep = Math.max(...cornersOf(solid).map((p) => dot(p, eye))) - (solid.coped ?? 0) * 0.5; const [tone] = tonesOf(solid.material, solid.look); return plain.flatMap(([outer_, ...inner_]) => { const face = {}; return plainPieces(outer_, inner_).map(({ pts, real }) => ({ face, pts: pts.map((p) => liftTo(p, eye, deep)), real, normal: eye, off: deep, fill: tone })); }); }
   const skin = skinIn(solid);
-  if (skin) { const all = skinSides(skin, eye, shade); return solid.made && solid.bites?.length ? all.flatMap((side) => bitten(side, solid.bites!)) : all; }
+  if (skin) { const all = skinSides(skin, eye, shade, solid.whole); return solid.made && solid.bites?.length ? all.flatMap((side) => bitten(side, solid.bites!)) : all; }
   const out: Side[] = [];
   for (const far of [false, true]) {
     const normal: Vec = far ? W : [-W[0], -W[1], -W[2]];
@@ -161,15 +161,16 @@ function bitten(side: Side, bites: NonNullable<Solid['bites']>): Side[] {
   const e1 = unit([0, 1, 2].map((i) => pts[1][i] - first[i]) as Vec);
   const e2: Vec = [normal[1] * e1[2] - normal[2] * e1[1], normal[2] * e1[0] - normal[0] * e1[2], normal[0] * e1[1] - normal[1] * e1[0]];
   const down = (p: Vec): Point => { const d: Vec = [p[0] - first[0], p[1] - first[1], p[2] - first[2]]; return [dot(d, e1), dot(d, e2)]; };
-  const gone = bites.flatMap(({ view, loops }): MultiPolygon[] => {
+  const gone = bites.flatMap(({ view, loops, span }): MultiPolygon[] => {
     const { across: a, up: b, into: c } = ways[view];
+    if (span && pts.every((p) => p[c] < span[0]) || span && pts.every((p) => p[c] > span[1])) return []; // it stops before this side, or starts past it
     const spot = (x: number, y: number, z: number): Vec => { const p: Vec = [0, 0, 0]; p[a] = x; p[b] = y; p[c] = z; return p; };
     if (Math.abs(normal[c]) > 0.01) return [combine('xor', [], ...loops.map((loop): [Point[]] => [loop.map(([x, y]) => down(spot(x, y, (off - normal[a] * x - normal[b] * y) / normal[c])))]))];
     // Edge on: where the line of this side runs inside the shape.
     const [wx, wy] = [-normal[b], normal[a]];
     const hits = loops.flatMap((loop) => loop.flatMap(([x, y], i) => { const [x2, y2] = loop[(i + 1) % loop.length]; const m = x * normal[a] + y * normal[b] - off; const n = x2 * normal[a] + y2 * normal[b] - off; const t = m / (m - n); return m > 0 !== n > 0 ? [(x + (x2 - x) * t) * wx + (y + (y2 - y) * t) * wy] : []; })).sort((x, y) => x - y);
     const deep = pts.map((p) => p[c]);
-    const [lo, hi] = [Math.min(...deep) - 1, Math.max(...deep) + 1];
+    const [lo, hi] = [span ? span[0] : Math.min(...deep) - 1, span ? span[1] : Math.max(...deep) + 1];
     const at = (run: number, z: number) => down(spot(run * wx + off * normal[a], run * wy + off * normal[b], z));
     return Array.from({ length: Math.floor(hits.length / 2) }, (_, i): MultiPolygon => [[[at(hits[i * 2], lo), at(hits[i * 2 + 1], lo), at(hits[i * 2 + 1], hi), at(hits[i * 2], hi)]]]);
   });
@@ -271,7 +272,9 @@ function paint(drawing: Drawing, view: View | 'picture', place: (p: Vec) => Poin
   let edges: Art[] = [];
   let held: { art: Art; box: [number, number, number, number]; mid: Vec; face: object; deep: number }[] = [];
   const boxed = (pts: Point[]): [number, number, number, number] => { const [xs, ys] = [pts.map((p) => p[0]), pts.map((p) => p[1])]; return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
-  for (const side of inOrder([...drawing.solids, ...(view === 'picture' ? drawing.fixed ?? [] : [])].flatMap((solid) => sidesOf(solid, camera, view !== 'picture')))) {
+  // A tray is several shapes pushed together. Each is drawn, so nothing is missing before the kernel is here.
+  const solids = drawing.solids.flatMap((solid): Solid[] => (solid.whole && solid.more && !skinIn(solid) ? [solid, ...solid.more.map((one) => ({ ...one, look: solid.look }))].map((one) => ({ ...one, whole: undefined, more: undefined })) : [solid]));
+  for (const side of inOrder([...solids, ...(view === 'picture' ? drawing.fixed ?? [] : [])].flatMap((solid) => sidesOf(solid, camera, view !== 'picture')))) {
     if (side.face !== face) { art.push(...edges); edges = []; face = side.face; }
     const pts = side.pts.map(place);
     if (held.length) { // lines this side is in front of go down first

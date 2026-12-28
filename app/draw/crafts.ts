@@ -1,9 +1,11 @@
 // The heavier tools: drawing point by point, cutting back, what goes between and across bars, folded edges, lining up in depth, and copies in rows or turned over.
 import { barOf, arched, boxFrame, brace, edgeFold, edgeHoles, gusset, infill, knife, lattice, onEnds, roundCorner, windowIn } from '../lib/draw/frames';
 import { bring, flipOver, grid, scaleAll, spaced, toFloor, touchingAll, turnAll, type Place } from '../lib/draw/arrange';
-import { partRects, itemOf, putDown } from '../lib/draw/edit';
+import { partRects, itemOf, putDown, setItem } from '../lib/draw/edit';
 import { newForm, sectionOf } from '../lib/draw/craft';
-import type { Drawing, Edits } from '../lib/draw/models';
+import type { Drawing, Edits, ShapeItem } from '../lib/draw/models';
+import { fits } from '../lib/draw/shop';
+import { lidFor } from '../lib/draw/tray';
 import { profileOf } from '../lib/draw/section';
 import { stuff, type Stuff } from '../lib/draw/stuff';
 import { shownIn, units } from '../lib/draw/sums';
@@ -84,6 +86,14 @@ export function crafts(kit: Kit, add: Add, take: Take) {
     add('Sheet', 'hem', 'Fold the edges flat', 'W H', { also: 'hem safe edge', run: () => take(edgeFold(edits, drawing, one, 'hem', 0, true), 'Hemmed it') });
     add('Sheet', 'step-fold', 'Step it', 'W J', { also: 'jog joggle offset', ask: { label: 'How high', start: mm(20), go: (n) => take(edgeFold(edits, drawing, one, 'step', Math.max(8, n)), 'Stepped it') } });
   }
+  if (item?.type === 'form' && item.form === 'tray') {
+    const { p } = item;
+    const lap = Math.max(15, Math.ceil(p.t * 8));
+    // Turned over and dropped on top, so its sides hang outside the tray's.
+    add('Sheet', 'lid', 'Lid for it', 'W L', { also: 'cover box enclosure', run: () => { const lid = lidFor(p, lap); const tall = Math.max(p.front, p.back, p.left, p.right); const up = tall / 2 + p.t + 0.1 - lap / 2; if (item.tilt?.some(Boolean) || item.turn || item.view === 'side') { kit.say('Stand it level first, then make its lid.'); return; } take(putDown(edits, [{ ...newForm('tray', item.view, item.x, item.y, item.z, { p: lid, ...(item.m ? { m: item.m } : {}) }), ...(item.view === 'top' ? { tilt: [180, 0] as [number, number], z: item.z + up } : { turn: 180, y: item.y + up })}]), 'Made a lid'); } });
+  }
+  const round = (edits.items ?? []).filter((each): each is ShapeItem => ids.includes(each.id) && each.type === 'shape' && Boolean(each.cut) && each.shape === 'circle');
+  if (round.length) add('Shape', 'hole-for', 'Size it for a bolt or bearing', 'E W', { also: 'clearance tolerance fit thread tapped bearing press h7 iso', pick: () => fits.flatMap(({ group, list }) => list.map(({ name, fit }) => ({ words: name, hint: group, run: () => kit.change(round.reduce((next, hole) => setItem(next, hole.id, { w: fit.d, h: fit.d, hole: fit.kind, fit: fit.note } as Partial<ShapeItem>), edits), `Sized it for ${name}`) }))) });
   if (one && flat) {
     add('Shape', 'edge-holes', 'Holes round the edge', 'E U', { also: 'bolt pattern perimeter', text: { label: 'Across, in from the edge, every', start: `${mm(10)}, ${mm(20)}, ${mm(150)}`, go: (words) => { const [d = 0, inset = d * 2, every] = numbers(words).map((n) => n * size); if (!(d >= 2)) { kit.say('Give the hole a size.'); return; } take(edgeHoles(edits, drawing, one, d, Math.max(inset, d), every), 'Cut holes round it', 'No room for them. Make them smaller or closer to the edge.'); } } });
     add('Shape', 'corner-holes', 'A hole in each corner', 'E K', { also: 'bolt pattern', text: { label: 'Across, in from the edge', start: `${mm(10)}, ${mm(20)}`, go: (words) => { const [d = 0, inset = d * 2] = numbers(words).map((n) => n * size); if (!(d >= 2)) { kit.say('Give the hole a size.'); return; } take(edgeHoles(edits, drawing, one, d, Math.max(inset, d)), 'Cut four holes', 'No room for them.'); } } });

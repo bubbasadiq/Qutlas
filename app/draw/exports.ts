@@ -1,3 +1,4 @@
+import { to3mf, toGlb, toObj } from '../lib/draw/solids3d';
 import type { Art } from '../lib/draw/art';
 import { askKernel } from './ask-kernel';
 import type { Mesh } from '../lib/draw/kernel';
@@ -48,6 +49,12 @@ export function toStl({ points, triangles }: Mesh): Uint8Array {
   // Each triangle starts with its direction, left at zero, which every reader works out for itself.
   triangles.forEach((corner, i) => { for (let k = 0; k < 3; k += 1) file.setFloat32(96 + Math.floor(i / 3) * 50 + (i % 3) * 12 + k * 4, points[corner * 3 + k], true); });
   return new Uint8Array(file.buffer);
+}
+
+// The 3D files that keep each piece apart.
+export async function skinned(drawing: Drawing, kind: '3mf' | 'glb' | 'obj', title: string): Promise<Uint8Array | string | null> {
+  const skins = await askKernel('skins', drawing);
+  return skins && (kind === '3mf' ? to3mf(skins, title) : kind === 'glb' ? toGlb(skins) : toObj(skins));
 }
 
 // The whole drawing as one, standing up. Null if the kernel cannot be reached.

@@ -41,7 +41,11 @@ function pattern(kind: Kind): HTMLCanvasElement {
   return canvas;
 }
 
-export type Looks = { of: (solid: Solid, lit: boolean, plain: boolean) => Three.Material; all: () => Three.Material[]; stop: () => void };
+// From calm to working too hard. Blue through amber to red, so it reads without telling red from green.
+const heats: [number, string][] = [[0, '#dfe6ee'], [0.25, '#9db8d9'], [0.5, '#6f86c4'], [0.75, '#f2c14e'], [1, '#e8871e'], [1.2, '#b3261e']];
+// The colour for how hard a place works, between the two nearest marks on the scale.
+export const heatAt = (use: number): [string, string, number] => { const step = Math.max(0, Math.min(1.2, use)); const at = heats.findIndex(([n]) => n >= step); const [[a, from], [b, to]] = at < 1 ? [heats[0], heats[0]] : [heats[at - 1], heats[at]]; return [from, to, b > a ? (step - a) / (b - a) : 0]; };
+export type Looks = { heat: (use: number | null) => Three.Material; of: (solid: Solid, lit: boolean, plain: boolean) => Three.Material; all: () => Three.Material[]; stop: () => void };
 // Materials made once for each look and kept.
 export function looksFor(THREE: typeof Three): Looks {
   const made = new Map<string, Three.Material>();
@@ -69,6 +73,17 @@ export function looksFor(THREE: typeof Three): Looks {
   };
     return {
     of: (solid, chosen, plain) => { const key = JSON.stringify([solid.material, solid.look, plain, chosen]); let one = made.get(key); if (!one) { one = build(solid.material, solid.look, plain); if (chosen) { const glow = one as Three.MeshStandardMaterial; glow.emissive = new THREE.Color('#ffa400'); glow.emissiveIntensity = 0.32; } made.set(key, one); } return one; },
+    heat: (use) => {
+      const step = use === null ? -1 : Math.round(Math.max(0, Math.min(1.2, use)) * 20) / 20;
+      const key = `heat${step}`;
+      let one = made.get(key);
+      if (!one) {
+        const [from, to, share] = heatAt(step);
+        one = new THREE.MeshStandardMaterial({ color: step < 0 ? '#eef0f3' : new THREE.Color(from).lerp(new THREE.Color(to), share), metalness: 0, roughness: 0.75 });
+        made.set(key, one);
+      }
+      return one;
+    },
     all: () => [...made.values()],
     stop: () => { for (const one of [...made.values(), ...tiles.values()]) one.dispose(); },
   };
@@ -112,4 +127,55 @@ export function smooth(THREE: typeof Three, shape: Three.BufferGeometry): Three.
   for (let i = 0; i < spots.count; i += 1) { const own = Math.floor(i / 3); sum.set(0, 0, 0); for (const f of around.get(key(i))!) if (units[f].dot(units[own]) > 0.88) sum.add(faces[f]); if (!sum.lengthSq()) sum.copy(units[own]); sum.normalize().toArray(normals, i * 3); }
   shape.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   return shape;
+}
+
+// The same shape in small pieces, each corner coloured by how hard the metal works nearest to it. spots: x, y, z as the drawing measures.
+export function warmed(THREE: typeof Three, shape: Three.BufferGeometry, spots: number[], use: number[]): Three.BufferGeometry {
+  const from = shape.index ? shape.toNonIndexed() : shape;
+  const old = from.getAttribute('position');
+  const size = new THREE.Box3().setFromBufferAttribute(old as Three.BufferAttribute).getSize(new THREE.Vector3()).length();
+  const most = size / 70;
+  const out: number[] = [];
+  type P = [number, number, number];
+  const far = (a: P, b: P) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
+  // Always the longest side is halved, and at its middle, so triangles that share a side still meet along it.
+  const split = (a: P, b: P, c: P) => {
+    const [ab, bc, ca] = [far(a, b), far(b, c), far(c, a)];
+    const long = Math.max(ab, bc, ca);
+    if (long <= most * most || out.length > 900000) { out.push(...a, ...b, ...c); return; }
+    const mid = (p: P, q: P): P => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2];
+    if (long === ab) { const m = mid(a, b); split(a, m, c); split(m, b, c); } else if (long === bc) { const m = mid(b, c); split(a, b, m); split(a, m, c); } else { const m = mid(c, a); split(a, b, m); split(m, b, c); }
+  };
+  for (let i = 0; i + 2 < old.count; i += 3) { const [a, b, c] = [0, 1, 2].map((k): P => [old.getX(i + k), old.getY(i + k), old.getZ(i + k)]); split(a, b, c); }
+  if (from !== shape) from.dispose();
+  // Kept in boxes, so that finding the nearest does not mean looking at them all.
+  const cell = Math.max(most * 2, 0.1);
+  const boxes = new Map<string, number[]>();
+  const key = (x: number, y: number, z: number) => `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
+  use.forEach((_, i) => { const at = key(spots[i * 3], spots[i * 3 + 1], -spots[i * 3 + 2]); const list = boxes.get(at); if (list) list.push(i); else boxes.set(at, [i]); });
+  const known = new Map<string, P>();
+  const [one, two] = [new THREE.Color(), new THREE.Color()];
+  const colourAt = (x: number, y: number, z: number): P => {
+    const name = `${x.toFixed(2)},${y.toFixed(2)},${z.toFixed(2)}`;
+    const found = known.get(name);
+    if (found) return found;
+    let near: [number, number][] = [];
+    const [cx, cy, cz] = [x, y, z].map((n) => Math.floor(n / cell));
+    for (let r = 1; r <= 12 && near.length < 3; r += r < 3 ? 1 : 3) { near = []; for (let i = -r; i <= r; i += 1) for (let j = -r; j <= r; j += 1) for (let k = -r; k <= r; k += 1) for (const n of boxes.get(`${cx + i},${cy + j},${cz + k}`) ?? []) near.push([(spots[n * 3] - x) ** 2 + (spots[n * 3 + 1] - y) ** 2 + (spots[n * 3 + 2] + z) ** 2, use[n]]); }
+    near.sort((a, b) => a[0] - b[0]);
+    let [sum, all] = [0, 0];
+    for (const [d, n] of near.slice(0, 4)) { const w = 1 / (d + 0.01); sum += n * w; all += w; }
+    const [a, b, share] = heatAt(all ? sum / all : 0);
+    const mixed = one.set(a).lerp(two.set(b), share);
+    const made: P = [mixed.r, mixed.g, mixed.b];
+    known.set(name, made);
+    return made;
+  };
+  const colours = new Float32Array(out.length);
+  for (let i = 0; i < out.length; i += 3) colours.set(colourAt(out[i], out[i + 1], out[i + 2]), i);
+  const made = new THREE.BufferGeometry();
+  made.setAttribute('position', new THREE.Float32BufferAttribute(out, 3));
+  made.setAttribute('color', new THREE.BufferAttribute(colours, 3));
+  made.computeVertexNormals();
+  return made;
 }
