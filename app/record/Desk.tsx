@@ -71,6 +71,7 @@ function SignIn({ onIn }: { onIn: () => void }) {
 
 function Jobs({ all, act, asked }: { all: All; act: Act; asked: string }) {
   const [making, setMaking] = useState<string | null>(() => (all.orders.some((one) => one.ref === asked) ? asked : null));
+  const [more, setMore] = useState(false);
   const [open, setOpen] = useState<string | null>(() => (all.jobs.some((job) => job.ref === asked) ? asked : all.jobs.find((job) => job.parts.some((part) => part.state === 'made'))?.ref ?? null));
   return <>
     {all.orders.length > 0 && <section><h2>Ready to make</h2><ul className="record-list">{all.orders.map((one) => (
@@ -84,7 +85,7 @@ function Jobs({ all, act, asked }: { all: All; act: Act; asked: string }) {
           {open === job.ref && <Job job={job} act={act} done={passed === job.parts.length} />}</li>
       ); })}</ul>
     </section>
-    <section><h2>Something else to make</h2><Start act={act} onDone={() => {}} /></section>
+    {more ? <section><h2>Something else to make</h2><Start act={act} onDone={() => setMore(false)} /></section> : <button type="button" className="secondary-button" onClick={() => setMore(true)}>Make something else</button>}
   </>;
 }
 
