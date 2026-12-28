@@ -8,6 +8,7 @@ import { pictureArt, viewArt, viewSize, type View } from '../lib/draw/art';
 import { choices, isMetal, stuff, thickOf, type Group, type Stuff } from '../lib/draw/stuff';
 import { checksFor, factsOf } from '../lib/draw/standards';
 import { lift, ownLane, putDown, setItem, setMove, shift, swapped, changedFrame, doubled, hasEdits, itemOf, itemRect, nameOf, resize, stretch, type NewItem } from '../lib/draw/edit';
+import { engineerPages } from '../lib/draw/engineer';
 import { cuttingFile, cutListCsv, drawingPages, flatPieces, pdf } from '../lib/draw/files';
 import { approved, designOf, fits, fromQuery, makeable, rounded, toQuery } from '../lib/draw/link';
 import { flatten, type Flat } from '../lib/draw/flat';
@@ -32,7 +33,7 @@ import { kernelReady, loadKernel, type Cross, type Fit } from '../lib/draw/kerne
 import { askKernel } from './ask-kernel';
 import CheckFile from './CheckFile';
 import { CutList, Sizes, ToFix, type Alert } from './Ready';
-import Strength, { saysLoad, usualLoad } from './Strength';
+import Strength, { loadWords, saysLoad, usualLoad } from './Strength';
 import { loadOf, type Load, type Result } from '../lib/draw/load';
 import { snagsOf, type Snag } from '../lib/draw/making';
 import { kitEdits, kits, sayVar, type Kit as Ready } from '../lib/draw/kits';
@@ -584,15 +585,17 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
     const made = await askKernel('stiffen', { model: model.id, sizes: spec.sizes, edits: spec.edits ?? {}, load }).finally(() => setFixing(false));
     if (!made || latest.current !== from) return; // changed by hand while it was being worked out
     const said = made.changed.map((one) => (one.startsWith('joint:') ? `the ${fixings[one.slice(6) as FixingId].name.toLowerCase()}` : one === 'tube' ? 'the tube' : one === 'thickness' ? 'the thickness' : one === 'rails' ? 'more cross rails' : one.toLowerCase())).join(', ');
+    if (made.result.worst?.id === 'wall' && !made.done) { tell('What it is bolted into is the weak part. Use more bolts, a wider plate, or bolt right through.'); if (!made.changed.length) return; }
     if (!made.changed.length) { tell('There is no bigger size to go to. Make it shorter, or add something under it.'); return; }
     setSpec({ ...spec, sizes: made.sizes, edits: hasEdits(made.edits) ? made.edits : undefined }, true, 'Made it stronger');
     tell(made.done ? `Changed ${said}.` : `Changed ${said}. It still needs ${made.changed.every((one) => one === 'thickness') || drawing.parts.every((part) => part.kind === 'board' || part.kind === 'form') ? 'to be shorter, or folded along an edge' : 'a leg or a brace'}.`);
   };
   const threeOut = async (kind: '3mf' | 'glb' | 'obj') => { const made = await skinned(drawing, kind, name); if (made) save(`${file}.${kind}`, made, { '3mf': 'model/3mf', glb: 'model/gltf-binary', obj: 'model/obj' }[kind]); else tell('This device cannot make that file.'); };
+  const strengthPdf = (done: Result) => pdf(engineerPages(drawing, load!, done, { title: name, date: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date()), ...loadWords(load!, done) }));
   const packOut = async () => {
     const ready = await loadKernel();
     const done = load ? loaded ?? loadOf(drawing, load) : null;
-    const pack = packOf({ drawing, name, date: new Date(), pdf: makePdf(), step: ready && hasStep(drawing) ? stepFile(drawing, name, new Date()) : null, checks: [...alerts.map((one) => one.words), ...checks.filter((one) => !one.startsWith('Load worked out')), ...(load && done ? [`Load worked out: ${saysLoad(drawing, load, done)} An estimate.`] : [])], link: linkOf({ ...spec, notes: undefined, locked: undefined }) });
+    const pack = packOf({ drawing, name, date: new Date(), pdf: makePdf(), step: ready && hasStep(drawing) ? stepFile(drawing, name, new Date()) : null, checks: [...alerts.map((one) => one.words), ...checks.filter((one) => !one.startsWith('Load worked out')), ...(load && done ? [`Load worked out: ${saysLoad(drawing, load, done)} An estimate.`] : [])], link: linkOf({ ...spec, notes: undefined, locked: undefined }), strength: done && !done.why ? strengthPdf(done) : null });
     save(`${file} for the workshop.zip`, pack, 'application/zip');
   };
   const act: Kit['act'] = (what) => {
@@ -809,7 +812,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
                 onPull={(key, value) => { if (!pulled.current) { mark(); pulled.current = { edits: spec.edits ?? {}, drawing }; } change(key, value, false); }} onPulled={() => { pulled.current = null; }}>
                 {() => <Picture art={pictureArt(drawing, { x: 8, y: 8, w: 84, h: 64 })} box={{ x: 0, y: 0, w: 100, h: 80 }} />}
               </Model3D>
-              {load && <Strength drawing={drawing} load={load} picked={here} onLoad={setLoad} onResult={setLoaded} fixing={fixing} onFix={() => void strengthen()} onClose={() => { setLoad(null); setLoaded(null); }} />}
+              {load && <Strength drawing={drawing} load={load} picked={here} onLoad={setLoad} onResult={setLoaded} fixing={fixing} onFix={() => void strengthen()} onSheet={(done) => save(`${file} strength.pdf`, strengthPdf(done), 'application/pdf')} onClose={() => { setLoad(null); setLoaded(null); }} />}
               {chosen && !load && <p className="draw-chosen" role="status"><strong>{drawing.parts.find((part) => part.id === here[0])?.label}</strong>{chosen.size}</p>}
               {(swinging || Object.keys(spec.edits?.more?.swings ?? {}).length > 0) && can === 'change' && <Swings drawing={drawing} edits={spec.edits ?? {}} change={(edits, did) => setEdits(edits, true, did)} ids={swinging ? here : []} angles={angles} setAngles={setAngles} />}
               <div className="draw-dock">

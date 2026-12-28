@@ -16,6 +16,7 @@ import { bendsOf, packOf } from '../app/lib/draw/pack.ts';
 import { readRequest } from '../app/lib/draw/read.ts';
 import { applyRules, givingWay } from '../app/lib/draw/rules.ts';
 import { fits, rulesOf } from '../app/lib/draw/shop.ts';
+import { felt, landing, lasting } from '../app/lib/draw/shake.ts';
 import { to3mf, toGlb, toObj } from '../app/lib/draw/solids3d.ts';
 import { stiffen } from '../app/lib/draw/stiffen.ts';
 import { stuff } from '../app/lib/draw/stuff.ts';
@@ -154,7 +155,7 @@ test('what cannot stand is said, and what is weak is made strong enough', () => 
   assert.match(loadOf(draw(findModel('railing'), startSizes(findModel('railing')), 1), { kg: 75, ids: [], way: 'front', held: 'floor' }).why, /falls over/);
   for (const [id, kg, way, held] of [['table', 400, 'down', 'floor'], ['rack', 2000, 'down', 'floor'], ['frame', 200, 'down', 'left'], ['railing', 300, 'front', 'bolted']]) {
     const model = findModel(id);
-    const made = stiffen(model, startSizes(model), {}, { kg, ids: [], way, held });
+    const made = stiffen(model, startSizes(model), {}, { kg, ids: [], way, held, wall: 'through' });
     assert.ok(made.done && made.result.most >= kg, `${id} ${made.result.most}`);
   }
 });
@@ -244,7 +245,7 @@ test('the smallest thing that holds is found, and it does hold', () => {
     const made = fitted(d, fix, pulls);
     assert.ok(made && jointUse(d, made, pulls[0]) <= 1, how);
   }
-  assert.equal(fitted(d, { a: '+1', b: '+2', how: 'epoxy' }, [pushed([10, 0, 0], [0, 0, 0])]), null, 'glue is not something we work out');
+  assert.equal(fitted(d, { a: '+1', b: '+2', how: 'glassclamp' }, [pushed([10, 0, 0], [0, 0, 0])]), null, 'left to its maker');
 });
 test('a weak joint is found and made stronger, and nothing else is touched', () => {
   const edits = withJoints([post, arm], { j1: { a: '+1', b: '+2', how: 'fillet', size: 2, run: 'one' } });
@@ -272,6 +273,48 @@ test('a bracket says what bolts it needs', () => {
   assert.ok(got.bolts.d >= 5);
   assert.equal(boltHolding((0.9 * 400 * 58) / 1.25 / 1.5 - 1, 0), 10);
   assert.equal(boltHolding(1e6, 0), null);
+});
+
+test('glue, solder, seams and timber joints carry what they should', () => {
+  const metal = lapped(); // 100 by 100 where they meet
+  const slide = (how, F) => jointUse(metal, { a: '+1', b: '+2', how }, pushed([F, 0, 0], [0, 0, 0]));
+  near(slide('epoxy', 10000), (1.5 * 10000) / 1e4 / 2.5, 0.001);
+  near(slide('tape', 10), (1.5 * 10) / 1e4 / 0.0017, 0.001); // 3M's figure for a weight that stays on
+  assert.ok(slide('mma', 1e4) < slide('epoxy', 1e4));
+  near(jointUse(metal, { a: '+1', b: '+2', how: 'epoxy' }, pushed([0, 0, -2000], [0, 0, 0])), 0.2, 0.001);
+  assert.equal(jointUse(metal, { a: '+1', b: '+2', how: 'epoxy' }, pushed([0, 0, 2000], [0, 0, 0])), 0, 'pressed together it does nothing');
+  const rail = drawn(of({ ...post, m: 'oak', section: undefined }, { ...arm, m: 'oak' }));
+  const [a, b] = rail.parts.map(({ id }) => id);
+  const strong = (how) => { const pulls = loadOf(rail, armOut).pulls?.[0]; return pulls ? jointUse(rail, { a, b, how }, pulls) : null; };
+  const [butt, tenon, wedged] = ['buttwood', 'tenon', 'wedged'].map(strong);
+  if (butt !== null) assert.ok(wedged < tenon && tenon < butt, [butt, tenon, wedged].join());
+});
+test('a part rings at the speed the textbook gives', () => {
+  const tube = loadOf(drawn(of({ type: 'bar', view: 'front', x: 500, y: 500, z: 0, length: 1000, size: 40, turn: 0 })), { kg: 0.001, ids: [], way: 'down', held: 'left', life: 'car' });
+  const [A, I] = [40 ** 2 - 36 ** 2, (40 ** 4 - 36 ** 4) / 12];
+  near(tube.rings, (3.516 / (2 * Math.PI)) * Math.sqrt((200e9 * I * 1e-12) / (7850 * A * 1e-6)), 0.02);
+  const strip = loadOf(drawn(of(plate({ view: 'top', x: 150, y: 50, z: 2.5, w: 300, h: 100, t: 5 }))), { kg: 2, ids: [], way: 'down', held: 'left', on: 'edge', life: 'car' });
+  near(strip.rings, Math.sqrt(((3 * 200e9 * (0.1 * 0.005 ** 3)) / 12 / 0.3 ** 3) / (2 + 0.2357 * 0.3 * 0.1 * 0.005 * 7850)) / (2 * Math.PI), 0.03);
+});
+test('cracking follows the Eurocode curve, and vehicles the ISO shaking tests', () => {
+  for (const [n, want] of [[2e6, 71], [5e6, 0.737 * 71], [1e8, 0.549 * 0.737 * 71], [2.5e5, 142]]) near(lasting(71, n) * 1.35, want, 0.002);
+  assert.ok(felt('truck', 50).range > felt('car', 50).range && felt('car', 50).range > felt('machine', 50).range);
+  near(landing(1e6), 2, 0.001); // put on all at once, a load does twice what it does at rest
+  const model = findModel('bracket');
+  const d = draw(model, { ...startSizes(model), thickness: 8 }, 1);
+  const most = (life) => loadOf(d, { kg: 3, ids: [], way: 'down', held: 'back', on: 'edge', wall: 'through', life }).most;
+  const [still, often, car, truck] = [undefined, 'often', 'car', 'truck'].map(most);
+  assert.ok(still >= often && often > car && car > truck, [still, often, car, truck].join());
+  assert.match(loadOf(draw(findModel('table'), startSizes(findModel('table')), 1), { kg: 10, ids: [], way: 'down', held: 'floor', life: 'truck' }).why, /walk/);
+});
+test('what it is bolted into matters as much as the bolt', () => {
+  assert.equal(boltHolding(4100, 0, Infinity, 'concrete'), 10);
+  assert.equal(boltHolding(4100, 0, Infinity, 'block'), null);
+  const model = findModel('railing');
+  const at = (wall) => loadOf(draw(model, startSizes(model), 1), { kg: 100, ids: [], way: 'front', held: 'bolted', wall });
+  assert.equal(at('block').worst.id, 'wall');
+  assert.ok(at('concrete').most > at('block').most && at('concrete').worst.id !== 'wall');
+  assert.ok(at('block').bolts.need > at('block').bolts.n);
 });
 
 // ---- what is handed over

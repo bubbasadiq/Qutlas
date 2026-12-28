@@ -742,6 +742,7 @@ input.is-ruled { color: #2563b8; font-weight: 700; }
 .draw-verdict p strong { display: block; color: var(--ws-text); font-size: var(--ws-type-l); }
 .draw-verdict p.is-over strong { color: var(--ws-bad); }
 .draw-verdict .primary-button { justify-self: start; height: var(--ws-control); min-height: 0; padding: 0 var(--ws-3); border-radius: var(--ws-r-s); font-size: var(--ws-type); }
+.draw-verdict .text-button { justify-self: start; }
 .draw-scale { display: flex; justify-content: space-between; padding-top: 10px; background: linear-gradient(90deg, #dfe6ee, #9db8d9 21%, #6f86c4 42%, #f2c14e 62%, #e8871e 83%, #b3261e) top / 100% 6px no-repeat; color: var(--ws-text-quiet); font-size: var(--ws-type-s); }
 .draw-scale i { font-style: normal; }
 .draw-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 1.2rem; margin: 0; padding: .3rem .7rem .9rem 4.7rem; font-size: .92em; }
