@@ -161,3 +161,12 @@ test('a roof over a pocket carries what a hand calculation says, and no hole is 
     last = got.most;
   }
 });
+
+test('how many holes is never taken for how big', () => {
+  const holes = (words) => readRequest(words).spec.edits.items[0].cuts.map((one) => one.w);
+  assert.deepEqual(holes('aluminium block 100x60x25 with 4 holes'), [10, 10, 10, 10]);
+  assert.deepEqual(holes('block 100x60x25 4 x 6mm holes'), [6, 6, 6, 6]);
+  assert.deepEqual(holes('block 100x60x25 with 4 M8 holes'), [8, 8, 8, 8]);
+  assert.deepEqual(holes('block 100x60x25 with an 8mm hole'), [8]);
+  assert.deepEqual(holes('block 80mm with a hole'), [10]);
+});

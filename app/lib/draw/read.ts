@@ -303,7 +303,9 @@ function takeHoles(text: string): [string, Said[]] {
   const many = (n: string | undefined) => Math.min(8, Number(n) || 1);
   cut(`(?:with |and |, ?)*(?:(\\d+|an?) )?(pocket|slot)s?,? (?:of )?${size}x${size}${deep}${place}`, (m) => ({ kind: m[2] as Said['kind'], many: many(m[1]), w: mm(m[3], m[4] || m[6]), h: mm(m[5], m[6]), d: mm(m[7], m[8]), corners: /corner/.test(m[9]) }));
   cut(`(?:with |and |, ?)*(\\d+|an?) (?:bolt )?holes?,? (?:of |at )?(?:m)?${size}${deep}${place}`, (m) => ({ kind: 'hole', many: many(m[1]), w: mm(m[2], m[3]), h: 0, d: mm(m[4], m[5]), corners: /corner/.test(m[6]) }));
-  cut(`(?:with |and |, ?)*(?:(\\d+|an?) )?(?:x )?(?:m)?${size} (?:bolt )?holes?(?: through)?${deep}${place}`, (m) => ({ kind: 'hole', many: many(m[1]), w: mm(m[2], m[3]), h: 0, d: mm(m[4], m[5]), corners: /corner/.test(m[6]) }));
+  // How many, with nothing said about how big: a usual one, to change after.
+  cut(`(?:with |and |, ?)*(?<![\\dm.x])(\\d+|an?) (?:bolt |fixing |screw |drilled )?holes?(?! ?(?:of|at|for)? ?m?\\d)(?: through)?${place}`, (m) => ({ kind: 'hole', many: many(m[1]), w: 10, h: 0, d: 0, corners: /corner/.test(m[2] ?? '') }));
+  cut(`(?:with |and |, ?)*(?:(\\d+|an?)(?: ?x ?| ))?(?:m)?${size} (?:bolt )?holes?(?: through)?${deep}${place}`, (m) => ({ kind: 'hole', many: many(m[1]), w: mm(m[2], m[3]), h: 0, d: mm(m[4], m[5]), corners: /corner/.test(m[6]) }));
   return [text, out.filter((one) => one.w >= 1)];
 }
 function workedInto(edits: Edits, said: Said[]): Edits {
@@ -434,7 +436,10 @@ export function readRequest(text: string, current: Spec | null = null): Reading 
   }
   // Something to stand a machine or a pot on is a low table with a steel top.
   const plinth = !current && /\b(stands?|platform|pedestal|base)\b/.test(clean) && /\b(generator|gen|flower|pot|printer|fridge|freezer|washing machine|cooker|gas|ac|air ?condition\w*|speaker|microwave|dispenser|machine|inverter|battery|batteries|compressor|pump)\b/.exec(clean)?.[1];
-  const named = nameModel(clean) ?? (plinth ? findModel('table') : undefined);
+  // A stand with nothing said about what goes on it is a low table too. "Music stand" is something else, so it is left alone.
+  const bare = !current && !plinth && /\b(stands?|platform|pedestal)\b/.test(clean) && !/[a-z]/.test(clean.replace(/\b(a|an|the|small|big|low|tall|strong|heavy|duty|simple|metal|steel|stainless|wood|wooden|stands?|platform|pedestal|for|of|to|that|can|must|hold|holds|holding|carry|carries|carrying|take|takes|load|weight|weighing|about|up|by|and|with|x|kg|kgs|kilos?|tonnes?|tons?|mm|cm|m|ft|in|inch|inches|wide|width|long|length|high|height|deep|depth|across|square)\b|\d+(?:mm|cm|m|ft|in|kg|x)*/g, ' ')) ? 'plain' : undefined;
+  const plinth_ = plinth || bare;
+  const named = nameModel(clean) ?? (plinth_ ? findModel('table') : undefined);
   // A new thing we do not draw, or not in that material, is never forced into the drawing on screen.
   if (current && !named && (says.other.test(clean) || (findNamed(clean) && findNamed(clean)!.id !== current.model && !partOfDrawing[current.model]?.includes(findNamed(clean)!.id)))) return { kind: 'unknown' };
   const same = current && (!named || named.id === current.model || partOfDrawing[current.model]?.includes(named.id));
@@ -443,7 +448,7 @@ export function readRequest(text: string, current: Spec | null = null): Reading 
   const from = same ? current.sizes : startSizes(model);
   // Common furniture has its own usual sizes.
   if (!same && model.id === 'table') {
-    if (plinth) Object.assign(from, /flower|pot|speaker|dispenser/.test(plinth) ? { length: 350, width: 350, height: 600, tube: 25, top: 2 } : { length: 700, width: 550, height: 300, tube: 40, top: 2 });
+    if (plinth_) Object.assign(from, /flower|pot|speaker|dispenser/.test(plinth_) ? { length: 350, width: 350, height: 600, tube: 25, top: 2 } : { length: 700, width: 550, height: 300, tube: 40, top: 2 });
     else if (/\b(coffee|centre|center)\b/.test(clean)) Object.assign(from, { length: 1000, width: 500, height: 450 });
     else if (/\bstools?\b/.test(clean)) Object.assign(from, { length: 350, width: 350, height: 450, tube: 25 });
     else if (/\bbench(es)?\b/.test(clean) && !/work ?bench/.test(clean)) Object.assign(from, { length: 1500, width: 350, height: 450 });
@@ -485,7 +490,7 @@ export function readRequest(text: string, current: Spec | null = null): Reading 
   let sizes = settle(model, { ...from, ...got });
   // Asked to hold a weight, it picks the steel for it.
   const load = asked ?? (same ? current.load : undefined);
-  if (load && holds(model, sizes)) sizes = strongEnough(model.id, sizes, load);
+  if (load && holds(model, sizes)) sizes = strongEnough(model.id, sizes, load, !same && !('width' in got));
   const limited = Object.entries(got).filter(([key, value]) => Math.abs(sizes[key] - value) > 0.6).map(([key]) => model.params.find((item) => item.key === key)!.label);
   if (wanted !== null && wanted > 500) limited.push('How many');
   const before = same && current.edits ? stretch(current.edits, draw(model, current.sizes, 1), draw(model, sizes, 1)) : undefined;

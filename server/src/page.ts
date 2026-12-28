@@ -26,13 +26,14 @@ const gate = (sent: boolean, wrong = '') => page('Orders', `<h1>Orders</h1>${wro
 
 const row = (one: Listed) => `<li class="row"><a href="/orders/${safe(one.ref)}"><strong>${safe(one.name || one.email || one.ref)}</strong><span class="mid">${safe(one.kind === 'order' ? one.ref : one.subject)}, ${safe(when(one.at))}</span><b${one.state === 'check' ? ' class="bad"' : ''}>${one.kind === 'order' ? `${safe(states[one.state])}, ${safe(formatNaira(one.total / 100))}` : 'Request'}</b></a></li>`;
 
-function detail(one: Whole) {
+function detail(one: Whole, site: string) {
   const lines: [string, string][] = one.kind === 'order' ? [['Phone', one.phone], ['Email', one.email], ['Delivery', one.address], ['Notes', one.notes]] : [];
   return page(one.ref, `<p><a href="/orders">All orders</a></p><h1>${safe(one.name || one.ref)}</h1>
 <p>${safe(one.ref)}, ${safe(when(one.at))}${one.kind === 'order' ? `<br><strong${one.state === 'check' ? ' class="bad"' : ''}>${safe(states[one.state])}, ${safe(formatNaira(one.total / 100))}</strong>${one.state === 'check' ? ` but ${safe(formatNaira(one.paid / 100))} came in. Do not cut.` : ''}` : `<br>${safe(one.subject)}`}</p>
 ${lines.filter(([, value]) => value).map(([key, value]) => `<p><span class="quiet">${key}</span><br>${safe(value)}</p>`).join('')}
 <h2>${one.kind === 'order' ? 'Cut list' : 'What they sent'}</h2><pre>${safe(one.summary)}</pre>${one.cost ? `<h2>Cost check</h2><pre>${safe(one.cost)}</pre>` : ''}
 ${one.files.length ? `<h2>Files</h2><ul>${one.files.map((name, n) => `<li><a href="/orders/${safe(one.ref)}/file/${n}">${safe(name)}</a></li>`).join('')}</ul>` : ''}
+${one.state === 'paid' || (one.kind === 'request' && one.ref.startsWith('Q')) ? `<p class="foot"><a href="${safe(site)}/record/#${safe(one.ref)}">Make its parts</a></p>` : ''}
 <form class="foot" method="post" action="/orders/${safe(one.ref)}/${one.done ? 'open' : 'done'}"><button class="${one.done ? 'soft' : ''}">${one.done ? 'Put it back' : 'Mark as done'}</button></form>`);
 }
 
@@ -65,12 +66,12 @@ export async function ordersPage(request: Request, env: Env, url: URL): Promise<
       // Always a download: a file from a stranger never opens as a page here.
       return file ? new Response(file.bytes as BodyInit, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' } }) : page('Not found', '<h1>Files are kept for 90 days.</h1>', 404);
     }
-    return detail(one);
+    return detail(one, (env.SITE_URL || 'https://qutlas.com').replace(/\/+$/, ''));
   }
   const show = tabs.some(([key]) => key === url.searchParams.get('show')) ? url.searchParams.get('show')! : url.searchParams.get('find') ? 'all' : 'todo';
   const find = (url.searchParams.get('find') ?? '').trim().slice(0, 60);
   const [list, state] = await Promise.all([book.list(show, find), book.state()]);
-  return page('Orders', `<h1>Orders</h1><nav>${tabs.map(([key, words]) => `<a href="/orders?show=${key}"${key === show ? ' aria-current="page"' : ''}>${words}</a>`).join('')}</nav>
+  return page('Orders', `<h1>Orders</h1><p><a href="${safe((env.SITE_URL || 'https://qutlas.com').replace(/\/+$/, ''))}/record/">Parts and sheets</a></p><nav>${tabs.map(([key, words]) => `<a href="/orders?show=${key}"${key === show ? ' aria-current="page"' : ''}>${words}</a>`).join('')}</nav>
 <form class="find" action="/orders"><input name="find" value="${safe(find)}" aria-label="Find an order" placeholder="Name, phone or order number"><button class="soft">Find</button></form>
 ${list.length ? `<ul>${list.map(row).join('')}</ul>` : '<p>Nothing here.</p>'}
 ${state.dead.map((one) => `<p class="bad">Could not be emailed to ${safe(one.to)}: ${safe(one.subject)}</p>`).join('')}

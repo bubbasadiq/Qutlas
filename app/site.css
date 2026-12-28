@@ -425,3 +425,64 @@ h3 { font-size: 1rem; font-weight: 600; line-height: 1.4; }
   .cart-line-total { grid-column: 2; }
   .footer-top { grid-template-columns: 1fr 1fr; }
 }
+
+/* The part record: ours, the workshop's and the customer's */
+.record { display: grid; align-content: start; gap: 2rem; max-width: calc(52rem + 2 * var(--gutter)); }
+.record > * { min-width: 0; }
+.record h1 { overflow-wrap: anywhere; }
+.record section { display: grid; gap: 1.2rem; }
+.record h2 { font-size: var(--lead); letter-spacing: -.01em; }
+.record a:not(.secondary-button, .primary-button) { color: var(--navy); }
+.record > button { justify-self: start; }
+.record-about { margin-top: -1rem; color: var(--quiet); font-size: var(--lead); }
+.record-top { display: grid; grid-template-columns: 1fr minmax(10rem, 18rem); gap: 2rem; align-items: center; }
+.record-top > div:first-child { display: grid; gap: 1.6rem; }
+.record-picture { border-radius: var(--radius); background: var(--panel); }
+.record-bar { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 1.2rem 2rem; }
+.record-tabs { display: flex; flex-wrap: wrap; gap: .3rem; }
+.record-tabs button { min-height: 3rem; padding: .5rem 1.1rem; border: 0; border-radius: 8px; background: none; font-weight: 600; }
+.record-tabs button[aria-pressed="true"] { background: var(--mill); }
+.record-tabs i { display: inline-block; min-width: 1.5rem; margin-left: .5rem; padding: 0 .4rem; border-radius: 1rem; background: var(--amber); color: var(--ink); font-size: var(--small); font-style: normal; }
+.record-who { max-width: 20rem; }
+.record-list, .record-parts, .record-plans { list-style: none; }
+.record-list > li { border-top: 1px solid var(--line); }
+.record-list > li:last-child { border-bottom: 1px solid var(--line); }
+.record-list > li > .record-acts { padding-bottom: 1.2rem; }
+.record-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .2rem 1.5rem; width: 100%; padding: 1.1rem 0; border: 0; background: none; text-align: left; }
+.record-line strong { font-weight: 600; overflow-wrap: anywhere; }
+.record-line span { grid-column: 1 / -1; color: var(--quiet); font-size: var(--small); overflow-wrap: anywhere; }
+.record-line b { grid-row: 1; grid-column: 2; font-weight: 500; text-align: right; }
+button.record-line:hover strong { text-decoration: underline; text-underline-offset: .2em; }
+.is-made > .record-line b, .is-again > .record-line b { padding: 0 .7rem; border-radius: 1rem; background: var(--amber); }
+.is-passed > .record-line b { color: var(--navy); }
+.is-failed > .record-line b { color: var(--bad); }
+.record-body { display: grid; gap: 1.4rem; padding: .2rem 0 2rem; }
+.record-form { display: grid; justify-items: start; gap: 1.4rem; }
+.record-form > :is(.ask-row, .ask-field, .record-plans, .record-words) { width: 100%; }
+.record-form .ask-error { margin-top: .3rem; }
+.record-find { max-width: 22rem; }
+.record-acts { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.4rem; }
+.record-acts .text-button { display: inline-flex; align-items: center; }
+.record-press { display: grid; gap: .2rem; padding: 1.1rem 1.3rem; border-radius: var(--radius); background: var(--panel); }
+.record-press strong { font-size: var(--lead); }
+.record-press span { color: var(--quiet); font-size: var(--small); }
+.record-pick legend { margin-bottom: .7rem; font-weight: 500; }
+.record-pick div { display: flex; flex-wrap: wrap; gap: .5rem; }
+.record-pick button { min-height: 3rem; padding: .4rem 1rem; border: 0; border-radius: 8px; background: var(--mill); font-variant-numeric: tabular-nums; }
+.record-pick button[aria-pressed="true"] { background: var(--navy); color: var(--white); }
+.record-pick .is-new { background: none; color: var(--navy); text-decoration: underline; text-underline-offset: .2em; }
+.record-code { font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.record-said { font-weight: 600; overflow-wrap: anywhere; }
+.record-parts > li { padding: .2rem 0 1rem; border-top: 1px solid var(--line); }
+.record-parts .record-form { margin-top: 1rem; }
+.record-got { display: flex; flex-wrap: wrap; gap: .2rem 1.4rem; margin-bottom: 1rem; font-size: var(--small); }
+.record-got .is-out, .record-note { color: var(--bad); font-weight: 600; }
+.record-note { margin-bottom: 1rem; }
+.record-plans li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: .2rem 1.5rem; padding: .6rem 0; }
+.record-plans strong { font-weight: 600; }
+.record-plans span { color: var(--quiet); overflow-wrap: anywhere; }
+.record-words { margin: 0; padding: 1.2rem; border-radius: var(--radius); background: var(--panel); font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.record-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 1.4rem; }
+.record-facts dt { color: var(--quiet); }
+.record-facts dd { font-size: var(--lead); font-weight: 650; }
+@media (max-width: 40rem) { .record-top { grid-template-columns: 1fr; } .record-plans li { grid-template-columns: 1fr; } .record-acts .secondary-button, .record-acts .primary-button { flex: 1 1 100%; } }

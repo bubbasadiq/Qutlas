@@ -16,6 +16,7 @@ export default function FaqPage() {
         { title: 'Can you cut steel, wood or granite to size?', body: <p>Yes. <Link href="/materials/steel">Steel</Link> is priced on the spot. Send sizes for <Link href="/materials/wood">wood</Link> or <Link href="/materials/granite">granite</Link> and we reply within one working day.</p> },
         { title: 'Can I order just one piece?', body: <p>Yes. Small steel orders are cut together on Thursdays, so each one pays only for its part of the machine.</p> },
         { title: 'What if I do not know which material to use?', body: <p><Link href="/project">Tell us what you want to build</Link> and we suggest one, with a price.</p> },
+        { title: 'Can I follow my order?', body: <p>Yes. When we start on it we email you a link that shows each part as it is made and checked. Every part also carries a code you can <Link href="/part">look up</Link>.</p> },
         { title: 'Do I need a drawing?', body: <p>No. Sizes and quantities are enough. A sketch or photo helps if you have one.</p> },
         { title: 'Are your products genuine?', body: <p>Yes. We sell the manufacturers&apos; own ranges, with their item number on every product page.</p> },
         { title: 'Do Jadever batteries fit all Jadever cordless tools?', body: <p>20V batteries (P20S) fit every 20V tool. 12V tools use the S12 battery. Each product page says which one it takes.</p> },

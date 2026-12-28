@@ -53,7 +53,9 @@ export function holds(model: Model, s: Sizes): Holds | null {
 }
 
 // The lightest version, of the same size, that holds the weight. Gives the strongest one if none does.
-export function strongEnough(id: string, sizes: Sizes, load: number): Sizes {
+// wider: the width was never asked for, so a bracket can be made as wide as it needs to be.
+const widths = [50, 60, 75, 80, 100, 125, 150, 200, 250, 300, 400, 500, 600];
+export function strongEnough(id: string, sizes: Sizes, load: number, wider = false): Sizes {
   const model = findModel(id)!;
   const key = ['tube', 'thickness'].find((name) => model.params.some((param) => param.key === name));
   const choices = model.params.find((param) => param.key === key)?.choices;
@@ -64,6 +66,10 @@ export function strongEnough(id: string, sizes: Sizes, load: number): Sizes {
     const tried = settle(model, { ...sizes, [key]: choice, ...('rails' in sizes ? { rails: count } : {}) });
     if (holds(model, tried)!.kg > holds(model, best)!.kg) best = tried;
     if (holds(model, tried)!.kg >= load) return tried;
+  }
+  if (wider && id === 'bracket') {
+    const able = widths.filter((width) => width > sizes.width).flatMap((width) => choices.map((thickness) => settle(model, { ...sizes, width, thickness }))).filter((tried) => holds(model, tried)!.kg >= load);
+    if (able.length) return able.reduce((a, b) => (b.width * b.thickness < a.width * a.thickness ? b : a));
   }
   return best;
 }

@@ -495,6 +495,8 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   useEffect(() => { const wait = window.setTimeout(() => setLooked({ drawing, snags: snagsOf(drawing, spec.edits ?? {}) }), 160); return () => window.clearTimeout(wait); }, [drawing, spec.edits]);
   const snags = looked?.drawing === drawing ? looked.snags : null;
   const weak = Boolean(strength && spec.load && strength.kg < spec.load);
+  const able = weak && spec.load ? strongEnough(model.id, spec.sizes, spec.load, true) : null; // a wider one, where that is all it takes
+  const stronger = able && (holds(model, able)?.kg ?? 0) >= spec.load! ? able : null;
   const hasBoard = drawing.pieces.some((piece) => piece.material === 'wood');
   const used = useMemo(() => [...new Set(drawing.pieces.map((piece) => piece.material))], [drawing]);
   const weight = drawing.pieces.reduce((sum, piece) => sum + piece.kg * piece.quantity, 0) / spec.units;
@@ -523,7 +525,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
     fit?.gone.length ? [{ words: 'A cut takes a whole piece away. Move the cut or remove the piece.', ids: fit.gone.map((one) => one.id) }] : [],
     (drawing.joined ?? []).filter((one) => one.trouble).slice(0, 4).map((one) => ({ words: `${fixings[one.how].name}, ${drawing.parts.find((part) => part.id === one.a)?.label ?? ''} to ${(drawing.parts.find((part) => part.id === one.b)?.label ?? '').toLowerCase()}: ${one.trouble[0].toLowerCase()}${one.trouble.slice(1)}.`, ids: [one.a, one.b] })),
     (snags ?? []).slice(0, 8).map(({ words, ids, fix }) => ({ words, ids, ...(fix ? { fix: { words: fix.words, go: () => setSpec({ ...spec, edits: fix.go(spec.edits ?? {}) }, true, fix.words) } } : {}) })),
-    weak ? [{ words: `Too weak for ${spec.load}kg. Make it shorter, or use a bigger section.` }] : [],
+    weak ? [{ words: `Too weak for ${spec.load}kg. ${stronger ? 'It has to be wider.' : 'Make it shorter, or use a bigger section.'}`, ...(stronger ? { fix: { words: `Make it ${stronger.width}mm wide`, go: () => setSpec({ ...spec, sizes: stronger }, true, 'Made it strong enough') } } : {}) }] : [],
     noRoom ? [{ words: 'This device has no room to save it. Save it as a file.' }] : []);
   const facts = nothing ? [] : [`About ${weightOf(weight)}${spec.units > 1 ? ' each' : ''}.`, ...(strength && !weak && !load ? [`Estimated load ${strengthWords(strength).split('. ')[0].replace('Holds about ', '')}.`] : []), ...(widest ? [`Widest opening: ${widest.d}mm.`] : []), ...factsOf(drawing).filter((check) => !(widest && check.startsWith('Clear gap')))];
   const checks = nothing ? [] : checksFor(drawing, { used: used.filter((id): id is Stuff => id !== 'panel'), own, changed: byHand || other, load: spec.load, holds: strength?.kg, widest: widest?.d }).concat((snags ?? []).map((one) => one.words), load && loaded ? [`Load worked out: ${saysLoad(drawing, load, loaded)} An estimate.`] : []); // for the workshop, with the order

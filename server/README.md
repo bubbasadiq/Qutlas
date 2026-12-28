@@ -8,6 +8,18 @@ with Paystack, and takes in the site's forms with their files. Nothing waits on 
 Open `https://api.qutlas.com/orders`. It emails a code to the orders inbox, and stays open on that device for 60 days. Paid orders,
 unpaid ones, requests and their files are all there, even on a day when the email allowance runs out.
 
+## The part record
+
+`https://qutlas.com/record/` opens with the same emailed code. It shows what is paid for and ready to make, every job, every sheet and what has been learned.
+
+1. **Make its parts** on an order turns its drawing and cut list into parts. The customer is emailed a link to follow them.
+2. Send the workshop its link. It shows that one job, says what to set the press to, and takes the sheet number and the measurements. It stops when the job is finished.
+3. Pass each sheet and each part. Whoever measured something cannot be the one who passes it.
+4. Finish the job. The customer is told, and keeps the link.
+
+Every measured bend changes what the next workshop is told. Nothing measured is ever sent to a customer or put in the site's own code.
+The record has a store of its own (`Record_`), made by the first deploy that has it. There is nothing to set up.
+
 ## Emails you will get
 
 - **PAID: steel order QS-…**: Paystack has confirmed the full amount. The whole cut list and cost check are in it. Only now buy steel.
@@ -39,7 +51,7 @@ Until `API_URL` is set, the site keeps working the old way.
 If GitHub cannot run the workflow, Cloudflare can deploy it from the same repository. In the Cloudflare dashboard open the `qutlas-orders`
 Worker, Settings, Builds, connect the repository, and set:
 
-- Build command: `node --test tests/server.test.mjs tests/steel.test.mjs`
+- Build command: `node --test tests/server.test.mjs tests/steel.test.mjs tests/record.test.mjs`
 - Deploy command: `npx wrangler deploy -c server/wrangler.toml`
 
 The keys already on the Worker stay as they are. After it deploys, `https://api.qutlas.com/orders` opens.

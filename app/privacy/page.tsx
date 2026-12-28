@@ -14,6 +14,7 @@ export default function PrivacyPage() {
         { title: 'What we collect', body: <ul>
           <li>Your name, email, phone number and delivery address when you order or ask us for a price.</li>
           <li>What you order or ask for, including drawings, photos and notes you attach.</li>
+          <li>How each part of your order was made and measured. The code on a part shows what it is and that it was checked, never who it was made for.</li>
           <li>Payment confirmations from Paystack. We never see or store your card details.</li>
           <li>Basic technical records, such as your browser and the pages you visit, kept by our hosting providers to run the site securely.</li>
         </ul> },

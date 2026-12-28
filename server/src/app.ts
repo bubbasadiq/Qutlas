@@ -4,6 +4,7 @@ import { canOrder, costCheck, orderText, parseOrder, quoteOrder } from '../../ap
 import { parseDesignRequest, runDesign, type ModelCall } from './design.ts';
 import { bookOf, paystack, Problem, verifyPayment, type Env } from './env.ts';
 import { ordersPage } from './page.ts';
+import { recordRoute } from './record.ts';
 
 const referencePattern = /^[A-Z]{2}-\d{6}-[0-9A-Z]{4,8}$/;
 
@@ -15,7 +16,7 @@ function corsHeaders(request: Request, env: Env): Record<string, string> {
   const origin = request.headers.get('Origin') || '';
   const allowed = (env.ALLOWED_ORIGINS || 'https://qutlas.com,https://www.qutlas.com').split(',').map((item) => item.trim());
   if (!allowed.includes(origin)) return {};
-  return { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400', Vary: 'Origin' };
+  return { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Credentials': 'true', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '86400', Vary: 'Origin' };
 }
 
 // One connection can only send so much. An office or a class shares one, so it is not tight.
@@ -53,7 +54,7 @@ async function createSteelOrder(request: Request, env: Env) {
   const paying = Boolean(env.PAYSTACK_SECRET_KEY);
   const words = orderText(order, options, '{reference}');
   const book = bookOf(env);
-  const { reference, access } = await book.addOrder({ customer, delivery: options.delivery, total: order.total, summary: words, cost: costCheck(order), paying, print: await sha256(JSON.stringify([parsed, order.total])) });
+  const { reference, access } = await book.addOrder({ customer, delivery: options.delivery, total: order.total, summary: words, cost: costCheck(order), paying, print: await sha256(JSON.stringify([parsed, order.total])), lines: JSON.stringify(lines) });
   const summary = words.split('{reference}').join(reference);
   if (!paying) return json({ reference, total: order.total, summary, paying: false });
   if (access) return json({ reference, total: order.total, summary, paying: true, accessCode: access });
@@ -156,6 +157,8 @@ export async function handle(request: Request, env: Env): Promise<Response> {
     const status = url.pathname.match(/^\/api\/steel\/orders\/([^/]+)\/payment$/);
     if (request.method === 'GET' && status) return withCors(await paymentStatus(env, decodeURIComponent(status[1])), cors);
     if (request.method === 'POST' && url.pathname === '/api/forms') return withCors(await submitForm(request, env), cors);
+    const recorded = await recordRoute(request, env, url, Object.keys(cors).length > 0);
+    if (recorded) return withCors(recorded, cors);
     return json({ error: 'Not found' }, 404, cors);
   } catch (error) {
     if (error instanceof Problem) return json({ error: error.message }, error.status, cors);

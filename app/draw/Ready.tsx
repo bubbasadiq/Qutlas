@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import type { Drawing } from '../lib/draw/models';
 import { rulesOf } from '../lib/draw/shop';
 import { stuff, type Stuff } from '../lib/draw/stuff';
@@ -39,12 +40,15 @@ export function Sizes({ edits, sizes, onChange }: { edits: Edits; sizes: Record<
   return <>{Object.keys(vars).map((key) => { const value = valueOf(vars, key, sizes); if (key === 'thickness' && value !== null) return <Field key={key} label="Thickness"><select value={value} onChange={(event) => onChange(put(edits, 'vars', key, event.target.value), 'Changed thickness')}>{[...new Set([value, ...stuff[made].sheet])].sort((a, b) => a - b).map((t) => <option key={t} value={t}>{shownIn(t, unit)} {unit}</option>)}</select></Field>; return value === null ? null : <Num key={key} label={sayVar(key)} value={value} least={value > 0 ? 0.5 : -6000} most={12000} onChange={(to) => onChange(put(edits, 'vars', key, String(to)), `Changed ${sayVar(key).toLowerCase()}`)} />; })}</>;
 }
 
+// What to look for in the shop: "Butt hinge" finds more than "Butt hinge 2".
+const shopWord = (label: string) => /\b(hinge|castor|bolt|padlock|lock|foot|handle|screw|rivet|nut|washer)s?\b/i.exec(label)?.[1].toLowerCase() ?? label.replace(/\s*\d+$/, '');
+
 // The cut list, with what is done to each piece.
 export function CutList({ drawing }: { drawing: Drawing }) {
   return (
     <table>
       <thead><tr><th>Part</th><th>Size</th><th>How it is made</th><th>How many</th></tr></thead>
-      <tbody>{drawing.pieces.map((piece) => { const item = drawing.parts.find((part) => part.id === drawing.solids.find((solid) => solid.piece === piece.key)?.part)?.item; return <tr key={piece.key}><td>{piece.label}</td><td>{piece.size}</td><td>{stepsFor(piece, item?.type === 'form' ? item : undefined).join(', ')}</td><td>{piece.quantity}</td></tr>; })}</tbody>
+      <tbody>{drawing.pieces.map((piece) => { const item = drawing.parts.find((part) => part.id === drawing.solids.find((solid) => solid.piece === piece.key)?.part)?.item; return <tr key={piece.key}><td>{piece.label}</td><td>{piece.size}</td><td>{piece.bought ? <Link href={`/shop/search?q=${encodeURIComponent(shopWord(piece.label))}`} target="_blank">Find it in the shop</Link> : stepsFor(piece, item?.type === 'form' ? item : undefined).join(', ')}</td><td>{piece.quantity}</td></tr>; })}</tbody>
     </table>
   );
 }
