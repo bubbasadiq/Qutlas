@@ -1,4 +1,5 @@
 // The pieces every drawing is made of, the changes people make to them by hand, and the cut list that comes out.
+import type { Rib } from './free.ts';
 import type { MultiPolygon, Polygon } from 'polygon-clipping';
 import { combine } from './combine.ts';
 import { canEase } from './ease.ts';
@@ -46,7 +47,7 @@ export const mostHoles = 400;
 export type BarItem = Placed & { type: 'bar'; m?: Stuff; length: number; size: number; section?: string; roll?: number; join?: boolean; shelf?: 'wood' | 'steel' }; // section: what it is when it is not one of the plain square tubes. roll: quarter turns about its own run
 export type ShapeItem = Placed & { type: 'shape'; m?: Stuff; fill?: Fill; shape: ShapeName; w: number; h: number; t: number; band?: number; corner?: number; ease?: number; flip?: boolean; wood?: boolean; cut?: boolean; text?: string; loops?: Loop[]; path?: Node[][]; shell?: number; on?: string; hole?: 'tapped' | 'countersunk'; thru?: 'all' | 'far'; fit?: string }; // thru: in a tray, which walls it goes through. Without it, the one nearest you
 // // path: an outline whose corners and edges can be worked on. shell: hollowed out, leaving walls this thick. on: drawn on the face of this piece, x and y from its corner. band: only the outline, this wide. cut: taken out instead of added
-export type FormItem = Placed & { type: 'form'; m?: Stuff; form: FormName; section?: string; roll?: number; p: Params; line?: [number, number][]; runs?: number[]; turns?: number[]; loops?: Loop[]; cuts?: Cut6[]; w: number; h: number; t: number; cut?: undefined }; // cuts: what is worked into a block. w, h and t are the box round it
+export type FormItem = Placed & { type: 'form'; m?: Stuff; form: FormName; section?: string; roll?: number; p: Params; line?: [number, number][]; runs?: number[]; turns?: number[]; loops?: Loop[]; cuts?: Cut6[]; ribs?: Rib[]; w: number; h: number; t: number; cut?: undefined }; // ribs: the sections of a freeform piece. cuts: what is worked into a block. w, h and t are the box round it
 export type Item = BarItem | ShapeItem | FormItem;
 // A change to a piece the drawing made: where it went, how long, how thick.
 export type Move = { d?: Vec; run?: number; size?: number; w?: number; h?: number; t?: number; corner?: number; ease?: number; m?: Stuff; fill?: Fill };
@@ -231,7 +232,7 @@ export class Job {
     const item = part.item as FormItem;
     const body = bodyOf(item);
     const metal = isMetal(this.of('steel', false, item.m)) ? this.of('steel', false, item.m) : item.form === 'spin' ? item.m! : 'steel';
-    const material: Stuff = body.profile ? (body.profile.kind === 'timber' ? (item.m && isTimber(item.m) ? item.m : 'hardwood') : metal) : bought.includes(item.form) ? 'steel' : (item.form === 'blend' || item.form === 'block') && item.m ? item.m : metal;
+    const material: Stuff = body.profile ? (body.profile.kind === 'timber' ? (item.m && isTimber(item.m) ? item.m : 'hardwood') : metal) : bought.includes(item.form) ? 'steel' : (item.form === 'blend' || item.form === 'block' || item.form === 'free') && item.m ? item.m : metal;
     const { label } = part;
     const place = (p: Vec) => worldAt(item, p[0] - body.middle[0], p[1] - body.middle[1], p[2] - body.middle[2]);
     const o = worldAt(item, 0, 0);
@@ -241,6 +242,7 @@ export class Job {
     if (item.m && !isMetal(item.m) && ['path', 'ring', 'spiral', 'roll', 'fold', 'tray'].includes(item.form) && body.profile?.kind !== 'timber') this.checks.push(`${label}: only metal bends, so it is drawn in steel.`);
     const drilled = bought.includes(item.form) ? null : this.drilled(part, body, place);
     const bites = drilled?.bites;
+    if (body.stack) { this.showStack(part, body, { label, material, bites }, place, way, drilled?.words ?? ''); return; }
     let key: string;
     if (body.flat && body.thick) {
       const { width, height, angles } = body.flat;
@@ -254,7 +256,7 @@ export class Job {
     } else if (body.profile) {
       const long = Math.round(body.length!);
       key = this.add(`${material}|${item.form}|${JSON.stringify([item.section, item.p, item.line])}${drilled?.key ?? ''}`, { label, material, kg, ...(material === 'steel' && body.profile.priced && !drilled ? { bar: { sectionId: item.section!, length: long } } : {}), size: `${material === 'steel' ? '' : `${stuff[material].name}, `}${body.profile.name}, ${long}mm long before bending${body.words ? `, ${body.words}` : ''}${drilled?.words ?? ''}` });
-    } else key = this.add(`${material}|${item.form}|${JSON.stringify([item.p, item.loops, item.cuts])}${drilled?.key ?? ''}`, { label, material, kg, ...(bought.includes(item.form) ? { bought: true } : {}), size: `${stuff[material].name}${body.thick ? `, ${body.thick}mm` : ''}, ${body.words}${drilled?.words ?? ''}${bought.includes(item.form) ? ', bought in' : ''}` });
+    } else key = this.add(`${material}|${item.form}|${JSON.stringify([item.p, item.loops, item.cuts, item.ribs])}${drilled?.key ?? ''}`, { label, material, kg, ...(bought.includes(item.form) ? { bought: true } : {}), size: `${stuff[material].name}${body.thick ? `, ${body.thick}mm` : ''}, ${body.words}${drilled?.words ?? ''}${bought.includes(item.form) ? ', bought in' : ''}` });
     if (item.form === 'block') { this.show(this.blockSolid(body, { label, material, part: part.id, bites }, place, way, item.p.r), key); return; }
     const one: Solid[] = [];
     for (const bit of body.bits) {
@@ -271,6 +273,34 @@ export class Job {
       if (body.whole) one.push(solid); else this.show(solid, key);
     }
     if (one.length) this.show({ ...one[0], ...(one.length > 1 ? { whole: body.thick ?? 1, more: one.slice(1) } : {}) }, key);
+  }
+
+  // A freeform piece in layers: each is cut flat, and they are stacked in the order they are listed.
+  private showStack(part: Part, body: Body, { label, material, bites }: { label: string; material: Stuff; bites?: Bite[] }, place: (p: Vec) => Vec, way: (p: Vec) => Vec, words: string) {
+    const { way: up, across, t, layers, rods } = body.stack!;
+    const [U, V, W] = [across[0], across[1], up].map((k): Vec => [0, 1, 2].map((i) => (i === k ? 1 : 0)) as Vec);
+    const levels = [...new Set(layers.map((one) => one.at))];
+    const before = this.with;
+    for (const { at, loops } of layers) {
+      const box = boxOf([loops[0]]);
+      const moved = loops.map((loop) => loop.map(([x, y]): [number, number] => [x - box.x, y - box.y]));
+      const holes = rods.map(([x, y]) => ({ x: round(x - box.x), y: round(y - box.y), d: body.rod! }));
+      if (words) this.with = { key: `${before.key}|${words}`, words: `${words}${before.words}`, unpriced: true };
+      const key = this.flat(`${label} layer ${levels.indexOf(at) + 1}`, material, t, { width: round(box.w), height: round(box.h), outline: outlineOf(round(box.w), round(box.h), {}), holes, bends: [], loops: moved }, material);
+      this.with = before;
+      const spot: Vec = [0, 0, 0]; spot[across[0]] = box.x; spot[across[1]] = box.y; spot[up] = at;
+      this.show({ label, material, at: place(spot), u: scaled(way(U), box.w), v: scaled(way(V), box.h), w: scaled(way(W), t), face: moved[0], ...(moved.length > 1 ? { inner: moved.slice(1) } : {}), ...(holes.length ? { holes } : {}), part: part.id, bites }, key);
+    }
+    // The rods that line the layers up and hold them, a hair shorter than the stack.
+    const long = levels.length * t - 2;
+    const d = body.rod!;
+    for (const [x, y] of rods) {
+      const key = this.bar(`${label} rod`, 'steel', `rod-${d}`, long, 0);
+      const piece = this.pieces.get(key);
+      if (piece) piece.bought = true;
+      const spot: Vec = [0, 0, 0]; spot[across[0]] = x - d / 2; spot[across[1]] = y - d / 2; spot[up] = levels[0] + 1;
+      this.show({ label: `${label} rod`, material: 'steel', at: place(spot), u: scaled(way(U), d), v: scaled(way(V), d), w: scaled(way(W), long), face: profileOf(`rod-${d}`)!.loops[0].map(([a, b]): [number, number] => [a + d / 2, b + d / 2]), part: part.id }, key);
+    }
   }
 
   // A block with everything that is worked into it, as one solid.

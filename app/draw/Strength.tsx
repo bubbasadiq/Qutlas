@@ -42,6 +42,7 @@ export const usualLoad = (model: string, drawing: Drawing, kg?: number): Load =>
   const bars = drawing.parts.some((part) => part.kind === 'tube' || part.kind === 'slant');
   const base: Load = { kg: kg || (model === 'tank' ? 1000 : sheet && !bars && !(thin !== null && holes > 2) ? (model !== 'bracket' && drawing.pieces.reduce((sum, piece) => sum + piece.kg, 0) < 3 ? 5 : 20) : 100), ids: [], way: model === 'railing' ? 'front' : 'down', held: ({ railing: 'bolted', gate: 'sides', guard: 'sides', frame: 'sides', tank: 'bolted', solar: 'bolted', bracket: 'back', channel: 'sides' } as Record<string, Held>)[model] ?? 'floor' };
   // A lump on its own sticks out from what it is fixed to, unless it has bolt holes to stand on.
+  if (blocky(drawing) && drawing.parts.every((part) => part.item?.type === 'form' && part.item.form === 'free')) return { ...base, kg: kg || 100, held: 'floor' };
   if (blocky(drawing)) return { ...base, kg: kg || 100, ...(holes > 2 ? { held: 'bolted' as const, on: undefined } : { held: 'left' as const, on: 'edge' as const }) };
   if (model === 'bracket') return { ...base, on: 'edge' };
   // One flat plate: a flange is held by its bolts and pushed at its bore. Anything else sticks out from a wall.

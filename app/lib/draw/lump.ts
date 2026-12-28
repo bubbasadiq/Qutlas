@@ -1,10 +1,11 @@
 // How hard a solid block works under a load. Unlike bars and sheet, which are taken as lines and skins, every part of the inside is worked out.
 // Pieces that touch are taken as one, as if they were cut from the same lump.
 import { resized } from './block.ts';
+import { bodyOf } from './body.ts';
 import { setForm } from './craft.ts';
 import { itemOf, setItem } from './edit.ts';
 import { boltHolding, boltIn, shared, sizesFor, type Wall } from './holding.ts';
-import type { Drawing, FormItem } from './job.ts';
+import { worldAt, type Drawing, type FormItem } from './job.ts';
 import { carved, joined, type Mesh } from './kernel.ts';
 import type { Load, Result } from './load.ts';
 import { draw, findModel, type Edits, type Item, type Sizes } from './models.ts';
@@ -25,7 +26,7 @@ export function blocky(drawing: Drawing): boolean {
   const formOf = (solid: Solid) => { const part = drawing.parts.find((one) => one.id === solid.part); return part?.kind === 'form' && part.item?.type === 'form' ? part.item as FormItem : null; };
   const thick = all.map((solid) => {
     const form = formOf(solid);
-    if (form) return solidForms.includes(form.form) || (form.form === 'blend' && !form.p.t) ? 1 : 0;
+    if (form) return solidForms.includes(form.form) || (form.form === 'blend' && !form.p.t) || (form.form === 'free' && (!form.p.t || form.p.t >= 10)) ? 1 : 0;
     if (solid.made || solid.hollow || solid.seam) return 0;
     const [a, b] = [size(solid.u), size(solid.v), size(solid.w)].sort((p, q) => p - q);
     return a / b;
@@ -60,7 +61,23 @@ function insideOf({ points: P, triangles: T }: Mesh, [x, y, z]: Vec): boolean {
   return hits % 2 === 1;
 }
 
-export function lumpOf({ drawing, load }: { drawing: Drawing; load: Load }, cells = 1000): Result {
+// A piece in layers is worked out as the smooth shape they make. The steps up its side are only as sharp as they are cut.
+function smoothed(drawing: Drawing): Drawing {
+  const items = drawing.parts.flatMap((part) => (part.kind === 'form' && part.item?.type === 'form' && part.item.form === 'free' && part.item.p.layer ? [{ id: part.id, item: part.item as FormItem }] : []));
+  if (!items.length) return drawing;
+  const solids = drawing.solids.filter((solid) => !items.some((one) => one.id === solid.part));
+  for (const { id, item } of items) {
+    const was = drawing.solids.find((solid) => solid.part === id)!;
+    const body = bodyOf({ ...item, p: { ...item.p, layer: 0 } });
+    const bit = body.bits[0];
+    if (!('made' in bit)) continue;
+    const points = bit.made.points.flatMap((_, i, all) => (i % 3 ? [] : worldAt(item, all[i] - body.middle[0], all[i + 1] - body.middle[1], all[i + 2] - body.middle[2])));
+    solids.push({ label: was.label, material: was.material, piece: was.piece, part: id, bites: was.bites, at: [0, 0, 0], u: [1, 0, 0], v: [0, 1, 0], w: [0, 0, 1], made: { points, faces: bit.made.faces } });
+  }
+  return { ...drawing, solids };
+}
+export function lumpOf({ drawing: given, load }: { drawing: Drawing; load: Load }, cells = 1000): Result {
+  const drawing = smoothed(given);
   const none = (why: string): Result => ({ use: {}, worst: null, sag: 0, sagOk: true, most: 0, tips: false, why });
   if (load.held === 'floor' && load.life && !['often', 'knock'].includes(load.life)) return none('Shaken like this, it would walk across the floor. Bolt it down.');
   const whole = joined(drawing);

@@ -3,7 +3,8 @@
 import { bitsOf, troubles } from './block.ts';
 import { bodyOf, hems, isFold } from './body.ts';
 import { asItem, itemOf, partRects, remove, setItem, setMove, shift } from './edit.ts';
-import { setForm, split } from './craft.ts';
+import { setForm, setRibs, split } from './craft.ts';
+import { bestWay, freeShape, mostLayers, type Rib } from './free.ts';
 import { knife } from './frames.ts';
 import { worldAt, type Drawing, type Edits, type FormItem, type Item, type Part, type ShapeItem } from './job.ts';
 import { ways } from './solid.ts';
@@ -178,6 +179,7 @@ export function snagsOf(drawing: Drawing, edits: Edits = {}): Snag[] {
     }
 
     if (item?.type === 'form' && item.form === 'block') { for (const one of troubles(item, isMetal(m))) add(`${one.key}:${part.id}`, `${name}: ${one.words}`, [part.id], one.fix && { words: one.fix.words, go: (now) => { const at = itemOf(now, part.id); return at?.type === 'form' ? setForm(now, part.id, { cuts: bitsOf(at).map((bit) => (one.key.endsWith(`:${bit.id}`) ? { ...bit, ...one.fix!.bit } : bit)) }) : now; } }); continue; }
+    if (part.kind === 'form' && item?.type === 'form' && item.form === 'free') { flowing(item, name, (drawing.solids.find((one) => one.part === part.id)?.material ?? m) as Stuff, add); continue; }
     if (part.kind === 'form' && item?.type === 'form') { bent(item, name, m, add, drawing, piece, cuts); continue; }
 
     // ---- bars
@@ -217,6 +219,29 @@ export function snagsOf(drawing: Drawing, edits: Edits = {}): Snag[] {
 }
 const axisOf = (view: ShapeItem['view'], n: 0 | 1): Vec => { const at = n ? ways[view].up : ways[view].across; return [0, 1, 2].map((k) => (k === at ? 1 : 0)) as Vec; };
 const within = (cut: ShapeItem, r: { x: number; y: number; w: number; h: number }) => cut.x > r.x && cut.x < r.x + r.w && cut.y > r.y && cut.y < r.y + r.h;
+
+// Freeform pieces.
+function flowing(item: FormItem, name: string, m: Stuff, add: (key: string, words: string, ids: string[], fix?: Snag['fix']) => void) {
+  const { id, p } = item;
+  const ribs = item.ribs!;
+  const { folds, hollow } = freeShape(ribs, { ...p, layer: 0 });
+  const change = (next: Rib[], to?: FormItem['p']) => (now: Edits) => setRibs(now, id, next, to);
+  if (folds.length) add(`over:${id}`, `${name} bends too tightly for how wide it is.`, [id], { words: 'Make it slimmer there', go: (now) => {
+    let slim = ribs;
+    for (let go = 0, bad = folds; go < 16 && bad.length; go += 1, bad = freeShape(slim, { ...p, layer: 0 }).folds) slim = slim.map((rib) => (bad.includes(rib.id) ? { ...rib, w: Math.max(2, Math.round(rib.w * 8.5) / 10), h: Math.max(2, Math.round(rib.h * 8.5) / 10) } : rib));
+    return setRibs(now, id, slim);
+  } });
+  if (p.t && !hollow) add(`fill:${id}`, `${name} is too slim in places to be hollow, so it is solid.`, [id], { words: 'Make it solid', go: change(ribs, { ...p, t: 0 }) });
+  if (!p.layer) { if (hollow && p.t < (isMetal(m) ? 1.2 : 2)) add(`thin:${id}`, `${name}: a wall this thin will not hold its shape.`, [id], { words: `Make it ${isMetal(m) ? 1.5 : 2}mm`, go: change(ribs, { ...p, t: isMetal(m) ? 1.5 : 2 }) }); return; }
+  const stack = bodyOf(item).stack!;
+  const sold = stuff[m].sheet;
+  if (sold.length && !sold.includes(p.layer)) { const near = sold.reduce((a, b) => (Math.abs(b - p.layer) < Math.abs(a - p.layer) ? b : a)); add(`gauge:${id}`, `${name}: ${stuff[m].name.toLowerCase()} is not sold ${mm(p.layer)}mm thick.`, [id], { words: `Use ${mm(near)}mm`, go: change(ribs, { ...p, layer: near }) }); }
+  if (stack.layers.length >= mostLayers) { const thick = [...sold].filter((t) => t > p.layer).pop(); add(`many:${id}`, `${name} takes more than ${mostLayers} layers.`, [id], thick ? { words: `Use ${mm(thick)}mm`, go: change(ribs, { ...p, layer: thick }) } : undefined); }
+  if (stack.loose) { const way = bestWay(ribs, p, p.layer); add(`loose:${id}`, `${name}: some layers have nothing to rest on.`, [id], way !== p.way ? { words: 'Stack it another way', go: change(ribs, { ...p, way }) } : undefined); }
+  // Each ring has to overlap the one below it by enough to glue or weld.
+  const need = isMetal(m) ? 6 : 14;
+  if (hollow && p.t < need) add(`ring:${id}`, `${name}: rings this thin are weak and hard to join.`, [id], { words: `Make the wall ${need}mm`, go: change(ribs, { ...p, t: need }) });
+}
 
 // Bent, rolled and folded pieces.
 function bent(item: FormItem, name: string, m: Stuff, add: (key: string, words: string, ids: string[], fix?: Snag['fix']) => void, drawing: Drawing, piece: Drawing['pieces'][number], cuts: ShapeItem[]) {

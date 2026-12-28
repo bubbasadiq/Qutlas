@@ -15,7 +15,8 @@ import { dress, looksFor, smooth, warmed } from './looks';
 import type * as Three from 'three';
 
 export type Handle = { key: string; label: string; value: number; words?: string } | null; // words: shown instead of the number. Left to right, up, and front to back
-export type Mark = { loops: Vec[][]; knob?: { at: Vec; U: Vec; V: Vec } }; // lines round what is being worked on, and a dot to drag it by along its side
+export type Dot = { key: string; label: string; at: Vec; way?: Vec; from?: Vec; on?: boolean }; // from: the dot it is measured from, which it is kept clear of
+export type Mark = { loops: Vec[][]; knob?: { at: Vec; U: Vec; V: Vec }; points?: Dot[] }; // points: dots to drag, one way only or any way. lines round what is being worked on, and a dot to drag it by along its side
 export type Slice = { axis: 0 | 1 | 2; at: number }; // cut through across, up or front to back, at a share of the way along
 export type Touch = { id: string | null; x: number; y: number; at?: Vec; out?: Vec }; // x, y: on screen. at and out: where on the piece, and which way that side looks, as the drawing measures
 export type HandMode = 'move' | 'turn' | 'stretch';
@@ -24,11 +25,12 @@ export type Swinging = { ids: string[]; at: Vec; axis: 0 | 1 | 2; deg: number };
 export type Side3 = 'front' | 'back' | 'side' | 'left' | 'top' | 'under';
 export type View3 = { zoom: (by: number) => void; fit: () => void; photo: () => string; orbit: (dx: number, dy: number) => void; face: (side: Side3 | 'corner', at?: 'now', then?: () => void) => void }; // orbit: in radians
 type Look = { drawing: Drawing; shape: string; picked: string[]; apart: boolean; slice: Slice | null; kernel?: boolean; plain?: boolean; hand?: HandMode | null; basis?: [Vec, Vec, Vec] | null; swing?: Swinging[]; heat?: Record<string, number> | null; skin?: Result['skin']; grid?: boolean; mark?: Mark | null }; // mark: the side of a block being worked on. plain: colours only, no patterns. hand: how the chosen piece is moved by hand, along basis // kernel: here to cut shapes through bars
-type Stage = { show: (look: Look) => void; hold: (axis: number, event: PointerEvent, value: number, change: (value: number) => void, done: () => void) => void; along: (event: PointerEvent, move: (dx: number, dy: number, done: boolean) => void) => void; view: View3; stop: () => void };
+type Stage = { show: (look: Look) => void; hold: (axis: number, event: PointerEvent, value: number, change: (value: number) => void, done: () => void) => void; drag: (event: PointerEvent, dot: HTMLButtonElement, point: Dot, move: (by: Vec, done: boolean) => void) => void; along: (event: PointerEvent, move: (dx: number, dy: number, done: boolean) => void) => void; view: View3; stop: () => void };
 
 // The thing in 3D. Drag it to turn it, pull a size to change it, tap a piece to see what it is.
 // three.js is only fetched when this first appears. Until then, or where a device cannot show 3D, the drawn picture stays up.
-export default function Model3D({ mark, onKnob, drawing, name, shape, picked, apart, slice, plain, hand, basis, swing, heat, skin, view3, handles, grid, away, words, onLook, onPick, onEdit, onMenu, onMoved, onPull, onPulled, children }: Look & {
+export default function Model3D({ mark, onKnob, onPoint, drawing, name, shape, picked, apart, slice, plain, hand, basis, swing, heat, skin, view3, handles, grid, away, words, onLook, onPick, onEdit, onMenu, onMoved, onPull, onPulled, children }: Look & {
+  onPoint?: (key: string, by: Vec, done: boolean) => void;
   onKnob?: (dx: number, dy: number, done: boolean) => void; away?: boolean; words?: (mm: number) => string; onLook?: (round: number, down: number) => void; // away: kept ready behind the flat drawing. onLook: which way it is seen from, as it turns
   view3?: React.RefObject<View3 | null>; onEdit: (piece: string) => void; onMenu: (touch: Touch) => void; onMoved: (moved: Moved) => void;
   name: string; handles: Handle[]; onPick: (piece: string | null, more: boolean, touch?: Touch) => void; onPull: (key: string, value: number) => void; onPulled: () => void; children?: () => React.ReactNode; // children: what to show until 3D is there
@@ -37,6 +39,7 @@ export default function Model3D({ mark, onKnob, drawing, name, shape, picked, ap
   const stage = useRef<Stage | null>(null);
   const pills = useRef<(HTMLButtonElement | null)[]>([]);
   const knob = useRef<HTMLButtonElement | null>(null);
+  const dots = useRef(new Map<string, HTMLButtonElement>());
   const told = useRef<Told>({ onPick, onEdit, onMenu, onMoved, words, onLook });
   const [ready, setReady] = useState(false);
   const [again, setAgain] = useState(0); // set up once more, after the device took its graphics memory back
@@ -53,7 +56,7 @@ export default function Model3D({ mark, onKnob, drawing, name, shape, picked, ap
     const lost = () => { setReady(false); if (again < 8) wait = window.setTimeout(() => setAgain(again + 1), 400); }; // phones do this when you look at another app
     element.addEventListener('webglcontextlost', lost, true);
     Promise.all([import('three'), import('three/examples/jsm/controls/OrbitControls.js'), import('three/examples/jsm/environments/RoomEnvironment.js'), import('three/examples/jsm/controls/TransformControls.js')])
-      .then(([THREE, { OrbitControls }, { RoomEnvironment }, { TransformControls }]) => { if (!gone) { stage.current = setUp(THREE, OrbitControls, RoomEnvironment, element, () => pills.current, TransformControls, told, () => knob.current); if (view3) view3.current = stage.current.view; setReady(true); } })
+      .then(([THREE, { OrbitControls }, { RoomEnvironment }, { TransformControls }]) => { if (!gone) { stage.current = setUp(THREE, OrbitControls, RoomEnvironment, element, () => pills.current, TransformControls, told, () => knob.current, () => dots.current); if (view3) view3.current = stage.current.view; setReady(true); } })
       .catch(() => {}); // no WebGL: the picture stays
     return () => { gone = true; window.clearTimeout(wait); element.removeEventListener('webglcontextlost', lost, true); stage.current?.stop(); stage.current = null; if (view3) view3.current = null; };
   }, [view3, again]);
@@ -64,6 +67,9 @@ export default function Model3D({ mark, onKnob, drawing, name, shape, picked, ap
     <div className={pulling >= 0 ? 'draw-3d is-pulling' : 'draw-3d'}>
       <div ref={holder} className={ready ? 'draw-canvas is-ready' : 'draw-canvas'} role="img" aria-label={`${name} in 3D. Drag to turn it.`} />
       {!ready && children?.()}
+      {ready && mark?.points?.map((point) => <button key={point.key} type="button" className={point.way ? 'draw-dot is-grip' : point.on ? 'draw-dot is-on' : 'draw-dot'} aria-label={point.label} aria-pressed={point.way ? undefined : Boolean(point.on)} ref={(element) => { if (element) dots.current.set(point.key, element); else dots.current.delete(point.key); }}
+        onPointerDown={(event) => { event.preventDefault(); event.stopPropagation(); event.currentTarget.focus({ preventScroll: true }); event.currentTarget.setPointerCapture(event.pointerId); stage.current?.drag(event.nativeEvent, event.currentTarget, point, (by, done) => onPoint?.(point.key, by, done)); }}
+        onKeyDown={(event) => { const way = ({ ArrowLeft: [-1, 0, 0], ArrowRight: [1, 0, 0], ArrowUp: [0, 1, 0], ArrowDown: [0, -1, 0], PageUp: [0, 0, 1], PageDown: [0, 0, -1] } as Record<string, Vec>)[event.key]; if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onPoint?.(point.key, [0, 0, 0], true); } else if (way) { event.preventDefault(); event.stopPropagation(); const n = (event.shiftKey ? 10 : 1) * (way[0] + way[1] + way[2]); onPoint?.(point.key, (point.way ?? way.map(Math.abs)).map((one) => one * n) as Vec, true); } }} />)}
       {ready && mark?.knob && <button type="button" className="draw-knob" aria-label="Drag it along its side" ref={(element) => { knob.current = element; }}
         onPointerDown={(event) => { event.preventDefault(); event.stopPropagation(); event.currentTarget.setPointerCapture(event.pointerId); stage.current?.along(event.nativeEvent, onKnob ?? (() => {})); }}
         onKeyDown={(event) => { const by = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] } as Record<string, [number, number]>)[event.key]; if (by) { event.preventDefault(); event.stopPropagation(); const n = event.shiftKey ? 10 : 1; onKnob?.(by[0] * n, by[1] * n, true); } }} />}
@@ -87,7 +93,7 @@ export default function Model3D({ mark, onKnob, drawing, name, shape, picked, ap
 type Told = { onPick: (piece: string | null, more: boolean, touch?: Touch) => void; onEdit: (piece: string) => void; onMenu: (touch: Touch) => void; onMoved: (moved: Moved) => void; words?: (mm: number) => string; onLook?: (round: number, down: number) => void };
 function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples/jsm/controls/OrbitControls.js').OrbitControls, Room: typeof import('three/examples/jsm/environments/RoomEnvironment.js').RoomEnvironment,
   element: HTMLDivElement, pills: () => (HTMLButtonElement | null)[], Gizmo: typeof import('three/examples/jsm/controls/TransformControls.js').TransformControls,
-  told: React.RefObject<Told>, knob: () => HTMLButtonElement | null): Stage {
+  told: React.RefObject<Told>, knob: () => HTMLButtonElement | null, dots: () => Map<string, HTMLButtonElement>): Stage {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: false });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.toneMapping = THREE.NeutralToneMapping;
@@ -323,6 +329,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
     placePills();
     lines.position.copy(model.position);
     lines.visible = Boolean(last?.mark?.loops.length) && spread < 0.01;
+    for (const point of last?.mark?.points ?? []) { const one = dots().get(point.key); if (one) { const [x, y] = clearOf(point); one.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`; } }
     const dot = knob();
     if (dot && last?.mark?.knob) { const [x, y] = onScreen(knobAt(last.mark.knob.at)); dot.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`; }
     turn.setFromVector3(camera.position);
@@ -354,6 +361,14 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
     lines.geometry.dispose();
     lines.geometry = new THREE.BufferGeometry();
     lines.geometry.setAttribute('position', new THREE.Float32BufferAttribute((mark?.loops ?? []).flatMap((loop) => loop.flatMap((p, i) => { const q = loop[(i + 1) % loop.length]; return [p[0], p[1], -p[2], q[0], q[1], -q[2]]; })), 3));
+  };
+  const clearOf = (point: Dot): number[] => {
+    const at = onScreen(knobAt(point.at));
+    if (!point.from) return at;
+    const mid = onScreen(knobAt(point.from));
+    const [dx, dy] = [at[0] - mid[0], at[1] - mid[1]];
+    const far = Math.hypot(dx, dy);
+    return far >= 30 || far < 0.5 ? at : [mid[0] + (dx / far) * 30, mid[1] + (dy / far) * 30];
   };
   const knobAt = ([x, y, z]: Vec) => new THREE.Vector3(x, y, -z).add(model.position);
   // On a piece of its own the sizes sit just outside it, so its sides are free to touch.
@@ -593,6 +608,32 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
       if (!held) { fit(); if (first) camera.position.setLength(distance); }
       controls.update();
       wake();
+    },
+    // A dot that goes one way follows the hand along that line. One that goes any way slides on whichever upright, level or side plane faces us most.
+    drag(event, dot, point, move) {
+      const at = knobAt(point.at);
+      const seen = camera.position.clone().sub(at).normalize();
+      const line = point.way && new THREE.Vector3(point.way[0], point.way[1], -point.way[2]).normalize();
+      const face = line ? seen.clone().addScaledVector(line, -seen.dot(line)).normalize() : new THREE.Vector3().setComponent([0, 1, 2].reduce((best, k) => (Math.abs(seen.getComponent(k)) > Math.abs(seen.getComponent(best)) ? k : best), 0), 1);
+      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(face, at);
+      const area = element.getBoundingClientRect();
+      const [ox, oy] = onScreen(at.clone());
+      const grab = [event.clientX - area.left - ox, event.clientY - area.top - oy]; // where the hand is from the real place, however far out the dot is shown
+      let by: Vec = [0, 0, 0];
+      const go = (next: PointerEvent) => {
+        if (Math.hypot(next.clientX - event.clientX, next.clientY - event.clientY) < 3 && !by.some(Boolean)) return;
+        ray.setFromCamera(new THREE.Vector2(((next.clientX - area.left - grab[0]) / area.width) * 2 - 1, 1 - ((next.clientY - area.top - grab[1]) / area.height) * 2), camera);
+        const hit = ray.ray.intersectPlane(plane, new THREE.Vector3());
+        if (!hit) return;
+        hit.sub(at);
+        if (line) hit.copy(line.clone().multiplyScalar(hit.dot(line)));
+        by = [hit.x, hit.y, -hit.z];
+        move(by, false);
+      };
+      const end = () => { dot.removeEventListener('pointermove', go); dot.removeEventListener('pointerup', end); dot.removeEventListener('pointercancel', end); move(by, true); };
+      dot.addEventListener('pointermove', go);
+      dot.addEventListener('pointerup', end);
+      dot.addEventListener('pointercancel', end);
     },
     // Along the side it is on: where the line of sight meets that side is where it goes.
     along(event, move) {

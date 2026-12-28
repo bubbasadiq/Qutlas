@@ -1,16 +1,17 @@
 // What a formed piece is: bent bar, rolled or folded sheet, a taper, a turned part or something bought in. Its solids, about its own middle, and what to say on the cut list.
 import { blockParts, type Bit as Cut6 } from './block.ts';
 import { along, bits, blend, coneFlat, flatRoll, folded, formNames, handlePath, rolled, round, spin, wound, volumeOf, type FormName, type Made, type Params, type Side } from './forms.ts';
+import { freeShape, stacked, type Rib, type Stack } from './free.ts';
 import { trayOf, type Face } from './tray.ts';
 import { profileOf, spun, type Profile } from './section.ts';
 import { areaOf, boxOf, type Loop } from './shapes.ts';
 import type { Vec } from './vec.ts';
 
-export type FormShape = { form: FormName; section?: string; roll?: number; p: Params; line?: [number, number][]; runs?: number[]; turns?: number[]; loops?: Loop[]; cuts?: Cut6[]; t: number };
+export type FormShape = { form: FormName; section?: string; roll?: number; p: Params; line?: [number, number][]; runs?: number[]; turns?: number[]; loops?: Loop[]; cuts?: Cut6[]; ribs?: Rib[]; t: number };
 // Either a skin, or an outline pushed along: U and V are the way its two directions run, W the push.
 type Bit = { made: Made } | { loops: Loop[]; at: Vec; U: Vec; V: Vec; W: Vec };
 export type FlatOf = { width: number; height: number; loops?: Loop[]; bends: [number, number, number, number][]; angles?: number[]; sides?: Side[]; faces?: Face[] }; // sides: along a sheet folded one way. faces: every flat part of one folded more than one way
-export type Body = { bits: Bit[]; middle: Vec; span: Vec; mm3: number; words: string; checks: string[]; flat?: FlatOf; thick?: number; length?: number; profile?: Profile; name: string; whole?: boolean; more?: Bit[]; less?: Bit[] }; // more, less: what is raised from a block and cut into it. // whole: its solids are one piece of metal
+export type Body = { bits: Bit[]; middle: Vec; span: Vec; mm3: number; words: string; checks: string[]; flat?: FlatOf; thick?: number; length?: number; profile?: Profile; name: string; whole?: boolean; more?: Bit[]; less?: Bit[]; stack?: Stack; rod?: number }; // stack: the layers it is cut in. // more, less: what is raised from a block and cut into it. // whole: its solids are one piece of metal
 
 const mm = (n: number) => String(Math.round(n * 10) / 10);
 const list = (all: number[]) => { const said = [...new Set(all.map((n) => String(Math.round(n))))]; return said.length > 1 ? `${said.slice(0, -1).join(', ')} and ${said[said.length - 1]}` : said[0]; };
@@ -26,8 +27,8 @@ export const isFold = (turn = 0) => Math.abs(turn) > 0;
 
 const known = new Map<string, Body>();
 export function bodyOf(item: FormShape): Body {
-  const { form, section, roll, p, line, runs, turns, loops, cuts, t } = item;
-  const name = JSON.stringify([form, section, roll, p, line, runs, turns, loops, cuts, form === 'spin' ? 0 : t]);
+  const { form, section, roll, p, line, runs, turns, loops, cuts, ribs, t } = item;
+  const name = JSON.stringify([form, section, roll, p, line, runs, turns, loops, cuts, ribs, form === 'spin' || form === 'free' ? 0 : t]);
   const found = known.get(name);
   if (found) return found;
   const made = build(item);
@@ -40,8 +41,16 @@ export function bodyOf(item: FormShape): Body {
   return body;
 }
 
-function build({ form, section, roll, p, line, runs, turns, loops, cuts }: FormShape): Omit<Body, 'middle' | 'span' | 'name'> {
+function build({ form, section, roll, p, line, runs, turns, loops, cuts, ribs }: FormShape): Omit<Body, 'middle' | 'span' | 'name'> {
   if (form === 'block') { const { base, more, less, mm3, words } = blockParts(p, cuts); return { bits: [base], more, less, mm3, words, checks: [] }; }
+  if (form === 'free') {
+    const { made, hollow } = freeShape(ribs!, p);
+    const about = `${ribs!.length} sections${hollow ? `, hollow, ${mm(p.t)}mm wall${p.base ? ' and floor' : ', open at both ends'}` : ', solid'}`;
+    if (!p.layer) return { bits: [{ made }], mm3: Math.abs(volumeOf(made)), ...(hollow ? { thick: p.t } : {}), words: `freeform, ${about}`, checks: [] };
+    const stack = stacked(made, p.layer, p.way as 0 | 1 | 2, p.rod);
+    const [U, V, W] = [stack.across[0], stack.across[1], stack.way].map((k) => [X, Y, Z][k]);
+    return { bits: stack.layers.map(({ at, loops: cut }): Bit => ({ loops: cut, at: W.map((n) => n * at) as Vec, U, V, W: W.map((n) => n * p.layer) as Vec })), mm3: stack.layers.reduce((sum, one) => sum + across(one.loops) * p.layer, 0), words: `freeform, in layers of ${mm(p.layer)}mm`, checks: [], stack, rod: p.rod };
+  }
   const profile = profileOf(section ?? 'pipe-48.3x2.5')!;
   if (form === 'path' || form === 'ring' || form === 'spiral' || form === 'handle') {
     const own = form === 'handle' ? profileOf(`rod-${p.d}`)! : profile;

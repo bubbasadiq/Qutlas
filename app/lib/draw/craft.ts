@@ -2,12 +2,14 @@
 import { resized } from './block.ts';
 import { bodyOf } from './body.ts';
 import { asItem, itemOf, partRects, setItem, shift, putDown, type NewItem } from './edit.ts';
+import { bestWay, freeShape, freeStarts, stretched, type FreeStart, type Rib } from './free.ts';
 import { bought, formStart, type FormName, type Params } from './forms.ts';
 import { endsOf, fromEnds } from './joints.ts';
 import { ways, type View } from './solid.ts';
 import { outlineIn, worldAt, type BarItem, type Drawing, type Edits, type FormItem, type Item, type ShapeItem } from './job.ts';
 import { fitted, loopsOf, nodesOf, offset, refit, type Node, type Spot } from './outline.ts';
 import { profileOf } from './section.ts';
+import type { Stuff } from './stuff.ts';
 import { areaOf, boxOf, turned, type Loop } from './shapes.ts';
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -16,7 +18,7 @@ type P = [number, number];
 
 // A formed piece with the box round it brought up to date.
 export const settled = <T extends Omit<FormItem, 'id'>>(item: T): T => { const [w, h, t] = bodyOf(item).span; return { ...item, w: Math.max(1, w), h: Math.max(1, h), t: Math.max(0.5, t) }; };
-export const newForm = (form: FormName, view: View, x: number, y: number, z: number, more: Partial<FormItem> = {}): NewItem => settled({ type: 'form', form, view, x: r1(x), y: r1(y), z: r1(z), ...(['path', 'ring', 'spiral'].includes(form) ? { section: 'pipe-48.3x2.5' } : {}), ...(form === 'path' ? { line: [[0, 0], [400, 0], [400, 300]] as P[] } : {}), ...(form === 'fold' ? { runs: [50, 100, 50], turns: [90, 90] } : {}), ...(form === 'spin' ? { loops: [[[0, 0], [1, 0], [1, 0.12], [0.62, 0.3], [0.62, 0.8], [0.85, 1], [0.15, 1], [0.38, 0.8], [0.38, 0.3], [0, 0.12]]] as Loop[] } : {}), w: 1, h: 1, t: 1, ...more, p: { ...formStart[form], ...more.p } });
+export const newForm = (form: FormName, view: View, x: number, y: number, z: number, more: Partial<FormItem> = {}): NewItem => settled({ type: 'form', form, view, x: r1(x), y: r1(y), z: r1(z), ...(['path', 'ring', 'spiral'].includes(form) ? { section: 'pipe-48.3x2.5' } : {}), ...(form === 'path' ? { line: [[0, 0], [400, 0], [400, 300]] as P[] } : {}), ...(form === 'free' ? { ribs: freeStarts.plain.make().ribs } : {}), ...(form === 'fold' ? { runs: [50, 100, 50], turns: [90, 90] } : {}), ...(form === 'spin' ? { loops: [[[0, 0], [1, 0], [1, 0.12], [0.62, 0.3], [0.62, 0.8], [0.85, 1], [0.15, 1], [0.38, 0.8], [0.38, 0.3], [0, 0.12]]] as Loop[] } : {}), w: 1, h: 1, t: 1, ...more, p: { ...formStart[form], ...more.p } });
 export function setForm(edits: Edits, id: string, change: Partial<FormItem>): Edits { const item = itemOf(edits, id); return item?.type === 'form' ? setItem(edits, id, settled({ ...item, ...change })) : edits; }
 // A new line for a bent bar, with the parts of it that did not change staying where they are.
 export function setLine(edits: Edits, id: string, line: P[]): Edits {
@@ -27,6 +29,24 @@ export function setLine(edits: Edits, id: string, line: P[]): Edits {
   const [dx, dy] = turned([b[0] - a[0], b[1] - a[1]], item.turn ?? 0);
   return setItem(edits, id, { ...next, x: r1(item.x + dx), y: r1(item.y + dy) });
 }
+// New sections for a freeform piece, with everything that did not change staying where it is.
+export function setRibs(edits: Edits, id: string, ribs: Rib[], p?: Params): Edits {
+  const item = itemOf(edits, id);
+  if (item?.type !== 'form' || item.form !== 'free' || ribs.length < 2) return edits;
+  const next = settled({ ...item, ribs, p: { ...item.p, ...p } });
+  const [a, b] = [bodyOf(item).middle, bodyOf(next).middle];
+  const [o, to] = [worldAt(item, 0, 0), worldAt(item, b[0] - a[0], b[1] - a[1], b[2] - a[2])];
+  const { across, up, into } = ways[item.view];
+  return setItem(edits, id, { ...next, ...Object.fromEntries((['x', 'y', 'z'] as const).map((key, i) => { const k = [across, up, into][i]; return [key, Math.round((item[key] + to[k] - o[k]) * 100) / 100]; })) });
+}
+// A freeform piece to start from, standing on the floor at x.
+export function newFree(start: FreeStart, x: number, floor: number, sizes?: { across?: number; long?: number }, m?: Stuff): NewItem {
+  const { ribs, p, m: own } = freeStarts[start].make(sizes);
+  const one = newForm('free', 'front', 0, 0, 0, { ribs, p, m: m ?? own }) as Omit<FormItem, 'id'>;
+  return { ...one, x: r1(x + one.w / 2), y: r1(floor + one.h / 2), z: r1(one.t / 2) };
+}
+// Cut in layers of sheet, or back in one piece.
+export const inLayers = (edits: Edits, id: string, t: number): Edits => { const item = itemOf(edits, id); return item?.type === 'form' && item.form === 'free' ? setRibs(edits, id, item.ribs!, t ? { layer: t, way: bestWay(item.ribs!, item.p, t) } : { layer: 0 }) : edits; };
 export const lineOf = (item: FormItem): P[] => { const [mx, my] = bodyOf(item).middle; return (item.line ?? []).map(([x, y]) => { const [a, b] = turned([x - mx, y - my], item.turn ?? 0); return [item.x + a, item.y + b]; }); };
 export const ontoLine = (item: FormItem, [x, y]: P): P => { const [mx, my] = bodyOf(item).middle; const [a, b] = turned([x - item.x, y - item.y], -(item.turn ?? 0)); return [a + mx, b + my]; };
 
@@ -35,6 +55,7 @@ export function grown(item: FormItem, w: number, h: number): FormItem {
   const [kx, ky] = [w / item.w, h / item.h];
   const k = Math.abs(kx - 1) > Math.abs(ky - 1) ? kx : ky;
   const by = (keys: string[], times: number): Params => ({ ...item.p, ...Object.fromEntries(keys.filter((key) => key in item.p).map((key) => [key, Math.max(1, r1(item.p[key] * times))])) });
+  if (item.form === 'free') return settled({ ...item, ribs: stretched(item.ribs!, [kx, ky, 1], freeShape(item.ribs!, { ...item.p, layer: 0 }).frames) });
   if (item.form === 'block') return settled({ ...item, ...resized(item, { w: Math.max(1, r1(w)), h: Math.max(1, r1(h)) }) });
   const own = { path: () => { const deep = profileOf(item.section ?? '')?.h ?? 0; const [sx, sy] = [[w, item.w], [h, item.h]].map(([to, from]) => (from - deep > 5 ? Math.max(0.05, (to - deep) / (from - deep)) : 1)); return { line: item.line!.map(([x, y]): P => [r1(x * sx), r1(y * sy)]) }; }, ring: () => ({ p: by(['d'], k) }), roll: () => ({ p: { ...by(['long'], kx), ...(Math.abs(ky - 1) > 0.001 ? { d: Math.max(5, r1(item.p.d * ky)) } : {}) } }), fold: () => ({ runs: item.runs!.map((run) => Math.max(5, r1(run * k))) }), blend: () => ({ p: { ...by(['w', 'w2'], kx), long: Math.max(5, r1(item.p.long * ky)) } }), spin: () => ({ p: { ...item.p, w: r1(w), h: r1(h) } }) }[item.form as 'path'];
   return settled({ ...item, ...(own ? own() : { p: by(Object.keys(item.p), k) }) });

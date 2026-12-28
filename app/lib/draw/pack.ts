@@ -18,7 +18,7 @@ export function stepsFor(piece: Piece, item?: FormItem): string[] {
   const m = piece.material as Stuff;
   const { flat } = piece;
   const out: string[] = [];
-  if (flat) { if (isTimber(m) && Math.min(flat.width, flat.height) > 250) out.push('Glue up boards'); out.push(cutBy(m, piece.thickness)); } else if (item?.form === 'spin') out.push(isMetal(m) ? 'Turn on a lathe' : 'Turn'); else if (item?.form === 'blend') out.push(piece.thickness ? 'Develop, cut, roll and weld' : 'Mill'); else out.push('Saw to length');
+  if (flat) { if (isTimber(m) && Math.min(flat.width, flat.height) > 250) out.push('Glue up boards'); out.push(cutBy(m, piece.thickness)); } else if (item?.form === 'spin') out.push(isMetal(m) ? 'Turn on a lathe' : 'Turn'); else if (item?.form === 'free') out.push(piece.thickness ? '3D print, or shape and weld' : 'Mill or 3D print'); else if (item?.form === 'blend') out.push(piece.thickness ? 'Develop, cut, roll and weld' : 'Mill'); else out.push('Saw to length');
   const tapped = flat?.holes.some((hole) => hole.kind === 'tapped');
   const sunk = flat?.holes.some((hole) => hole.kind === 'countersunk');
   if (tapped) out.push('Tap');

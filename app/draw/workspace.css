@@ -794,6 +794,17 @@ input.is-ruled { color: #2563b8; font-weight: 700; }
 .draw-block .draw-rows .ask-field > span:first-child { color: var(--ws-text-quiet); font-size: var(--ws-type-s); }
 .draw-block-acts { display: flex; align-items: center; gap: var(--ws-3); margin-left: auto; white-space: nowrap; }
 @media (max-width: 940px) { .draw-block { padding: 10px 12px; } .draw-block-add { flex: 1; } .draw-block-add button { flex: 1; justify-content: center; padding: 0 6px; } }
+/* The sections of a freeform piece: a dot in each, a bigger one for the one in hand, and small square ones to pull its size. */
+.draw-dot { position: absolute; top: 0; left: 0; z-index: 2; width: 16px; height: 16px; padding: 0; border: 2.5px solid var(--ws-accent); border-radius: 50%; background: var(--ws-surface); box-shadow: var(--ws-lift); cursor: move; touch-action: none; }
+.draw-dot::before { content: ""; position: absolute; inset: -14px; border-radius: 50%; }
+.draw-dot.is-on { width: 22px; height: 22px; border: 3px solid var(--ws-surface); background: var(--ws-accent); }
+.draw-dot.is-grip { z-index: 3; width: 14px; height: 14px; border-radius: 3px; border-color: var(--ws-surface); background: var(--ws-on); cursor: grab; }
+.draw-dot:focus-visible { box-shadow: var(--ws-ring); }
+.draw-slide { display: flex; align-items: center; gap: 8px; min-width: 0; height: var(--ws-control); }
+.draw-slide input { flex: 1; min-width: 0; margin: 0; accent-color: var(--ws-on); }
+.draw-slide i { color: var(--ws-text-quiet); font-size: var(--ws-type-s); font-style: normal; }
+.draw-rows .draw-corners { grid-column: 1 / -1; }
+.draw-count { margin: 0; color: var(--ws-text-quiet); font-size: var(--ws-type-s); }
 .draw-knob { position: absolute; top: 0; left: 0; z-index: 2; width: 22px; height: 22px; padding: 0; border: 3px solid var(--ws-surface); border-radius: 50%; background: var(--ws-accent); box-shadow: var(--ws-lift); cursor: move; touch-action: none; }
 .draw-knob::before { content: ""; position: absolute; inset: -14px; border-radius: 50%; }
 .draw-knob:focus-visible { box-shadow: var(--ws-ring); }
