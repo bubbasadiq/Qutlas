@@ -4,11 +4,10 @@ import type { ReactNode } from 'react';
 export type PageAction = { label: string; href: string };
 export type PageSection = { title: string; body: ReactNode };
 
-// Every page outside the shop uses this frame: breadcrumb, title, one line of intro, an optional
-// photo and button, then short sections. Keep intros to one sentence and sections to a few lines.
+// Every page outside the shop uses this frame: breadcrumb, title, an optional photo and button,
+// then short sections. Nothing goes above or under a title, and sections are a few lines.
 export default function Page({
   title, name,
-  intro,
   image,
   imageAlt = '',
   parent,
@@ -18,7 +17,6 @@ export default function Page({
   children,
 }: {
   title: string;
-  intro?: ReactNode;
   image?: string;
   imageAlt?: string;
   parent?: PageAction;
@@ -40,7 +38,6 @@ export default function Page({
       <header className="page-head">
         <div>
           <h1>{title}</h1>
-          {intro && <p className="page-intro">{intro}</p>}
           {(action || secondary) && (
             <div className="page-actions">
               {action && <PageLink className="primary-button" {...action} />}

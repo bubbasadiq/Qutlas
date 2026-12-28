@@ -151,7 +151,7 @@ export default function PlateDemo() {
           </radialGradient>
         </defs>
 
-        <rect x={LEFT + depth + 8} y={TOP + depth + 12} width={w} height={h} rx="12" fill="#2A2A72" opacity="0.13" />
+        <rect x={LEFT + depth + 8} y={TOP + depth + 12} width={w} height={h} rx="12" fill="#000" opacity="0.07" />
         <rect x={LEFT + depth} y={TOP + depth} width={w} height={h} rx="11" fill="#6f7c8c" />
         <rect x={LEFT} y={TOP} width={w} height={h} rx="11" fill="url(#steel)" />
         <rect x={LEFT + 0.75} y={TOP + 0.75} width={w - 1.5} height={h - 1.5} rx="10.5" fill="none" stroke="#fff" strokeOpacity="0.75" strokeWidth="1.5" />
@@ -179,8 +179,8 @@ export default function PlateDemo() {
           onPointerDown={hold}
           onPointerMove={drag} onPointerUp={letGo} onPointerCancel={letGo}>
           <circle cx={LEFT + w} cy={TOP + h} r="40" fill="transparent" />
-          <circle cx={LEFT + w} cy={TOP + h} r="19" fill="#FFA400" />
-          <path d={`M${LEFT + w - 7} ${TOP + h - 7}l14 14m0-9v9h-9M${LEFT + w - 7} ${TOP + h + 2}v-9h9`} fill="none" stroke="#171936" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx={LEFT + w} cy={TOP + h} r="15" fill="#2a2a72" />
+          <path d={`M${LEFT + w - 7} ${TOP + h - 7}l14 14m0-9v9h-9M${LEFT + w - 7} ${TOP + h + 2}v-9h9`} fill="none" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
         </g>
       </svg>
 

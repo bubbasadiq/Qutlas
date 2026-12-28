@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { HeaderCartLink } from './shop/ShopifyCart';
 import { SearchForm } from './shop/SearchForm';
@@ -12,6 +13,8 @@ type MenuName = 'shop' | 'mobile' | null;
 
 export default function SiteHeader({ departments, brands }: { departments: NavDepartment[]; brands: NavBrand[] }) {
   const [openMenu, setOpenMenu] = useState<MenuName>(null);
+  const path = usePathname() ?? '';
+  const here = (href: string) => (path.startsWith(href) ? 'page' as const : undefined);
   const headerRef = useRef<HTMLElement>(null);
   const mobileToggleRef = useRef<HTMLButtonElement>(null);
 
@@ -42,12 +45,12 @@ export default function SiteHeader({ departments, brands }: { departments: NavDe
       <Link className="brand" href="/" aria-label="Qutlas home" onClick={close}><img src="/icon_logo.png" alt="Qutlas" /></Link>
 
       <nav className="desktop-nav" aria-label="Main navigation">
-        <Link href="/draw" onClick={close}>Draw it</Link>
-        <Link href="/materials/steel" onClick={close}>Steel</Link>
-        <Link href="/materials/wood" onClick={close}>Wood</Link>
-        <Link href="/materials/granite" onClick={close}>Granite</Link>
+        <Link href="/draw" aria-current={here('/draw')} onClick={close}>Draw it</Link>
+        <Link href="/materials/steel" aria-current={here('/materials/steel')} onClick={close}>Steel</Link>
+        <Link href="/materials/wood" aria-current={here('/materials/wood')} onClick={close}>Wood</Link>
+        <Link href="/materials/granite" aria-current={here('/materials/granite')} onClick={close}>Granite</Link>
         <div className="nav-group">
-          <button type="button" className="nav-trigger" aria-expanded={openMenu === 'shop'} aria-controls="shop-menu" onClick={() => toggle('shop')}>Shop <span className="dropdown-chevron" aria-hidden="true" /></button>
+          <button type="button" className="nav-trigger" aria-current={here('/shop')} aria-expanded={openMenu === 'shop'} aria-controls="shop-menu" onClick={() => toggle('shop')}>Shop <span className="dropdown-chevron" aria-hidden="true" /></button>
           {openMenu === 'shop' && (
             <div className="nav-mega" id="shop-menu">
               <div className="nav-mega-departments">
@@ -66,7 +69,7 @@ export default function SiteHeader({ departments, brands }: { departments: NavDe
             </div>
           )}
         </div>
-        <Link href="/business" onClick={close}>Trade</Link>
+        <Link href="/business" aria-current={here('/business')} onClick={close}>Trade</Link>
       </nav>
 
       <SearchForm id="header-search" className="header-search" buttonLabel="Search" />

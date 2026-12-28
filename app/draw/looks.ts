@@ -72,7 +72,7 @@ export function looksFor(THREE: typeof Three): Looks {
     return material;
   };
     return {
-    of: (solid, chosen, plain) => { const key = JSON.stringify([solid.material, solid.look, plain, chosen]); let one = made.get(key); if (!one) { one = build(solid.material, solid.look, plain); if (chosen) { const glow = one as Three.MeshStandardMaterial; glow.emissive = new THREE.Color('#ffa400'); glow.emissiveIntensity = 0.32; } made.set(key, one); } return one; },
+    of: (solid, chosen, plain) => { const key = JSON.stringify([solid.material, solid.look, plain, chosen]); let one = made.get(key); if (!one) { one = build(solid.material, solid.look, plain); if (chosen) { const glow = one as Three.MeshStandardMaterial; glow.emissive = new THREE.Color('#3c45c4'); glow.emissiveIntensity = 0.4; } made.set(key, one); } return one; },
     heat: (use) => {
       const step = use === null ? -1 : Math.round(Math.max(0, Math.min(1.2, use)) * 20) / 20;
       const key = `heat${step}`;

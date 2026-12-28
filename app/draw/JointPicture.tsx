@@ -1,6 +1,6 @@
 import type { FixingId } from '../lib/draw/fixings';
 
-// A small cut-through picture of each joint: one piece light, the other dark, and what holds them in amber.
+// A small cut-through picture of each joint: one piece light, the other dark, and what holds them in blue.
 const r = (x: number, y: number, w: number, h: number) => `M${x} ${y}h${w}v${h}h${-w}z`;
 const dot = (x: number, y: number, n = 2.4) => `M${x - n} ${y}a${n} ${n} 0 1 0 ${2 * n} 0a${n} ${n} 0 1 0 ${-2 * n} 0z`;
 type Bits = { a?: string; b?: string; w?: string; l?: string };

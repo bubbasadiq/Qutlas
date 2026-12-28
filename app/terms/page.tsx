@@ -9,8 +9,8 @@ export default function TermsPage() {
   return (
     <Page
       title="Terms of sale"
-      intro="These terms apply to everything you buy on qutlas.com from Ladja Steel Limited."
       sections={[
+        { title: 'Who you buy from', body: <p>Ladja Steel Limited. These terms apply to everything you buy on qutlas.com.</p> },
         { title: 'Prices and payment', body: <p>Prices are in naira and include 7.5% VAT. You pay in full, by card, bank transfer or USSD through Paystack: in the shop when you order, and for anything we make once you accept our quote. Your order is accepted when payment clears.</p> },
         { title: 'Cut to size and made to order', body: <>
           <p>You send us a cut list, a drawing or a description, and we send you a written quote. The price, the specification and the delivery date in the quote are the ones you get. Work starts once you accept it and pay.</p>

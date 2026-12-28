@@ -36,7 +36,7 @@ export default function HoleEditor({ flat, thickness, size, onChange }: { flat: 
   return (
     <div className="draw-holes">
       <div ref={svg} className="draw-holes-plate" onPointerDown={press} onPointerMove={(event) => { if (moving && chosen !== null) { const { x, y } = at(event); move(chosen, snap(x), snap(y)); } }} onPointerUp={() => setMoving(false)} onPointerCancel={() => setMoving(false)}>
-        <Picture box={box} label="The plate, flat. Tap it to add a hole." art={[...flatArt(flat, box, 4), ...(hole ? [{ k: 'circle' as const, x: place.x0 + hole.x * place.scale, y: place.y0 + (flat.height - hole.y) * place.scale, r: (hole.d / 2) * place.scale + 1.4, stroke: '#ffa400', w: 0.9 }] : [])]} />
+        <Picture box={box} label="The plate, flat. Tap it to add a hole." art={[...flatArt(flat, box, 4), ...(hole ? [{ k: 'circle' as const, x: place.x0 + hole.x * place.scale, y: place.y0 + (flat.height - hole.y) * place.scale, r: (hole.d / 2) * place.scale + 1.4, stroke: '#3c45c4', w: 0.9 }] : [])]} />
       </div>
       {hole && chosen !== null ? (
         <div className="draw-holes-row draw-options">

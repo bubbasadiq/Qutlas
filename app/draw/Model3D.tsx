@@ -111,7 +111,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
   sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.radius = 6;
   scene.add(sun, sun.target);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ color: '#2a2a72', opacity: 0.16 }));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ color: '#1d1d1f', opacity: 0.13 }));
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   scene.add(floor);
@@ -126,10 +126,10 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
   const knife = new THREE.Plane();
   renderer.localClippingEnabled = true;
   // Where it is cut you see the inside of each piece, so that side is given one flat colour, like the hatching on a drawing.
-  const inside = new THREE.MeshBasicMaterial({ color: '#ffa400', side: THREE.BackSide, clippingPlanes: [knife] });
+  const inside = new THREE.MeshBasicMaterial({ color: '#3c45c4', side: THREE.BackSide, clippingPlanes: [knife] });
   const looks = looksFor(THREE);
-  const edge = new THREE.LineBasicMaterial({ color: '#2a2a72', transparent: true, opacity: 0.5 });
-  const strong = new THREE.LineBasicMaterial({ color: '#ff8a00' }); // round what is chosen
+  const edge = new THREE.LineBasicMaterial({ color: '#1d1d1f', transparent: true, opacity: 0.4 });
+  const strong = new THREE.LineBasicMaterial({ color: '#3c45c4' }); // round what is chosen
 
   let model = new THREE.Group();
   scene.add(model);
@@ -142,7 +142,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
   // Moving a piece by hand: three arrows, rings or blocks on the middle of what is chosen.
   const grip = new THREE.Object3D();
   const gizmo = new Gizmo(camera, renderer.domElement);
-  gizmo.setColors('#d9472b', '#2b8f57', '#3a5bd0', '#ffa400');
+  gizmo.setColors('#d9472b', '#2b8f57', '#3a5bd0', '#3c45c4');
   gizmo.setSize(window.matchMedia('(pointer: coarse)').matches ? 1.15 : 0.85);
   const rest = new THREE.Matrix4(); // where the grip was when it was taken hold of
   const flip = (p: Three.Vector3): Vec => [p.x, p.y, -p.z];
@@ -166,7 +166,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
   tag.className = 'draw-by';
   tag.hidden = true;
   element.append(tag);
-  const lineUp = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#ff8a00', depthTest: false, transparent: true }));
+  const lineUp = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#3c45c4', depthTest: false, transparent: true }));
   lineUp.renderOrder = 5;
   lineUp.raycast = () => {};
   scene.add(lineUp);
@@ -351,7 +351,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
     return [(to[0] - from[0]) / (radius * 0.05), (to[1] - from[1]) / (radius * 0.05)];
   };
   // Round the side or the hole being worked on.
-  const lines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#ff8a00', depthTest: false, transparent: true }));
+  const lines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#3c45c4', depthTest: false, transparent: true }));
   lines.renderOrder = 4;
   lines.raycast = () => {};
   scene.add(lines);
