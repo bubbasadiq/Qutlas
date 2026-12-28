@@ -60,13 +60,13 @@ function insideOf({ points: P, triangles: T }: Mesh, [x, y, z]: Vec): boolean {
   return hits % 2 === 1;
 }
 
-export function lumpOf({ drawing, load }: { drawing: Drawing; load: Load }): Result {
+export function lumpOf({ drawing, load }: { drawing: Drawing; load: Load }, cells = 1000): Result {
   const none = (why: string): Result => ({ use: {}, worst: null, sag: 0, sagOk: true, most: 0, tips: false, why });
   if (load.held === 'floor' && load.life && !['often', 'knock'].includes(load.life)) return none('Shaken like this, it would walk across the floor. Bolt it down.');
   const whole = joined(drawing);
   if (!whole) return none('This shape could not be worked out.');
   const points = whole.points.map((n, i) => (i % 3 === 2 ? -n : n)); // the drawing measures depth going away
-  const filled = fill({ points, triangles: whole.triangles }, 1000);
+  const filled = fill({ points, triangles: whole.triangles }, cells);
   if (!filled) return none('This shape could not be worked out.');
   // Which piece each small block belongs to, where there is more than one.
   const pieces = drawing.solids.filter((one) => one.material !== 'panel').map((one) => ({ id: one.part ?? one.piece ?? '', material: one.material as Stuff, mesh: carved(one) }));
@@ -159,7 +159,7 @@ export function lumpOf({ drawing, load }: { drawing: Drawing; load: Load }): Res
       fixed.set(stuck);
       for (const d of holding) fixed[d] = 1;
       solve = solver(body, fixed);
-      const now = solve(both, x, 1e-3);
+      const now = solve(both, x, 1e-2);
       if (!now) return none('Part of this can move freely. Hold it by more of its sides.');
       x = now;
       const back = pushOn(now, both);
@@ -300,11 +300,14 @@ export function lumpOf({ drawing, load }: { drawing: Drawing; load: Load }): Res
 // Thick enough for its load. Each block that works too hard grows the way that helps most: along the push, or its thinnest way if it is pushed end on.
 export function sturdier({ model, sizes, edits, load }: { model: string; sizes: Sizes; edits: Edits; load: Load }): { sizes: Sizes; edits: Edits; result: Result; done: boolean; changed: string[] } {
   let next = edits;
-  const work = () => lumpOf({ drawing: draw(findModel(model)!, sizes, 1, undefined, next), load });
+  // Looked for with bigger blocks, which is quick, then made sure of with the usual ones.
+  let cells = 350;
+  const work = () => lumpOf({ drawing: draw(findModel(model)!, sizes, 1, undefined, next), load }, cells);
   let result = work();
   let changed = false;
-  for (let go = 0; go < 5; go += 1) {
-    const good = !result.why && result.most >= load.kg * 0.999;
+  for (let go = 0; go < 8; go += 1) {
+    let good = !result.why && result.most >= load.kg * 0.999;
+    if (cells < 1000 && (good || go === 5 || result.why)) { cells = 1000; result = work(); good = !result.why && result.most >= load.kg * 0.999; }
     if (good || result.why || !result.worst) return { sizes, edits: next, result, done: good, changed: changed ? ['block'] : [] };
     const ids = Object.entries(result.use).filter(([id, use]) => id !== 'wall' && use > 0.8 * Math.min(1, result.worst!.use)).map(([id]) => id);
     const before = next;
