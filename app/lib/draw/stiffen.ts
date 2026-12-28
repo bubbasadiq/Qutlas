@@ -1,5 +1,7 @@
 // Makes a design strong enough for its load by going up one size at a time, only where it is working too hard.
 import { asSection, sectionOf } from './craft.ts';
+import { fitted } from './holding.ts';
+import { put } from './more.ts';
 import { asItem, itemOf, setItem, setMove, tubeSizes } from './edit.ts';
 import { loadOf, type Load, type Result } from './load.ts';
 import { draw, findModel, settle, type Drawing, type Edits, type Item, type Model, type Sizes } from './models.ts';
@@ -21,8 +23,20 @@ export function stiffen(model: Model, sizes: Sizes, edits: Edits, load: Load): {
     if (result.why || !result.worst) break;
     const over = Object.entries(result.use).filter(([, n]) => n > 1).map(([id]) => id);
     if (!over.length && (result.sagOk || result.most >= load.kg)) return { sizes: s, edits: e, result, done: true, changed: [...changed] };
+    // A joint that is overworked gets a bigger weld or bolt, or more of them.
+    let joined = false;
+    for (const id of over) {
+      const fix = id.startsWith('joint:') ? e.more?.joints?.[id.slice(6).replace(/\/back$/, '')] : undefined;
+      const next = fix && fitted(drawing, fix, result.pulls, 0.95);
+      if (!next) continue;
+      e = put(e, 'joints', id.slice(6).replace(/\/back$/, ''), next);
+      changed.add(`joint:${next.how}`);
+      joined = true;
+    }
+    if (joined) { drawing = draw(model, s, 1, undefined, e); result = loadOf(drawing, load); continue; }
+    if (over.length && over.every((id) => id.startsWith('joint:'))) break;
     // Too bendy rather than too weak: the bars doing the most go up.
-    const ids = over.length ? over : Object.entries(result.use).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([id]) => id);
+    const ids = over.length ? over.filter((id) => !id.startsWith('joint:')) : Object.entries(result.use).filter(([id]) => !id.startsWith('joint:')).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([id]) => id);
     let moved = false;
     // Sheet that bends is as strong as the square of its thickness and as stiff as the cube, so it can go straight to about the right one.
     const thicker = (list: number[], t: number, use: number) => { const want = t * Math.max(Math.sqrt(use), result.sagOk ? 1 : Math.cbrt(load.kg / Math.max(result.most, load.kg / 60))) * 0.97; return list.find((n) => n > t + 0.01 && n >= want) ?? list.filter((n) => n > t + 0.01).pop(); };

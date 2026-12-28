@@ -449,5 +449,5 @@ export function draw(model: Model, sizes: Sizes, units: number, holes?: Hole[], 
   const bare = build();
   // Joints are worked out from the pieces as drawn, then the pieces are made again with the joints cut in them.
   const joints = edits?.more?.joints;
-  return joints && Object.keys(joints).length ? { ...build(planJoints(bare, joints)), bare: bare.solids, loose: bare.loose } : bare;
+  return joints && Object.keys(joints).length ? { ...build(planJoints(bare, joints)), bare: bare.solids, loose: bare.loose, joints } : bare;
 }

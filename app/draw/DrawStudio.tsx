@@ -58,7 +58,7 @@ import Num, { UnitContext } from './Num';
 import { canShape } from './Nodes';
 import { fromSvg } from './svg';
 import { Block, History, Names, Rules, Steps, Swings, Weighing } from './Windows';
-import { fixings } from '../lib/draw/fixings';
+import { fixings, type FixingId } from '../lib/draw/fixings';
 import JoinPieces, { AllJoints } from './Join';
 import { follow, grown, newForm, ownShape, setForm } from '../lib/draw/craft';
 import { apart as apartIn, fromDxf } from '../lib/draw/dxf';
@@ -583,7 +583,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
     const from = spec;
     const made = await askKernel('stiffen', { model: model.id, sizes: spec.sizes, edits: spec.edits ?? {}, load }).finally(() => setFixing(false));
     if (!made || latest.current !== from) return; // changed by hand while it was being worked out
-    const said = made.changed.map((one) => (one === 'tube' ? 'the tube' : one === 'thickness' ? 'the thickness' : one === 'rails' ? 'more cross rails' : one.toLowerCase())).join(', ');
+    const said = made.changed.map((one) => (one.startsWith('joint:') ? `the ${fixings[one.slice(6) as FixingId].name.toLowerCase()}` : one === 'tube' ? 'the tube' : one === 'thickness' ? 'the thickness' : one === 'rails' ? 'more cross rails' : one.toLowerCase())).join(', ');
     if (!made.changed.length) { tell('There is no bigger size to go to. Make it shorter, or add something under it.'); return; }
     setSpec({ ...spec, sizes: made.sizes, edits: hasEdits(made.edits) ? made.edits : undefined }, true, 'Made it stronger');
     tell(made.done ? `Changed ${said}.` : `Changed ${said}. It still needs ${made.changed.every((one) => one === 'thickness') || drawing.parts.every((part) => part.kind === 'board' || part.kind === 'form') ? 'to be shorter, or folded along an edge' : 'a leg or a brace'}.`);
@@ -892,7 +892,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
       {window_ === 'rules' && <Rules drawing={drawing} edits={spec.edits ?? {}} broken={broken} change={(edits, did) => setEdits(edits, true, did)} onClose={() => setWindow('')} />}
       {window_ === 'sheet' && <Block edits={spec.edits ?? {}} change={(edits, did) => setEdits(edits, true, did)} onClose={() => setWindow('')} />}
       {window_ === 'joints' && <AllJoints drawing={drawing} edits={spec.edits ?? {}} change={(edits, did) => setEdits(edits, true, did)} onOpen={openJoint} onClose={() => setWindow('')} />}
-      {window_ === 'fix' && <JoinPieces key={joint ?? here.join()} drawing={drawing} edits={spec.edits ?? {}} ids={here} start={joint} change={(edits, did) => setEdits(edits, true, did)} onClose={() => setWindow('')} />}
+      {window_ === 'fix' && <JoinPieces key={joint ?? here.join()} drawing={drawing} edits={spec.edits ?? {}} ids={here} start={joint} pulls={load ? loaded?.pulls : undefined} change={(edits, did) => setEdits(edits, true, did)} onClose={() => setWindow('')} />}
       {window_ === 'about' && <Weighing drawing={drawing} ids={here} units={spec.units} onClose={() => setWindow('')} />}
       {window_ === 'steps' && <Steps drawing={drawing} edits={spec.edits ?? {}} change={(edits, did) => setEdits(edits, true, did)} onClose={() => setWindow('')} />}
       {menu && <RightMenu x={menu.x} y={menu.y} title={here.length === 1 ? drawing.parts.find((part) => part.id === here[0])?.label ?? '' : here.length ? `${here.length} pieces` : ''} list={menu.dim ? dimOff : short} onPick={run} onMore={() => { setMenu(null); setBar({}); }} onClose={closeMenu} />}

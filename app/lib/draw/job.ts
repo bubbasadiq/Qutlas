@@ -5,6 +5,7 @@ import { canEase } from './ease.ts';
 import { sections, sheetGauges, type LengthLine, type SheetLine } from '../steel.ts';
 import { bodyOf, type Body } from './body.ts';
 import { blend, bought, formNames, saddle, skin, type FormName, type Params } from './forms.ts';
+import type { Fix } from './more.ts';
 import { fromEnds, partLines, solveJoints, type Joint } from './joints.ts';
 import type { Charge, Joined, Plan, Work } from './joinery.ts';
 import { sayLook, type More } from './more.ts';
@@ -33,7 +34,7 @@ export type Piece = {
   extra?: 'in' | 'out'; // bought for a joint: part of its price, or for the customer to buy
   open?: number; // how much of it is holes, from 0 to 1, once a pattern is cut in it
 };
-export type Drawing = { solids: Solid[]; pieces: Piece[]; checks: string[]; engineer: string; span: Vec; parts: Part[]; loose: string[]; missed: string[]; bare?: Solid[]; fixed?: Solid[]; joined?: Joined[]; charge?: Charge }; // missed: cut-outs with nothing under them. fixed: welds, bolts and pins, drawn where they go. bare: the pieces before any joint was cut in them
+export type Drawing = { solids: Solid[]; pieces: Piece[]; checks: string[]; engineer: string; span: Vec; parts: Part[]; loose: string[]; missed: string[]; bare?: Solid[]; fixed?: Solid[]; joined?: Joined[]; charge?: Charge; joints?: Record<string, Fix> }; // missed: cut-outs with nothing under them. fixed: welds, bolts and pins, drawn where they go. bare: the pieces before any joint was cut in them
 
 // Something added by hand. x and y are its middle as seen in its view, z is how far in. All in mm.
 type Placed = { id: string; view: View; x: number; y: number; z: number; turn?: number; tilt?: [number, number]; like?: string }; // tilt: turned about its own across and up. like: a copy that follows the others with this name
