@@ -3,23 +3,36 @@
 import { useEffect, useState } from 'react';
 import type { Held, Load, Result, Way } from '../lib/draw/load';
 import type { Drawing } from '../lib/draw/models';
+import { platesIn } from '../lib/draw/plates';
 import { shownIn } from '../lib/draw/sums';
 import { Field } from '../request/parts';
 import { askKernel } from './ask-kernel';
 import Icon from './Icon';
-import { weightOf } from './Materials';
+import { weightOf as plainWeight } from './Materials';
 import Num, { useUnit } from './Num';
 import { useNarrow } from './panels';
 
 const ways: Record<Way, string> = { down: 'Down', side: 'Sideways', front: 'From the front' };
-const held: Record<Held, string> = { floor: 'Standing on the floor', bolted: 'Bolted to the floor', back: 'The wall behind', left: 'Its left side', right: 'Its right side', sides: 'Both sides' };
+const held: Record<Held, string> = { floor: 'Standing on the floor', bolted: 'Bolted to the floor', back: 'The wall behind', left: 'Its left side', right: 'Its right side', sides: 'Both sides', holes: 'Its holes' };
+const nameIn = (drawing: Drawing, id?: string) => drawing.parts.find((part) => part.id === id)?.label ?? drawing.solids.find((solid) => solid.piece === id)?.label ?? 'A piece';
+const places = { edge: 'Its far edge', bore: 'Its biggest hole' };
 // Where each kind of thing is usually held, so the first answer is a fair one.
-export const usualLoad = (model: string, kg?: number): Load => ({ kg: kg || (model === 'tank' ? 1000 : 100), ids: [], way: model === 'railing' ? 'front' : 'down', held: ({ railing: 'bolted', gate: 'left', guard: 'sides', frame: 'sides', tank: 'bolted', solar: 'bolted' } as Record<string, Held>)[model] ?? 'floor' });
+export const usualLoad = (model: string, drawing: Drawing, kg?: number): Load => {
+  const { sheet, holes, thin } = platesIn(drawing);
+  const bars = drawing.parts.some((part) => part.kind === 'tube' || part.kind === 'slant');
+  const base: Load = { kg: kg || (model === 'tank' ? 1000 : sheet && !bars && !(thin !== null && holes > 2) ? (model !== 'bracket' && drawing.pieces.reduce((sum, piece) => sum + piece.kg, 0) < 3 ? 5 : 20) : 100), ids: [], way: model === 'railing' ? 'front' : 'down', held: ({ railing: 'bolted', gate: 'left', guard: 'sides', frame: 'sides', tank: 'bolted', solar: 'bolted', bracket: 'back', channel: 'sides' } as Record<string, Held>)[model] ?? 'floor' };
+  if (model === 'bracket') return { ...base, on: 'edge' };
+  // One flat plate: a flange is held by its bolts and pushed at its bore. Anything else sticks out from a wall.
+  if (thin !== null) return holes > 2 ? { ...base, way: (['side', 'down', 'front'] as const)[thin], held: 'holes', on: 'bore' } : { ...base, held: 'left', on: 'edge' };
+  return base;
+};
+const weightOf = (kg: number) => plainWeight(kg).replace(/\.0(?=\D|$)/, '');
+const flatOut = (result: Result) => result.most >= 100000; // it lies on what holds it
 const round = (n: number) => (n >= 1000 ? Math.floor(n / 50) * 50 : n >= 100 ? Math.floor(n / 10) * 10 : n >= 20 ? Math.floor(n / 5) * 5 : Math.floor(n));
-export const saysLoad = (drawing: Drawing, load: Load, result: Result) => `${weightOf(load.kg)} ${ways[load.way].toLowerCase()}, held by ${held[load.held].toLowerCase()}: ${result.why ?? `takes about ${weightOf(round(result.most))}. ${drawing.parts.find((part) => part.id === result.worst?.id)?.label ?? 'A bar'} works hardest, ${Math.round((result.worst?.use ?? 0) * 100)}%. Moves ${Math.round(result.sag * 10) / 10}mm.`}`;
+export const saysLoad = (drawing: Drawing, load: Load, result: Result) => `${weightOf(load.kg)} ${ways[load.way].toLowerCase()}${load.on ? ` on ${places[load.on].toLowerCase()}` : ''}, held by ${held[load.held].toLowerCase()}: ${result.why ?? (flatOut(result) ? 'it lies flat, so nothing bends.' : `takes about ${weightOf(round(result.most))}. ${nameIn(drawing, result.worst?.id)} works hardest, ${Math.round((result.worst?.use ?? 0) * 100)}%. Moves ${Math.round(result.sag * 10) / 10}mm.${result.buckles ? ' Its sheet would buckle first.' : ''}`)}`;
 
 // A load on the design, and what it does. The 3D view is coloured by how hard each piece works.
-export default function Strength({ drawing, load, picked, onLoad, onResult, onFix, onClose }: { drawing: Drawing; load: Load; picked: string[]; onLoad: (load: Load) => void; onResult: (result: Result | null) => void; onFix: () => void; onClose: () => void }) {
+export default function Strength({ drawing, load, picked, onLoad, onResult, fixing, onFix, onClose }: { drawing: Drawing; load: Load; picked: string[]; onLoad: (load: Load) => void; onResult: (result: Result | null) => void; fixing: boolean; onFix: () => void; onClose: () => void }) {
   const unit = useUnit();
   const narrow = useNarrow();
   const [open, setOpen] = useState(false); // on a phone the load is one line until it is being changed
@@ -32,7 +45,8 @@ export default function Strength({ drawing, load, picked, onLoad, onResult, onFi
   const result = found?.drawing === drawing && found.load === load ? found.result : null;
   const now = result ?? found?.result;
   const enough = now && !now.why && now.most >= load.kg * 0.999;
-  const label = (id: string) => drawing.parts.find((part) => part.id === id)?.label ?? '';
+  const label = (id: string) => nameIn(drawing, id);
+  const { sheet, holes } = platesIn(drawing);
   const on = load.ids.filter((id) => drawing.parts.some((part) => part.id === id));
   return (
     <section className="draw-strength" aria-label="Load">
@@ -40,14 +54,14 @@ export default function Strength({ drawing, load, picked, onLoad, onResult, onFi
       {(!narrow || open) && <div className="draw-rows">
         <Num label="Weight" unit="kg" value={load.kg} least={1} most={100000} onChange={(kg) => onLoad({ ...load, kg: Math.round(kg) })} />
         <Field label="Pushed"><select value={load.way} onChange={(event) => onLoad({ ...load, way: event.target.value as Way })}>{(Object.keys(ways) as Way[]).map((one) => <option key={one} value={one}>{ways[one]}</option>)}</select></Field>
-        <Field label="Held by"><select value={load.held} onChange={(event) => onLoad({ ...load, held: event.target.value as Held })}>{(Object.keys(held) as Held[]).map((one) => <option key={one} value={one}>{held[one]}</option>)}</select></Field>
-        <Field label="Resting on"><select value={on.length ? 'chosen' : 'top'} onChange={(event) => { if (event.target.value === 'top') onLoad({ ...load, ids: [] }); else if (event.target.value === 'picked') onLoad({ ...load, ids: picked }); }}><option value="top">Its top</option>{on.length > 0 && <option value="chosen">{on.length === 1 ? label(on[0]) : `${on.length} pieces`}</option>}{picked.length > 0 && picked.join() !== on.join() ? <option value="picked">What I have chosen</option> : null}</select></Field>
+        <Field label="Held by"><select value={load.held} onChange={(event) => onLoad({ ...load, held: event.target.value as Held })}>{(Object.keys(held) as Held[]).filter((one) => one !== 'holes' || holes > 0 || load.held === 'holes').map((one) => <option key={one} value={one}>{held[one]}</option>)}</select></Field>
+        <Field label="Resting on"><select value={on.length ? 'chosen' : load.on ?? 'top'} onChange={(event) => { const to = event.target.value; if (to === 'top' || to === 'edge' || to === 'bore') onLoad({ ...load, ids: [], on: to === 'top' ? undefined : to }); else if (to === 'picked') onLoad({ ...load, ids: picked, on: undefined }); }}><option value="top">Its top</option>{(sheet || load.on === 'edge') && <option value="edge">{places.edge}</option>}{(holes > 0 || load.on === 'bore') && <option value="bore">{places.bore}</option>}{on.length > 0 && <option value="chosen">{on.length === 1 ? label(on[0]) : `${on.length} pieces`}</option>}{picked.length > 0 && picked.join() !== on.join() ? <option value="picked">What I have chosen</option> : null}</select></Field>
       </div>}
       {now && <div className={result ? 'draw-verdict' : 'draw-verdict is-old'} role="status">
-        {now.why ? <p>{now.why}</p> : <>
-          <p className={enough ? undefined : 'is-over'}><strong>{enough ? `Takes about ${weightOf(round(now.most))}` : `Only takes about ${weightOf(round(now.most))}`}</strong>{now.worst && <>{label(now.worst.id)} works hardest, {Math.round(now.worst.use * 100)}%. Moves {shownIn(Math.round(now.sag * 10) / 10, unit)} {unit}.</>}{now.tips && ' It tips over.'}</p>
+        {now.why ? <p>{now.why}</p> : flatOut(now) ? <p>It lies flat, so nothing bends.</p> : <>
+          <p className={enough ? undefined : 'is-over'}><strong>{enough ? `Takes about ${weightOf(round(now.most))}` : `Only takes about ${weightOf(round(now.most))}`}</strong>{now.worst && <>{label(now.worst.id)} works hardest, {Math.round(now.worst.use * 100)}%. Moves {shownIn(Math.round(now.sag * 10) / 10, unit)} {unit}{!now.sagOk && !(now.worst.use > 1) ? ', which is too far' : ''}.{now.buckles && ' Its sheet would buckle first.'}</>}{now.tips && ' It tips over.'}</p>
           <span className="draw-scale" aria-hidden="true"><i>0</i><i>All it should take</i></span>
-          {!enough && <button type="button" className="primary-button" onClick={onFix}>Make it strong enough</button>}
+          {!enough && <button type="button" className="primary-button" disabled={fixing} onClick={onFix}>{fixing ? 'Working it out' : 'Make it strong enough'}</button>}
         </>}
       </div>}
     </section>

@@ -149,13 +149,55 @@ test('a frame of two posts and a beam works as the textbook says', () => {
   assert.equal(got.tips, false);
 });
 test('what cannot stand is said, and what is weak is made strong enough', () => {
-  assert.match(loadOf(drawn(of(plate())), { kg: 10, ids: [], way: 'down', held: 'floor' }).why, /no bars/);
+  assert.match(loadOf(drawn(of(newForm('roll', 'front', 300, 300, 20))), { kg: 10, ids: [], way: 'down', held: 'floor' }).why, /There are none here/);
   assert.match(loadOf(draw(findModel('railing'), startSizes(findModel('railing')), 1), { kg: 75, ids: [], way: 'front', held: 'floor' }).why, /falls over/);
   for (const [id, kg, way, held] of [['table', 400, 'down', 'floor'], ['rack', 2000, 'down', 'floor'], ['frame', 200, 'down', 'left'], ['railing', 300, 'front', 'bolted']]) {
     const model = findModel(id);
     const made = stiffen(model, startSizes(model), {}, { kg, ids: [], way, held });
     assert.ok(made.done && made.result.most >= kg, `${id} ${made.result.most}`);
   }
+});
+
+// ---- plates and folded sheet, against textbook sums and a solid model of the same part worked out by a separate program
+const bracket = (o = {}) => { const model = findModel('bracket'); return draw(model, { ...startSizes(model), holes: 0, ...o }, 1); };
+test('a bracket bends as the textbook says', () => {
+  const got = loadOf(bracket(), { kg: 20, ids: [], way: 'down', held: 'back', on: 'edge' });
+  const [F, L, I] = [20 * 9.81, 200 - 7.5, (50 * 5 ** 3) / 12];
+  near(got.sag, (F * L ** 3) / (3 * E * I), 0.05);
+  near(got.worst.use * 140, (F * L * 2.5) / I, 0.05);
+});
+test('a plate with a hole in it, stuck out from a wall, matches a solid model', () => {
+  const got = loadOf(drawn(of(plate({ view: 'top', x: 150, y: 100, z: 3, w: 300, h: 200, t: 6 }), hole({ view: 'top', x: 100, y: 100, z: 3, w: 60, h: 60, t: 6 }))), { kg: 40, ids: [], way: 'down', held: 'left', on: 'edge' });
+  near(got.sag, 5.33, 0.04); // solid model
+  near(got.worst.use * 140, 131, 0.08); // at the edge of the hole
+});
+test('a folded channel matches a solid model', () => {
+  const got = loadOf(drawn(of(newForm('fold', 'front', 300, 300, 200, { runs: [40, 80, 40], turns: [90, 90], p: { long: 300, t: 4 } }))), { kg: 300, ids: ['+1'], way: 'down', held: 'back' });
+  near(got.sag, 1.081, 0.09);
+});
+test('a sheet stood on its edge buckles when Euler says', () => {
+  const got = loadOf(drawn(of(plate({ x: 300, y: 500, z: 1.5, w: 400, h: 1000, t: 3 }))), { kg: 20, ids: [], way: 'down', held: 'bolted', on: 'edge' });
+  near(got.most, (Math.PI ** 2 * E * 400 * 27) / 12 / 4 / 1000 ** 2 / 2 / 9.81, 0.07);
+  assert.ok(got.buckles);
+});
+test('every ready design made of sheet can be loaded, and coloured from place to place', () => {
+  for (const kit of kits) {
+    const { sizes, edits } = kitEdits(kit);
+    const got = loadOf(draw(own, sizes, 1, undefined, edits), { kg: 5, ids: [], way: 'down', held: 'floor' });
+    assert.equal(got.why, undefined, kit.id);
+    assert.ok(got.most > 5 || kit.id === 'stand', `${kit.id} ${got.most}`);
+    for (const one of got.skin ?? []) assert.ok(one.at.length === one.use.length * 3 && one.use.every((n) => n >= 0 && n < 50), kit.id);
+  }
+});
+test('a plate is made thick enough, whether folded, flat or ready made', () => {
+  const model = findModel('bracket');
+  const one = stiffen(model, startSizes(model), {}, { kg: 40, ids: [], way: 'down', held: 'back', on: 'edge' });
+  assert.ok(one.sizes.thickness > startSizes(model).thickness && one.changed.includes('thickness'));
+  const shelf = of(plate({ view: 'top', x: 150, y: 100, z: 1.5, w: 300, h: 200, t: 3 }));
+  const two = stiffen(own, startSizes(own), shelf, { kg: 40, ids: [], way: 'down', held: 'left', on: 'edge' });
+  assert.ok(two.done && two.result.most >= 40 && two.edits.items[0].t < 12, JSON.stringify(two.edits.items[0].t));
+  const three = stiffen(own, startSizes(own), of(newForm('fold', 'front', 300, 300, 200, { runs: [40, 80, 40], turns: [90, 90], p: { long: 300, t: 1.5 } })), { kg: 200, ids: ['+1'], way: 'down', held: 'back' });
+  assert.ok(three.done && three.edits.items[0].p.t > 1.5);
 });
 
 // ---- what is handed over

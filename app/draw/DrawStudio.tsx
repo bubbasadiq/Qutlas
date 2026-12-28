@@ -35,7 +35,6 @@ import { CutList, Sizes, ToFix, type Alert } from './Ready';
 import Strength, { saysLoad, usualLoad } from './Strength';
 import { loadOf, type Load, type Result } from '../lib/draw/load';
 import { snagsOf, type Snag } from '../lib/draw/making';
-import { stiffen } from '../lib/draw/stiffen';
 import { kitEdits, kits, sayVar, type Kit as Ready } from '../lib/draw/kits';
 import { packOf } from '../lib/draw/pack';
 import HoleEditor from './HoleEditor';
@@ -126,6 +125,7 @@ function arrive(text: string): Arrival {
 }
 const addressNow = () => (typeof window === 'undefined' ? '' : (/part=|live=/.test(window.location.hash) ? window.location.hash : window.location.search).slice(1));
 
+const cold: Record<string, number> = {}; // a load is on, and nothing is known yet
 export default function DrawStudio() {
   const params = useSearchParams();
   const [brief] = useState(() => params.get('brief') ?? '');
@@ -393,6 +393,9 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   const [plain, setPlain] = useState(false);
   const [load, setLoad] = useState<Load | null>(null);
   const [loaded, setLoaded] = useState<Result | null>(null);
+  const [fixing, setFixing] = useState(false);
+  const latest = useRef(spec);
+  useEffect(() => { latest.current = spec; });
   const [swinging, setSwinging] = useState(false);
   const [angles, setAngles] = useState<Record<string, number>>({});
   const [next, setNext] = useState<string | null>(null); // the first of two letters
@@ -474,7 +477,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
     (snags ?? []).slice(0, 8).map(({ words, ids, fix }) => ({ words, ids, ...(fix ? { fix: { words: fix.words, go: () => setSpec({ ...spec, edits: fix.go(spec.edits ?? {}) }, true, fix.words) } } : {}) })),
     weak ? [{ words: `Too weak for ${spec.load}kg. Make it shorter, or use a bigger section.` }] : [],
     noRoom ? [{ words: 'This device has no room to save it. Save it as a file.' }] : []);
-  const facts = nothing ? [] : [`About ${weightOf(weight)}${spec.units > 1 ? ' each' : ''}.`, ...(strength && !weak ? [`Estimated load ${strengthWords(strength).split('. ')[0].replace('Holds about ', '')}.`] : []), ...(widest ? [`Widest opening: ${widest.d}mm.`] : []), ...factsOf(drawing).filter((check) => !(widest && check.startsWith('Clear gap')))];
+  const facts = nothing ? [] : [`About ${weightOf(weight)}${spec.units > 1 ? ' each' : ''}.`, ...(strength && !weak && !load ? [`Estimated load ${strengthWords(strength).split('. ')[0].replace('Holds about ', '')}.`] : []), ...(widest ? [`Widest opening: ${widest.d}mm.`] : []), ...factsOf(drawing).filter((check) => !(widest && check.startsWith('Clear gap')))];
   const checks = nothing ? [] : checksFor(drawing, { used: used.filter((id): id is Stuff => id !== 'panel'), own, changed: byHand || other, load: spec.load, holds: strength?.kg, widest: widest?.d }).concat((snags ?? []).map((one) => one.words), load && loaded ? [`Load worked out: ${saysLoad(drawing, load, loaded)} An estimate.`] : []); // for the workshop, with the order
   const here = picked.filter((id) => drawing.parts.some((part) => part.id === id) || itemOf(spec.edits ?? {}, id));
   // Hidden pieces are still made and counted. They are only out of the way.
@@ -574,18 +577,21 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
     setSpec({ ...spec, edits: next }, true, 'Made it easy to make');
     tell(left.length ? `${left.length} ${left.length === 1 ? 'thing needs' : 'things need'} you to choose.` : 'It can all be made now.');
   };
-  const strengthen = () => {
-    if (!load) return;
-    const made = stiffen(model, spec.sizes, spec.edits ?? {}, load);
-    const said = made.changed.map((one) => (one === 'tube' ? 'the tube' : one === 'rails' ? 'more cross rails' : one.toLowerCase())).join(', ');
-    if (!made.changed.length) { tell('There is no bigger size to go to. Make it shorter, or add a leg or a brace.'); return; }
+  const strengthen = async () => {
+    if (!load || fixing) return;
+    setFixing(true);
+    const from = spec;
+    const made = await askKernel('stiffen', { model: model.id, sizes: spec.sizes, edits: spec.edits ?? {}, load }).finally(() => setFixing(false));
+    if (!made || latest.current !== from) return; // changed by hand while it was being worked out
+    const said = made.changed.map((one) => (one === 'tube' ? 'the tube' : one === 'thickness' ? 'the thickness' : one === 'rails' ? 'more cross rails' : one.toLowerCase())).join(', ');
+    if (!made.changed.length) { tell('There is no bigger size to go to. Make it shorter, or add something under it.'); return; }
     setSpec({ ...spec, sizes: made.sizes, edits: hasEdits(made.edits) ? made.edits : undefined }, true, 'Made it stronger');
-    tell(made.done ? `Changed ${said}.` : `Changed ${said}. It still needs a leg or a brace.`);
+    tell(made.done ? `Changed ${said}.` : `Changed ${said}. It still needs ${made.changed.every((one) => one === 'thickness') || drawing.parts.every((part) => part.kind === 'board' || part.kind === 'form') ? 'to be shorter, or folded along an edge' : 'a leg or a brace'}.`);
   };
   const threeOut = async (kind: '3mf' | 'glb' | 'obj') => { const made = await skinned(drawing, kind, name); if (made) save(`${file}.${kind}`, made, { '3mf': 'model/3mf', glb: 'model/gltf-binary', obj: 'model/obj' }[kind]); else tell('This device cannot make that file.'); };
   const packOut = async () => {
     const ready = await loadKernel();
-    const done = load ? loadOf(drawing, load) : null;
+    const done = load ? loaded ?? loadOf(drawing, load) : null;
     const pack = packOf({ drawing, name, date: new Date(), pdf: makePdf(), step: ready && hasStep(drawing) ? stepFile(drawing, name, new Date()) : null, checks: [...alerts.map((one) => one.words), ...checks.filter((one) => !one.startsWith('Load worked out')), ...(load && done ? [`Load worked out: ${saysLoad(drawing, load, done)} An estimate.`] : [])], link: linkOf({ ...spec, notes: undefined, locked: undefined }) });
     save(`${file} for the workshop.zip`, pack, 'application/zip');
   };
@@ -597,7 +603,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
       fit: () => (solo ? view3.current!.fit() : inEdit((now) => now.fit())), fitChosen: () => inEdit((now) => now.fitChosen()), zoomIn: () => (solo ? view3.current!.zoom(1.25) : inEdit((now) => now.zoom(0.8))), zoomOut: () => (solo ? view3.current!.zoom(0.8) : inEdit((now) => now.zoom(1.25))),
       full: () => (full ? showAll() : setFull(true)), apart: () => { setSlice(null); setApart(!apart); }, slice: () => { setApart(false); setSlice(slice ? null : { axis: 0, at: 0.5 }); }, keys: () => setWindow('keys'), say: () => setBar({}), shapes: () => inEdit((now) => now.open('shapes')), letters: () => inEdit((now) => now.open('letters')),
       pdf: () => void pdfOut(), dxf: () => (flatPieces(drawing.pieces).length ? dxfOut() : tell('Nothing here is cut from sheet.')), step: () => void stepOut(), stl: () => void stlOut(), png: pngOut, csv: () => save(`${file} cut list.csv`, cutListCsv(drawing.pieces), 'text/csv'), file: () => saveFile(), picture: photo,
-      load: () => { setTab('3D'); setSlice(null); setApart(false); if (narrow) setSheet(null); setLoad((now) => now ?? { ...usualLoad(model.id, spec.load), ids: here }); }, fixAll, pack: () => void packOut(), '3mf': () => void threeOut('3mf'), glb: () => void threeOut('glb'), obj: () => void threeOut('obj'),
+      load: () => { setTab('3D'); setSlice(null); setApart(false); if (narrow) setSheet(null); setLoad((now) => now ?? { ...usualLoad(model.id, drawing, spec.load), ids: here }); }, fixAll, pack: () => void packOut(), '3mf': () => void threeOut('3mf'), glb: () => void threeOut('glb'), obj: () => void threeOut('obj'),
       templates: () => { const pages = patternPages(drawing.pieces); if (pages.length) save(`${file} full size.pdf`, pdf(pages), 'application/pdf'); else tell('Nothing here needs a pattern.'); },
       open: () => opener.current?.click(), share: () => { onShare(); setWindow('share'); }, versions: () => setWindow('versions'), history: () => setWindow('history'), order: () => setWindow('order'), names: () => setWindow('names'), rules: () => setWindow('rules'), sheet: () => setWindow('sheet'), steps: () => setWindow('steps'), joints: () => setWindow('joints'), fix: () => openJoint(), swing: () => { setTab('3D'); setSwinging(true); }, numbers: () => toggle('right'), pieces: () => toggle('left'),
       search: () => { if (narrow) setSheet('left'); else { setFull(false); setLayout({ showLeft: true }); } window.setTimeout(() => find_.current?.focus(), 60); }, comment: () => { if (touch?.spot) { setPin({ view: touch.view ?? view, x: touch.spot[0], y: touch.spot[1] }); setOpenNote(null); talk(); } else { setTab('Edit'); setTool('comment'); } }, stuff: () => setWindow('stuff'),
@@ -795,7 +801,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
           {nothing && tab !== 'Edit' && <div className="draw-nothing"><p>Nothing drawn yet.</p><button type="button" className="secondary-button" onClick={() => setTab('Edit')}>Start drawing</button></div>}
           {tab === '3D' && !nothing && (
             <div className="draw-3d-wrap">
-              <Model3D drawing={seen} name={name} shape={model.id} picked={here} apart={apart} slice={slice} plain={plain} hand={can === 'change' && here.length && !load ? hand : null} heat={load ? loaded?.use ?? {} : null} basis={basis} view3={view3}
+              <Model3D drawing={seen} name={name} shape={model.id} picked={here} apart={apart} slice={slice} plain={plain} hand={can === 'change' && here.length && !load ? hand : null} heat={load ? loaded?.use ?? cold : null} skin={load ? loaded?.skin : undefined} basis={basis} view3={view3}
                 swing={Object.entries(spec.edits?.more?.swings ?? {}).map(([key, one]) => ({ ids: one.ids, at: one.at, axis: one.axis, deg: angles[key] ?? 0 }))}
                 onMenu={onTouch3} onMoved={onMoved} onEdit={(id) => { if (can === 'change' && !folded && !locked.includes(id)) shape(id); }}
                 onPick={(id, more) => { if (!id || folded || locked.includes(id)) { if (!more) pick([]); } else if (more) setPicked(here.includes(id) ? here.filter((one) => one !== id) : [...here, id]); else pick([id]); }}
@@ -803,7 +809,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
                 onPull={(key, value) => { if (!pulled.current) { mark(); pulled.current = { edits: spec.edits ?? {}, drawing }; } change(key, value, false); }} onPulled={() => { pulled.current = null; }}>
                 {() => <Picture art={pictureArt(drawing, { x: 8, y: 8, w: 84, h: 64 })} box={{ x: 0, y: 0, w: 100, h: 80 }} />}
               </Model3D>
-              {load && <Strength drawing={drawing} load={load} picked={here} onLoad={setLoad} onResult={setLoaded} onFix={strengthen} onClose={() => { setLoad(null); setLoaded(null); }} />}
+              {load && <Strength drawing={drawing} load={load} picked={here} onLoad={setLoad} onResult={setLoaded} fixing={fixing} onFix={() => void strengthen()} onClose={() => { setLoad(null); setLoaded(null); }} />}
               {chosen && !load && <p className="draw-chosen" role="status"><strong>{drawing.parts.find((part) => part.id === here[0])?.label}</strong>{chosen.size}</p>}
               {(swinging || Object.keys(spec.edits?.more?.swings ?? {}).length > 0) && can === 'change' && <Swings drawing={drawing} edits={spec.edits ?? {}} change={(edits, did) => setEdits(edits, true, did)} ids={swinging ? here : []} angles={angles} setAngles={setAngles} />}
               <div className="draw-dock">
