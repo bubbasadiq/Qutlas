@@ -4,11 +4,12 @@ import { bitsOf, troubles } from './block.ts';
 import { bodyOf, hems, isFold } from './body.ts';
 import { asItem, itemOf, partRects, remove, setItem, setMove, shift } from './edit.ts';
 import { setForm, setRibs, split } from './craft.ts';
+import { cellsIn, finest, fullness, insideShare, mostCells, printable, type Core } from './core.ts';
 import { cutsFor, flexible, meets, reachable, sheetFor, sheetsFor, withCuts } from './flex.ts';
 import { bestWay, freeShape, mostLayers, placesOf, type Rib } from './free.ts';
 import { through, type Pull } from './pull.ts';
 import { knife } from './frames.ts';
-import { worldAt, type Drawing, type Edits, type FormItem, type Item, type Part, type ShapeItem } from './job.ts';
+import { coreOf, worldAt, type Drawing, type Edits, type FormItem, type Item, type Part, type ShapeItem } from './job.ts';
 import { ways } from './solid.ts';
 import { newKeyIn, put } from './more.ts';
 import { profileOf } from './section.ts';
@@ -180,6 +181,7 @@ export function snagsOf(drawing: Drawing, edits: Edits = {}): Snag[] {
       continue;
     }
 
+    if (item?.type === 'form' && coreOf(item)) lattice(item, name, (drawing.solids.find((one) => one.part === part.id)?.material ?? m) as Stuff, add);
     if (item?.type === 'form' && item.form === 'block') { for (const one of troubles(item, isMetal(m))) add(`${one.key}:${part.id}`, `${name}: ${one.words}`, [part.id], one.fix && { words: one.fix.words, go: (now) => { const at = itemOf(now, part.id); return at?.type === 'form' ? setForm(now, part.id, { cuts: bitsOf(at).map((bit) => (one.key.endsWith(`:${bit.id}`) ? { ...bit, ...one.fix!.bit } : bit)) }) : now; } }); continue; }
     if (part.kind === 'form' && item?.type === 'form' && item.form === 'free') { flowing(item, name, (drawing.solids.find((one) => one.part === part.id)?.material ?? m) as Stuff, add); continue; }
     if (part.kind === 'form' && item?.type === 'form') { bent(item, name, m, add, drawing, piece, cuts); continue; }
@@ -272,6 +274,26 @@ function dented(item: FormItem, name: string, m: Stuff, add: (key: string, words
     for (let go = 0, bad = steep; go < 12 && bad.length; go += 1, bad = freeShape(ribs, { ...p, layer: 0 }, next).steep) next = next.map((pull) => (bad.includes(pull.id) ? { ...pull, d: Math.round(pull.d * 8) / 10, f: pull.f ? Math.round(pull.f * 7) / 10 : undefined } : pull));
     return setRibs(now, id, ribs, undefined, next.filter((pull) => Math.abs(pull.d) >= 0.1));
   } });
+}
+
+// A lattice too fine to print, or with no room for it.
+function lattice(item: FormItem, name: string, m: Stuff, add: (key: string, words: string, ids: string[], fix?: Snag['fix']) => void) {
+  const { id } = item;
+  const core = coreOf(item)!;
+  const least = finest(m);
+  const to = (change: Partial<Core>, more: Partial<FormItem> = {}) => (now: Edits) => setForm(now, id, { ...more, core: { ...core, ...change } });
+  if (!printable.includes(m)) { add(`core:${id}`, `${name}: ${nameOfStuff(m)} cannot be printed with a lattice inside.`, [id], { words: 'Make it printed plastic', go: to({ web: Math.max(core.web, finest('printed').web), wall: Math.max(core.wall, finest('printed').wall) }, { m: 'printed' }) }); return; }
+  const next = { wall: Math.max(core.wall, least.wall), web: Math.max(core.web, least.web), cell: Math.max(core.cell, least.cell) };
+  if (next.wall !== core.wall || next.web !== core.web || next.cell !== core.cell) { add(`core:${id}`, `${name}: the lattice is finer than ${nameOfStuff(m)} prints.`, [id], { words: 'Make it as fine as it goes', go: to(next) }); return; }
+  const slim = Math.min(item.w, item.h, item.t);
+  const { mm3, mm2 = 0 } = bodyOf(item);
+  if (slim - 2 * core.wall < core.cell * 0.5) {
+    const cell = Math.floor((slim - 2 * least.wall) / 1.5);
+    add(`core:${id}`, `${name} is too thin for that lattice.`, [id], cell >= least.cell ? { words: `Make the cells ${cell}mm`, go: to({ cell, wall: least.wall, web: Math.max(least.web, Math.min(core.web, up(cell * 0.12, 0.1))) }) } : { words: 'Make it solid', go: (now) => setForm(now, id, { core: undefined }) });
+  } else if (cellsIn(core, mm3, mm2) > mostCells) {
+    const cell = Math.ceil(Math.cbrt((mm3 * insideShare(mm3, mm2, core.wall)) / mostCells) + 0.5);
+    add(`core:${id}`, `${name}: more cells than can be worked out.`, [id], { words: `Make the cells ${cell}mm`, go: to({ cell, web: Math.max(core.web, up(cell * (core.kind === 'gyroid' ? 0.07 : 0.12), 0.1)) }) });
+  } else if (fullness(core) > 0.85) add(`core:${id}`, `${name}: strands that thick leave it solid.`, [id], { words: 'Thin them', go: to({ web: Math.max(least.web, up(core.cell * (core.kind === 'gyroid' ? 0.09 : 0.16), 0.1)) }) });
 }
 
 // Bent, rolled and folded pieces.

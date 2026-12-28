@@ -3,7 +3,7 @@ import { strToU8, zipSync } from 'fflate';
 import { bodyOf } from './body.ts';
 import { along, handlePath } from './forms.ts';
 import { cuttingFile, flatPieces } from './files.ts';
-import type { Drawing, FormItem, Piece } from './job.ts';
+import { coreOf, type Drawing, type FormItem, type Piece } from './job.ts';
 import { profileOf } from './section.ts';
 import { cutBy } from './shop.ts';
 import { isMetal, isTimber, nameOfStuff, type Stuff } from './stuff.ts';
@@ -20,13 +20,16 @@ export function stepsFor(piece: Piece, item?: FormItem): string[] {
   const { flat } = piece;
   const out: string[] = [];
   if (flat) { if (isTimber(m) && Math.min(flat.width, flat.height) > 250) out.push('Glue up boards'); out.push(item?.form === 'flex' ? (flat.slits ? 'Laser cut' : 'Rout with a 3mm cutter') : cutBy(m, piece.thickness)); } else if (item?.form === 'spin') out.push(isMetal(m) ? 'Turn on a lathe' : 'Turn'); else if (item?.form === 'free') out.push(piece.thickness ? '3D print, or shape and weld' : 'Mill or 3D print'); else if (item?.form === 'blend') out.push(piece.thickness ? 'Develop, cut, roll and weld' : 'Mill'); else out.push('Saw to length');
+  const core = item && coreOf(item);
+  if (core) out.splice(0, out.length, '3D print with the skin and lattice in the 3MF file', ...(core.drain ? ['Empty it through the openings underneath'] : []));
+  else if (m === 'printed') out.splice(0, out.length, '3D print');
   const tapped = flat?.holes.some((hole) => hole.kind === 'tapped');
   const sunk = flat?.holes.some((hole) => hole.kind === 'countersunk');
   if (tapped) out.push('Tap');
   if (sunk) out.push('Countersink');
   if (/\bBore to\b/.test(piece.size)) out.push('Bore to size');
   if (piece.ends?.length) out.push('Cope the ends');
-  if (!flat && /hole|cut through it/.test(piece.size)) out.push('Drill and cut');
+  if (!flat && !core && m !== 'printed' && /hole|cut through it/.test(piece.size)) out.push('Drill and cut');
   if (flat?.bends.length) out.push(flat.bends.length === 1 ? 'Fold once' : flat.bends.length === 2 ? 'Fold twice' : `Fold ${flat.bends.length} times`);
   if (item?.form === 'path' || item?.form === 'handle') out.push('Bend to the bend list');
   if (item?.form === 'ring' || item?.form === 'spiral' || item?.form === 'roll') out.push('Roll');
@@ -69,9 +72,9 @@ export function bendsOf(item: FormItem): { r: number; list: Bend[]; long: number
   return { r: one(Math.min(...bends.map((bend) => bend.r))), list, long: one(length) };
 }
 
-export type PackIn = { drawing: Drawing; name: string; date: Date; pdf: Uint8Array; step: string | null; checks: string[]; link: string; strength?: Uint8Array | null };
+export type PackIn = { drawing: Drawing; name: string; date: Date; pdf: Uint8Array; step: string | null; checks: string[]; link: string; strength?: Uint8Array | null; print?: Uint8Array | null };
 const tidy = (words: string) => words.replace(/[^\w .-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Part';
-export function packOf({ drawing, name, date, pdf, step, checks, link, strength }: PackIn): Uint8Array {
+export function packOf({ drawing, name, date, pdf, step, checks, link, strength, print }: PackIn): Uint8Array {
   const files: Record<string, Uint8Array> = { 'Drawing.pdf': pdf };
   files['Job card.csv'] = strToU8(`\ufeff${table([['No.', 'Part', 'Material', 'Size', 'How many', 'Weight each, kg', 'What is done to it'], ...jobRows(drawing).map(({ n, piece, steps }) => [n, piece.label, capital(nameOfStuff(piece.material)), piece.size, piece.quantity, one(piece.kg * 10) / 10, steps.join(', then ')])])}`);
   // One cutting file for each material and thickness, the way sheets are loaded, and one for each part.
@@ -84,6 +87,7 @@ export function packOf({ drawing, name, date, pdf, step, checks, link, strength 
   const bent = drawing.pieces.flatMap((piece) => { const item = formOf(drawing, piece); const found = item && bendsOf(item); return found ? [{ piece, found }] : []; });
   if (bent.length) files['Bend list.csv'] = strToU8(`\ufeff${table([['No.', 'Part', 'Bar', 'Cut, mm', 'Radius to the middle, mm', 'Step', 'Push, mm', 'Turn, degrees', 'Bend, degrees'], ...bent.flatMap(({ piece, found }) => found.list.map((bend, i) => [rows.get(piece.key)!, piece.label, piece.size.split(', ').slice(0, 2).join(', '), found.long, found.r, i + 1, bend.push, bend.turn, bend.bend]))])}`);
   if (strength) files['Strength, for an engineer.pdf'] = strength;
+  if (print) files['3D/To print.3mf'] = print;
   if (step) files['3D/Whole.step'] = strToU8(step);
   const list = Object.keys(files);
   files['Read first.txt'] = strToU8([name, `Drawn on qutlas.com, ${date.toISOString().slice(0, 10)}`, '', ...(checks.length ? ['Check before cutting', ...checks.map((words) => `- ${words}`), ''] : []), 'In this folder', ...list.sort().map((file) => `- ${file}`), '', 'DXF layers: CUT is the cutter, BEND is a fold line, NOTE is words. All sizes in millimetres.', 'Flat sizes allow for bending with the inside as round as the sheet is thick. Test a bend first if yours is different.', '', 'Open the live drawing', link, ''].join('\r\n'));

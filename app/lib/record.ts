@@ -24,7 +24,7 @@ export type Learned = { bends: Record<string, { n: number; sum: number }>; sizes
 // The number on every sheet: family, material, maker or recipe, delivery, and which one of it. PLY-01.1-B014-S03
 export const families: Record<Stuff, string> = {
   steel: 'STL-01', chequer: 'STL-02', stainless: 'STS-01', aluminium: 'ALU-01', copper: 'CPR-01', brass: 'CPR-02', plywood: 'PLY-01', mdf: 'PLY-02', wood: 'PLY-03',
-  hardwood: 'WOD-01', mahogany: 'WOD-02', iroko: 'WOD-03', teak: 'WOD-04', oak: 'WOD-05', walnut: 'WOD-06', ebony: 'WOD-07', pine: 'WOD-08', bamboo: 'BAM-01', acrylic: 'CLR-01', glass: 'CLR-02', granite: 'STN-01', marble: 'STN-02', quartz: 'STN-03',
+  hardwood: 'WOD-01', mahogany: 'WOD-02', iroko: 'WOD-03', teak: 'WOD-04', oak: 'WOD-05', walnut: 'WOD-06', ebony: 'WOD-07', pine: 'WOD-08', bamboo: 'BAM-01', printed: 'PRN-01', acrylic: 'CLR-01', glass: 'CLR-02', granite: 'STN-01', marble: 'STN-02', quartz: 'STN-03',
 };
 export const sheetNumber = (material: Stuff, batch: number, n: number) => `${families[material]}.1-B${String(batch).padStart(3, '0')}-S${String(n).padStart(2, '0')}`;
 

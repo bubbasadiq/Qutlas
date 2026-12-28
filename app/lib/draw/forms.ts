@@ -74,6 +74,7 @@ function flatWay(ring: Vec[]): [Vec, Vec] {
   return [U, cross(N, U)];
 }
 export const volumeOf = ({ points, faces }: Made) => faces.reduce((sum, face) => sum + face.slice(2).reduce((part, _, i) => { const [a, b, c] = [face[0], face[i + 1], face[i + 2]].map((k) => cornerAt(points, k)); return part + dot(a, cross(b, c)); }, 0), 0) / 6;
+export const skinOf = ({ points, faces }: Made) => faces.reduce((sum, face) => { const [a, b, c] = face.map((k) => cornerAt(points, k)); return sum + size(cross(minus(b, a), minus(c, a))) / 2; }, 0);
 const outward = (made: Made): Made => (volumeOf(made) < 0 ? { ...made, faces: made.faces.map((face) => [...face].reverse()) } : made);
 
 // A profile carried along a line that lies in the x-y plane, bending round each corner by a radius.

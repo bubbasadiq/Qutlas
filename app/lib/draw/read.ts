@@ -2,6 +2,7 @@
 import { atCorners, bitsOf, newBit, sideSize } from './block.ts';
 import { newForm, newFree, settled } from './craft.ts';
 import type { Pull } from './pull.ts';
+import { coreFor } from './core.ts';
 import { sheetFor } from './flex.ts';
 import { bestWay, freeStarts, type FreeStart, type Rib } from './free.ts';
 import type { FormItem } from './job.ts';
@@ -353,6 +354,16 @@ function flexFrom(text: string): Reading | null {
   return { kind: 'drawn', limited: [], notes: [], spec: { model: 'own', sizes: startSizes(findModel('own')!), units: Math.min(500, Math.max(1, Number(units?.[1] ?? 1))), name: 'Curved board', edits: { items: [own], more: { names: { '+1': 'Curved board' } } } } };
 }
 
+// "with a gyroid inside", "lattice core", "3D printed": what goes inside a solid piece, and what that means it is made of.
+function printed(item: Item, text: string): Item {
+  if (item.type !== 'form' || (item.form !== 'block' && item.form !== 'free') || item.p.t || item.p.layer) return item;
+  const inside = /\b(?:lattice|gyroid|struts?|honeycomb|infill)\b/.exec(text)?.[0];
+  if (!inside && !/\b3d ?print(?:ed)?\b/.test(text)) return item;
+  const metal = /\b(stainless|alumini?um|steel|titanium)\b/.exec(text)?.[1];
+  const m: Stuff = !metal || metal === 'titanium' ? 'printed' : metal === 'steel' || metal === 'stainless' ? metal : 'aluminium';
+  return { ...item, m, ...(inside ? { core: coreFor([item.w, item.h, item.t], m, /^strut/.test(inside) ? 'struts' : 'gyroid') } : {}) };
+}
+
 // Freeform things people ask for by name. The first thing named is what they want, so "gate with a handle" is still a gate.
 function freeFrom(text: string): Reading | null {
   const clean = tidy(text);
@@ -394,7 +405,7 @@ function freeFrom(text: string): Reading | null {
     ...(flutes ? [{ id: 'p1', on: 'side' as const, at: [0.72, 0] as [number, number], d: -Math.round(last.w * 0.05 * 10) / 10, r: Math.round(last.w * 0.18 * 10) / 10, f: 0.2, n: Math.min(16, Math.max(3, Number(flutes[1] ?? 8))) }] : []),
   ];
   const done = settled({ ...item, ribs, ...(pulls.length ? { pulls } : {}), p });
-  const edits: Edits = { items: [{ ...done, id: '+1', x: done.w / 2, y: done.h / 2, z: done.t / 2 } as Item] };
+  const edits: Edits = { items: [printed({ ...done, id: '+1', x: done.w / 2, y: done.h / 2, z: done.t / 2 } as Item, clean)] };
   const units = /\b(\d+)\s*(?:pieces|pcs|units|sets|of (?:them|these))\b|^\s*(\d+)\s+(?!mm)[a-z]/.exec(clean);
   const name = /\bshades?\b/.test(head) ? 'Lampshade' : /\bvases?\b/.test(head) ? 'Vase' : freeStarts[start].name;
   return { kind: 'drawn', limited: [], notes: [], spec: { model: 'own', sizes: startSizes(findModel('own')!), units: Math.min(500, Math.max(1, Number(units?.[1] ?? units?.[2] ?? 1))), name, edits: { ...edits, more: { names: { '+1': name } } } } };
@@ -411,6 +422,7 @@ function kitFrom(text: string): Reading | null {
   if (kit.id === 'block' || kit.id === 'shaft') [rest, holesSaid] = takeHoles(rest);
   // A cube is said with one size. A round bar is said by how long it is, and by how far across even in the words "50mm round".
   if (kit.id === 'block' && /\bcubes?\b/.test(rest)) rest = rest.replace(new RegExp(`(?<![\\dx.])${NUM}(mm|cm|m|in)?(?![\\d.x]| ?(?:pieces|pcs))`), '$1$2x$1$2x$1$2');
+  if (kit.id === 'block') rest = rest.replace(/\bthick(?:ness)?\b/g, 'high');
   if (kit.id === 'shaft') rest = rest.replace(/\blength\b/g, 'height').replace(/\blong\b/g, 'high').replace(new RegExp(`${NUM}${UNIT} round\\b`), '$1$2 across');
   const size = (n: string, unit?: string) => (unit ? Number(n) * unitScale[unit] : Number(n) <= 12 && Number.isInteger(Number(n)) ? Number(n) : Number(n));
   for (const key of Object.keys(kit.vars).sort((a, b) => b.length - a.length)) {
@@ -424,6 +436,7 @@ function kitFrom(text: string): Reading | null {
   else { const one = new RegExp(`(?<![\\dx.])${NUM}(mm|cm|m|ft|in)\\b`).exec(rest); if (one && open[0]) got[open[0]] = size(one[1], one[2]); }
   const made = kitEdits(kit, Object.fromEntries(Object.entries(got).filter(([, n]) => n > 0 && n <= 6000)));
   if (kit.id === 'block' || kit.id === 'shaft') { made.edits = workedInto(made.edits, holesSaid); const m = /\b(granite|marble|hardwood|mahogany|iroko|teak|oak|walnut|ebony|pine|bamboo|copper|acrylic)\b/.exec(clean)?.[1] ?? (/\b(wood|wooden|timber)\b/.test(clean) ? 'hardwood' : null); if (m) made.edits = { ...made.edits, items: made.edits.items?.map((item) => ({ ...item, m: m as Stuff })) }; }
+  made.edits = { ...made.edits, items: made.edits.items?.map((item) => printed(item, clean)) };
   const metal = /\bstainless\b/.test(clean) ? 'stainless' : /\balumini?um\b/.test(clean) ? 'aluminium' : /\bbrass\b/.test(clean) ? 'brass' : /\b(mild )?steel\b/.test(clean) ? 'steel' : null;
   const units = /\b(\d+)\s*(?:pieces|pcs|units|sets|of (?:them|these))\b|^\s*(\d+)\s+(?!mm)[a-z]/.exec(clean);
   return { kind: 'drawn', limited: [], notes: [], spec: { model: 'own', sizes: made.sizes, units: Math.min(500, Math.max(1, Number(units?.[1] ?? units?.[2] ?? 1))), name: made.name, edits: { ...made.edits, ...(metal ? { made: metal === 'steel' ? {} : { steel: metal } } : {}) } } };

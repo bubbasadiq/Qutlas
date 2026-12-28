@@ -9,6 +9,7 @@ import { sections, sheetGauges, type LengthLine, type SheetLine } from '../steel
 import { bodyOf, type Body } from './body.ts';
 import type { Bit as Cut6 } from './block.ts';
 import { blend, bought, formNames, saddle, skin, type FormName, type Params } from './forms.ts';
+import { coreShare, coreWords, type Core } from './core.ts';
 import type { Fix } from './more.ts';
 import { fromEnds, partLines, solveJoints, type Joint } from './joints.ts';
 import type { Charge, Joined, Plan, Work } from './joinery.ts';
@@ -20,7 +21,7 @@ import { areaOf, hullOf, boxOf, inLoop, lengthOf, shapeOutline, stencil, turned,
 import { cornersOf, looseParts, ways, type Bite, type Hole, type Solid, type View } from './solid.ts';
 import { cross, dot, minus, plus, scaled, size as longOf, unitAt, type Vec } from './vec.ts';
 
-export type Material = 'steel' | 'stainless' | 'aluminium' | 'wood' | 'plywood' | 'hardwood' | 'granite' | 'mahogany' | 'iroko' | 'teak' | 'oak' | 'walnut' | 'ebony' | 'pine' | 'bamboo' | 'mdf' | 'chequer' | 'brass' | 'copper' | 'acrylic' | 'glass' | 'marble' | 'quartz' | 'panel'; // wood: board of any kind. panel: shown so the drawing makes sense, not made by us
+export type Material = 'steel' | 'stainless' | 'aluminium' | 'wood' | 'plywood' | 'hardwood' | 'granite' | 'mahogany' | 'iroko' | 'teak' | 'oak' | 'walnut' | 'ebony' | 'pine' | 'bamboo' | 'mdf' | 'chequer' | 'brass' | 'copper' | 'acrylic' | 'glass' | 'marble' | 'quartz' | 'printed' | 'panel'; // wood: board of any kind. panel: shown so the drawing makes sense, not made by us
 export type Flat = { width: number; height: number; outline: [number, number][]; holes: Hole[]; bends: [number, number, number, number][]; slits?: [number, number, number, number][]; disc?: boolean; corner?: number; ease?: number; pattern?: string; loops?: Loop[]; angles?: number[] }; // loops: every line to cut, where the edge is not a plain rectangle or disc
 export type Piece = {
   key: string;
@@ -49,7 +50,7 @@ export const mostHoles = 400;
 export type BarItem = Placed & { type: 'bar'; m?: Stuff; length: number; size: number; section?: string; roll?: number; join?: boolean; shelf?: 'wood' | 'steel' }; // section: what it is when it is not one of the plain square tubes. roll: quarter turns about its own run
 export type ShapeItem = Placed & { type: 'shape'; m?: Stuff; fill?: Fill; shape: ShapeName; w: number; h: number; t: number; band?: number; corner?: number; ease?: number; flip?: boolean; wood?: boolean; cut?: boolean; text?: string; loops?: Loop[]; path?: Node[][]; shell?: number; on?: string; hole?: 'tapped' | 'countersunk'; thru?: 'all' | 'far'; fit?: string }; // thru: in a tray, which walls it goes through. Without it, the one nearest you
 // // path: an outline whose corners and edges can be worked on. shell: hollowed out, leaving walls this thick. on: drawn on the face of this piece, x and y from its corner. band: only the outline, this wide. cut: taken out instead of added
-export type FormItem = Placed & { type: 'form'; m?: Stuff; form: FormName; section?: string; roll?: number; p: Params; line?: [number, number][]; runs?: number[]; turns?: number[]; loops?: Loop[]; cuts?: Cut6[]; ribs?: Rib[]; pulls?: Pull[]; w: number; h: number; t: number; cut?: undefined }; // ribs: the sections of a freeform piece. cuts: what is worked into a block. w, h and t are the box round it
+export type FormItem = Placed & { type: 'form'; m?: Stuff; form: FormName; section?: string; roll?: number; p: Params; line?: [number, number][]; runs?: number[]; turns?: number[]; loops?: Loop[]; cuts?: Cut6[]; ribs?: Rib[]; pulls?: Pull[]; core?: Core; w: number; h: number; t: number; cut?: undefined }; // ribs: the sections of a freeform piece. cuts: what is worked into a block. w, h and t are the box round it
 export type Item = BarItem | ShapeItem | FormItem;
 // A change to a piece the drawing made: where it went, how long, how thick.
 export type Move = { d?: Vec; run?: number; size?: number; w?: number; h?: number; t?: number; corner?: number; ease?: number; m?: Stuff; fill?: Fill };
@@ -239,7 +240,9 @@ export class Job {
     const place = (p: Vec) => worldAt(item, p[0] - body.middle[0], p[1] - body.middle[1], p[2] - body.middle[2]);
     const o = worldAt(item, 0, 0);
     const way = (p: Vec) => minus(worldAt(item, p[0], p[1], p[2]), o);
-    const kg = (body.mm3 * stuff[material].kgPerM3) / 1e9;
+    const core = coreOf(item); // a lattice inside, where it is one solid lump
+    const kg = (body.mm3 * (core ? coreShare(core, body.mm3, body.mm2 ?? 0) : 1) * stuff[material].kgPerM3) / 1e9;
+    const inside = core ? `, ${coreWords(core)}` : '';
     for (const check of body.checks) if (!this.checks.includes(`${label}: ${check}`)) this.checks.push(`${label}: ${check}`);
     if (item.m && !isMetal(item.m) && ['path', 'ring', 'spiral', 'roll', 'fold', 'tray'].includes(item.form) && body.profile?.kind !== 'timber') this.checks.push(`${label}: only metal bends, so it is drawn in steel.`);
     const drilled = bought.includes(item.form) ? null : this.drilled(part, body, place);
@@ -258,14 +261,14 @@ export class Job {
     } else if (body.profile) {
       const long = Math.round(body.length!);
       key = this.add(`${material}|${item.form}|${JSON.stringify([item.section, item.p, item.line])}${drilled?.key ?? ''}`, { label, material, kg, ...(material === 'steel' && body.profile.priced && !drilled ? { bar: { sectionId: item.section!, length: long } } : {}), size: `${material === 'steel' ? '' : `${stuff[material].name}, `}${body.profile.name}, ${long}mm long before bending${body.words ? `, ${body.words}` : ''}${drilled?.words ?? ''}` });
-    } else key = this.add(`${material}|${item.form}|${JSON.stringify([item.p, item.loops, item.cuts, item.ribs, item.pulls])}${drilled?.key ?? ''}`, { label, material, kg, ...(bought.includes(item.form) ? { bought: true } : {}), size: `${stuff[material].name}${body.thick ? `, ${body.thick}mm` : ''}, ${body.words}${drilled?.words ?? ''}${bought.includes(item.form) ? ', bought in' : ''}` });
-    if (item.form === 'block') { this.show(this.blockSolid(body, { label, material, part: part.id, bites }, place, way, item.p.r), key); return; }
+    } else key = this.add(`${material}|${item.form}|${JSON.stringify([item.p, item.loops, item.cuts, item.ribs, item.pulls, core])}${drilled?.key ?? ''}`, { label, material, kg, ...(bought.includes(item.form) ? { bought: true } : {}), size: `${stuff[material].name}${body.thick ? `, ${body.thick}mm` : ''}, ${body.words}${inside}${drilled?.words ?? ''}${bought.includes(item.form) ? ', bought in' : ''}` });
+    if (item.form === 'block') { this.show({ ...this.blockSolid(body, { label, material, part: part.id, bites }, place, way, item.p.r), ...(core ? { core } : {}) }, key); return; }
     const one: Solid[] = [];
     for (const bit of body.bits) {
       if ('made' in bit) {
         const points = bit.made.points.flatMap((_, i, all) => (i % 3 ? [] : place([all[i], all[i + 1], all[i + 2]])));
         const box = [0, 1, 2].map((k) => { const all = points.filter((_, i) => i % 3 === k); return [Math.min(...all), Math.max(...all)]; });
-        this.show({ label, material, at: box.map((one) => one[0]) as Vec, u: [box[0][1] - box[0][0], 0, 0], v: [0, box[1][1] - box[1][0], 0], w: [0, 0, box[2][1] - box[2][0]], made: { points, faces: bit.made.faces, rings: bit.made.rings }, part: part.id, bites }, key);
+        this.show({ label, material, at: box.map((one) => one[0]) as Vec, u: [box[0][1] - box[0][0], 0, 0], v: [0, box[1][1] - box[1][0], 0], w: [0, 0, box[2][1] - box[2][0]], made: { points, faces: bit.made.faces, rings: bit.made.rings }, part: part.id, bites, ...(core ? { core } : {}) }, key);
         continue;
       }
       const edge = boxOf([bit.loops[0]]);
@@ -306,6 +309,7 @@ export class Job {
   }
 
   // A block with everything that is worked into it, as one solid.
+  // Its corners are drawn in short straight steps, so the edge is rounded a hair less than they are, or they would fold over themselves.
   private blockSolid(body: Body, given: Pick<Solid, 'label' | 'material' | 'part' | 'bites'>, place: (p: Vec) => Vec, way: (p: Vec) => Vec, ease: number): Solid {
     const solidOf = (bit: Body['bits'][number]): Solid => {
       if ('made' in bit) throw new Error('a block is only pushed');
@@ -314,7 +318,7 @@ export class Job {
       return { label: given.label, material: given.material, at: place(bit.at.map((n, i) => n + bit.U[i] * edge.x + bit.V[i] * edge.y) as Vec), u: scaled(way(bit.U), edge.w), v: scaled(way(bit.V), edge.h), w: way(bit.W), face: areaOf(face) < 0 ? face.reverse() : face };
     };
     const [more, less] = [body.more, body.less].map((list) => (list ?? []).map(solidOf));
-    return { ...solidOf(body.bits[0]), ...given, ...(ease ? { ease } : {}), ...(more.length ? { more, whole: Math.min(...body.span) / 4 } : {}), ...(less.length ? { less } : {}) };
+    return { ...solidOf(body.bits[0]), ...given, ...(ease ? { ease: ease * 0.98 } : {}), ...(more.length ? { more, whole: Math.min(...body.span) / 4 } : {}), ...(less.length ? { less } : {}) };
   }
 
   // Holes and cuts through something bent. In folded sheet each lands on its place in the flat pattern. Anything else is drilled once it is bent.
@@ -727,6 +731,7 @@ export function leaning(item: Item, turn: [Vec, Vec, Vec]): Pick<Placed, 'turn' 
 export const outlineIn = (item: ShapeItem): MultiPolygon => shapeOutline(item.path ? { ...item, loops: loopsOf(item.path, item.w, item.h).map((loop) => loop.map(([x, y]): [number, number] => [x / item.w, y / item.h])) } : item);
 const worldLoops = (item: ShapeItem) => stencil(outlineIn(item)).map((polygon) => polygon.map((loop) => loop.map(([x, y]) => worldAt(item, x - item.w / 2, y - item.h / 2))));
 
+export const coreOf = (item: FormItem) => (item.core && (item.form === 'block' || (item.form === 'free' && !item.p.t && !item.p.layer)) ? item.core : undefined);
 export const nameOf = (item: Item) => (item.type === 'bar' ? (item.join ? ((item.turn ?? 0) % 180 === 0 ? 'Rail' : Math.abs((item.turn ?? 0) % 180) === 90 ? 'Upright' : 'Brace') : item.section ? kinds[profileOf(item.section)?.kind ?? 'tube'].name : 'Added bar') : item.type === 'form' ? formNames[item.form] : item.text ? `Letters ${item.text}` : item.wood ? 'Added board' : shapeNames[item.shape]);
 export const shapeNames: Record<ShapeName, string> = { circle: 'Circle', square: 'Rectangle', diamond: 'Diamond', triangle: 'Triangle', hexagon: 'Hexagon', star: 'Star', heart: 'Heart', cross: 'Cross', arch: 'Arch', moon: 'Moon', leaf: 'Leaf', flower: 'Flower', scroll: 'S scroll', curl: 'C scroll', wave: 'Wave', spear: 'Spear', slot: 'Slot', own: 'Your shape' };
 

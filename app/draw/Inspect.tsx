@@ -17,6 +17,7 @@ import { fieldName, splitKey, type Field as RuleField } from '../lib/draw/rules'
 import { kinds, profileOf } from '../lib/draw/section';
 import { lengthTo } from './Editor';
 import { Joints } from './Join';
+import { Inside } from './Inside';
 import Num from './Num';
 import Icon, { type IconName } from './Icon';
 
@@ -56,7 +57,7 @@ export default function Inspect({ block, model, drawing, edits, ids, view, deep,
   const solid = drawing.solids.find((one) => one.part === id);
   const madeOf = solid && solid.material !== 'panel' ? solid.material : kind;
   const rest = edits.made?.[kind] ?? kind;
-  const options = part && !(item?.type === 'form' && item.form === 'flex') ? choices(part.kind === 'board' && kind === 'steel' ? 'plate' : model, kind).filter((one) => part.kind === 'board' || stuff[one].bars) : [];
+  const options = part && !(item?.type === 'form' && item.form === 'flex') ? choices(part.kind === 'board' && kind === 'steel' ? 'plate' : model, kind).filter((one) => part.kind === 'board' || stuff[one].bars).concat(item?.type === 'form' && (item.form === 'block' || item.form === 'free') ? ['printed'] : []) : [];
   const own = part ? item?.m ?? edits.moved?.[part.id]?.m : undefined;
   const keep = (change: { m?: Stuff; fill?: Fill; t?: number; ease?: number }) => { if (item) set(change as Partial<ShapeItem>); else if (id) onChange(setMove(edits, id, change)); };
   const swap = (to: string) => { const next = to as Stuff | ''; const t = part?.kind === 'board' ? part.t : 0; keep({ m: next || undefined, ...(t && !stuff[next || kind].sheet.includes(t) ? { t: thickOf(next || kind, t) } : {}) }); };
@@ -124,6 +125,7 @@ export default function Inspect({ block, model, drawing, edits, ids, view, deep,
           {shape?.cut && shape.shape === 'circle' && <Field label="Made for"><select value={fits.flatMap(({ list: all }) => all).find(({ fit }) => fit.d === shape.w && fit.kind === shape.hole && fit.note === shape.fit)?.name ?? ''} onChange={(event) => { const fit = fits.flatMap(({ list: all }) => all).find((one) => one.name === event.target.value)?.fit; if (fit) set({ w: fit.d, h: fit.d, hole: fit.kind, fit: fit.note }); else set({ fit: undefined }); }}><option value="">Its own size</option>{fits.map(({ group: kind_, list: all }) => <optgroup key={kind_} label={kind_}>{all.map(({ name: one }) => <option key={one} value={one}>{one}</option>)}</optgroup>)}</select></Field>}
           {shape?.cut && drawing.parts.some((one) => one.item?.type === 'form' && one.item.form === 'tray') && <Field label="Goes through"><select value={shape.thru ?? ''} onChange={(event) => set({ thru: (event.target.value || undefined) as ShapeItem['thru'] })}><option value="">The near side</option><option value="far">The far side</option><option value="all">Both sides</option></select></Field>}
           {block}
+          {form && (form.form === 'block' || (form.form === 'free' && !form.p.t && !form.p.layer)) && <Inside item={form} material={madeOf} onChange={(change) => onChange(setForm(edits, id, change))} />}
           {form && !block && <FormSizes item={form} onChange={(change) => onChange(setForm(edits, id, change))} />}
           {item && <Num label="Turn" {...rules('turn')} unit="°" value={item.turn ?? 0} least={-360} most={360} onChange={(turn) => set({ turn })} />}
         </div>

@@ -8,6 +8,7 @@ import { boltHolding, boltIn, shared, sizesFor, type Wall } from './holding.ts';
 import { worldAt, type Drawing, type FormItem } from './job.ts';
 import { carved, joined, type Mesh } from './kernel.ts';
 import type { Load, Result } from './load.ts';
+import { depthsIn, fullness, softened } from './core.ts';
 import { draw, findModel, type Edits, type Item, type Sizes } from './models.ts';
 import { rulesOf } from './shop.ts';
 import { felt, landing, lastingIn } from './shake.ts';
@@ -90,7 +91,26 @@ export function lumpOf({ drawing: given, load }: { drawing: Drawing; load: Load 
   const mats = pieces.map((one) => one.material);
   const homes = new Int32Array(filled.tets.length / 4);
   if (pieces.length > 1) for (let e = 0; e < homes.length; e += 1) { const p = [0, 1, 2].map((k) => [0, 1, 2, 3].reduce((sum, i) => sum + filled.points[filled.tets[e * 4 + i] * 3 + k], 0) / 4) as Vec; homes[e] = Math.max(0, pieces.findIndex((one) => one.mesh && insideOf(one.mesh, [p[0] + 1.3e-5, p[1] + 0.7e-5, -p[2] + 1.1e-5]))); }
-  const body = bodyFrom(filled.points, filled.tets, (e) => rulesOf(mats[homes[e]]).E);
+  // A lattice inside gives more than solid does. Each small block is taken as part skin and part lattice, by how much of it is within the skin.
+  const cores = drawing.solids.filter((one) => one.material !== 'panel').map((one) => one.core);
+  const skins = cores.map((core, m) => { const mesh = pieces[m].mesh; return core && mesh ? depthsIn(mesh, core.wall * 3, core.wall) : null; });
+  const soft = cores.map((core) => (core ? { ...softened(core), full: fullness(core) } : null));
+  const skinned = Float64Array.from(homes, (m, e) => {
+    const [deep, core] = [skins[m], cores[m]];
+    if (!deep || !core) return 1;
+    let inSkin = 0;
+    const spread = 48;
+    for (let s = 0; s < spread; s += 1) { // evenly through the block
+      let [a, b, c] = [(s + 0.5) / spread, (s * 0.6180339887 + 0.31) % 1, (s * 0.7548776662 + 0.17) % 1].sort((x, y) => x - y);
+      [a, b, c] = [a, b - a, c - b];
+      const share = [a, b, c, 1 - a - b - c];
+      const [x, y, z] = [0, 1, 2].map((k) => share.reduce((sum, n, i) => sum + n * filled.points[filled.tets[e * 4 + i] * 3 + k], 0));
+      if (deep.at(x, y, -z) < core.wall) inSkin += 1;
+    }
+    return inSkin / spread;
+  });
+  const stiffAt = (e: number) => { const m = homes[e]; const E = rulesOf(mats[m]).E; return soft[m] ? E * (skinned[e] + (1 - skinned[e]) * soft[m]!.E) : E; };
+  const body = bodyFrom(filled.points, filled.tets, stiffAt);
   const { nodes, ten, vol } = body;
   const n = nodes.length / 3;
   const at = (i: number): Vec => [nodes[i * 3], nodes[i * 3 + 1], nodes[i * 3 + 2]];
@@ -148,7 +168,7 @@ export function lumpOf({ drawing: given, load }: { drawing: Drawing; load: Load 
   for (const { face, share } of on) { for (const i of face.n.slice(3)) for (let k = 0; k < 3; k += 1) force[i * 3 + k] += (load.kg * g * dir[k] * share) / all / 3; for (const i of face.n) under[i] = 1; }
   // Its own weight, spread through it: a block with middles carries it at the middles, and a little less than nothing at the corners.
   const mass = new Float64Array(n); // tonnes, so that N, mm and seconds agree
-  for (let e = 0; e < vol.length; e += 1) { const m = (vol[e] * stuff[mats[homes[e]]].kgPerM3) / 1e12; for (let i = 0; i < 10; i += 1) mass[ten[e * 10 + i]] += i < 4 ? -m / 20 : m / 5; }
+  for (let e = 0; e < vol.length; e += 1) { const own_ = soft[homes[e]]; const m = (vol[e] * (own_ ? skinned[e] + (1 - skinned[e]) * own_.full : 1) * stuff[mats[homes[e]]].kgPerM3) / 1e12; for (let i = 0; i < 10; i += 1) mass[ten[e * 10 + i]] += i < 4 ? -m / 20 : m / 5; }
   const pushedBy = (way: Vec) => { const f = new Float64Array(n * 3); for (let i = 0; i < n; i += 1) for (let k = 0; k < 3; k += 1) f[i * 3 + k] = mass[i] * g * 1000 * way[k]; return f; };
   const own = pushedBy([0, -1, 0]);
 
@@ -224,7 +244,14 @@ export function lumpOf({ drawing: given, load }: { drawing: Drawing; load: Load 
   const short = Float64Array.from({ length: n }, (_, i) => { const p = at(i); return corners.some((one) => Math.abs(one[0] - p[0]) < filled.size && size(minus(one, p)) < filled.size) ? 1.3 : 1; });
   const allow = mats.map((m) => rulesOf(m).allow);
   const read = Array.from({ length: n }, (_, i) => i).filter((i) => !skip[i] && home[i] >= 0);
-  const stressAt = (i: number, k: number) => short[i] * hard([0, 1, 2, 3, 4, 5].map((c) => sa[i * 6 + c] * k + sb[i * 6 + c]));
+  // The skin of a lattice piece is far stiffer than what is behind it, so it works harder than the two of them do on average.
+  const harder = new Float64Array(n).fill(1);
+  if (soft.some(Boolean)) {
+    const [sum, held_, skin_] = [new Float64Array(n), new Float64Array(n), new Uint8Array(n)];
+    for (let e = 0; e < vol.length; e += 1) for (let i = 0; i < 10; i += 1) { const at_ = ten[e * 10 + i]; sum[at_] += vol[e]; held_[at_] += vol[e] * stiffAt(e); if (skinned[e] > 0.02) skin_[at_] = 1; }
+    for (let i = 0; i < n; i += 1) { const own_ = home[i] >= 0 && soft[home[i]]; if (own_ && sum[i]) harder[i] = (rulesOf(mats[home[i]]).E / (held_[i] / sum[i])) * Math.max(skin_[i], own_.E / own_.allow); }
+  }
+  const stressAt = (i: number, k: number) => short[i] * harder[i] * hard([0, 1, 2, 3, 4, 5].map((c) => sa[i * 6 + c] * k + sb[i * 6 + c]));
   // ---- shaken, or loaded again and again
   const { life } = load;
   const shaking = life && !['often', 'knock'].includes(life);

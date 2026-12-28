@@ -592,7 +592,17 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   };
   // Hidden pieces are still made and counted. They are only out of the way.
   const hidden = spec.edits?.more?.hidden;
-  const seen = useMemo(() => (hidden ? { ...drawing, solids: drawing.solids.filter((solid) => !hidden[solid.part ?? '']), parts: drawing.parts.filter((part) => !hidden[part.id]), fixed: drawing.fixed?.filter((solid) => { const one = drawing.joined?.find((each) => each.key === solid.joint); return !one || !(hidden[one.a] || hidden[one.b]); }) } : drawing), [drawing, hidden]);
+  const unhidden = useMemo(() => (hidden ? { ...drawing, solids: drawing.solids.filter((solid) => !hidden[solid.part ?? '']), parts: drawing.parts.filter((part) => !hidden[part.id]), fixed: drawing.fixed?.filter((solid) => { const one = drawing.joined?.find((each) => each.key === solid.joint); return !one || !(hidden[one.a] || hidden[one.b]); }) } : drawing), [drawing, hidden]);
+  // Cut open, a lattice is unhidden as it will be printed. It is worked out in the background, once the hand has stopped.
+  const [opened, setOpened] = useState<{ of: Drawing; drawing: Drawing | null } | null>(null);
+  const cored = Boolean(slice) && unhidden.solids.some((solid) => solid.core);
+  useEffect(() => {
+    if (!cored) return;
+    let gone = false;
+    const wait = window.setTimeout(() => { void askKernel('inside', unhidden).then((inside) => { if (!gone) setOpened({ of: unhidden, drawing: inside }); }); }, 200);
+    return () => { gone = true; window.clearTimeout(wait); };
+  }, [cored, unhidden]);
+  const seen = (cored && opened?.of === unhidden && opened.drawing) || unhidden;
   // Pieces shaped by others need the kernel before their pictures are right.
   const shaped = drawing.solids.some((solid) => solid.less?.length || solid.more?.length || solid.only?.length);
   const [, setHere] = useState(kernelReady);
@@ -714,7 +724,8 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   const packOut = async () => {
     const ready = await loadKernel();
     const done = load ? loaded ?? loadOf(drawing, load) : null;
-    const pack = packOf({ drawing, name, date: new Date(), pdf: makePdf(), step: ready && hasStep(drawing) ? stepFile(drawing, name, new Date()) : null, checks: [...alerts.map((one) => one.words), ...checks.filter((one) => !one.startsWith('Load worked out')), ...(load && done ? [`Load worked out: ${saysLoad(drawing, load, done)} An estimate.`] : [])], link: linkOf({ ...spec, notes: undefined, locked: undefined }), strength: done && !done.why ? strengthPdf(done) : null });
+    const print = drawing.pieces.some((piece) => piece.material === 'printed') || drawing.solids.some((solid) => solid.core) ? await skinned(drawing, '3mf', name) : null;
+    const pack = packOf({ print: typeof print === 'string' ? null : print, drawing, name, date: new Date(), pdf: makePdf(), step: ready && hasStep(drawing) ? stepFile(drawing, name, new Date()) : null, checks: [...alerts.map((one) => one.words), ...checks.filter((one) => !one.startsWith('Load worked out')), ...(load && done ? [`Load worked out: ${saysLoad(drawing, load, done)} An estimate.`] : [])], link: linkOf({ ...spec, notes: undefined, locked: undefined }), strength: done && !done.why ? strengthPdf(done) : null });
     save(`${file} for the workshop.zip`, pack, 'application/zip');
   };
   // Turning the design while editing. It starts from the side being drawn on, so nothing jumps.
@@ -751,7 +762,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
     setTab('3D');
   } : null;
   const kit: Kit = {
-    drawing: seen, edits: spec.edits ?? {}, ids: here, view: touch?.view ?? view, tab: in3d ? '3D' : tab, own: true, spot: touch?.spot ?? null, node, edge: touch?.edge ?? null, face: touch?.face ?? null, shaping, unit, can, can_undo: Boolean(undo), can_redo: Boolean(redo), tool, full, apart, slicing: Boolean(slice), hiding: Boolean(hidden), locked, clip: canPaste, mine, tube: spec.sizes.tube ?? 40,
+    drawing: unhidden, edits: spec.edits ?? {}, ids: here, view: touch?.view ?? view, tab: in3d ? '3D' : tab, own: true, spot: touch?.spot ?? null, node, edge: touch?.edge ?? null, face: touch?.face ?? null, shaping, unit, can, can_undo: Boolean(undo), can_redo: Boolean(redo), tool, full, apart, slicing: Boolean(slice), hiding: Boolean(hidden), locked, clip: canPaste, mine, tube: spec.sizes.tube ?? 40,
     change: (edits, did) => setEdits(edits, true, did), choose: (ids) => { setPicked(ids); if (ids.length && tool === 'draw') setTool('select'); }, go: (to) => { if (to === 'Edit') startEdit(); setTab(to); }, setView, setTool, shape, setNode, setUnit, lock, act, say: tell,
   };
   const done = () => { setBar(null); setMenu(null); setTouch(null); };

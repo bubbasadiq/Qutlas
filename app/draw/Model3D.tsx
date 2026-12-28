@@ -550,7 +550,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
         clear();
         model = new THREE.Group();
         for (const solid of look.drawing.solids) {
-          const shape = smooth(THREE, dress(THREE, shapeOf(THREE, solid), solid));
+          const shape = solid.fine ? shapeOf(THREE, solid) : smooth(THREE, dress(THREE, shapeOf(THREE, solid), solid));
           shape.computeBoundingBox();
           const mesh = new THREE.Mesh(shape, looks.of(solid, false, Boolean(look.plain)));
           mesh.castShadow = solid.material !== 'glass' && solid.material !== 'acrylic';
@@ -561,7 +561,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
           core.userData = { inside: true, piece: mesh.userData.piece, middle: mesh.userData.middle };
           core.visible = false;
           model.add(core);
-          if (!solid.seam) { const lines = new THREE.LineSegments(new THREE.EdgesGeometry(shape, 30), edge); lines.userData = { piece: mesh.userData.piece, middle: mesh.userData.middle }; model.add(lines); }
+          if (!solid.seam && !solid.fine) { const lines = new THREE.LineSegments(new THREE.EdgesGeometry(shape, 30), edge); lines.userData = { piece: mesh.userData.piece, middle: mesh.userData.middle }; model.add(lines); }
         }
         // Welds, bolts and pins. They cannot be chosen, and step aside when it is taken apart.
         for (const solid of look.drawing.fixed ?? []) { const mesh = new THREE.Mesh(shapeOf(THREE, solid), looks.of(solid, false, Boolean(look.plain))); mesh.userData = { solid, fixed: true }; mesh.raycast = () => {}; model.add(mesh); }
