@@ -70,6 +70,8 @@ import { follow, grown, newForm, ownShape, setForm, setRibs } from '../lib/draw/
 import { apart as apartIn, fromDxf } from '../lib/draw/dxf';
 import { put as putIn, together } from '../lib/draw/more';
 import type { Spot } from '../lib/draw/outline';
+import Book, { Purpose } from './Book';
+import { remade } from '../lib/draw/book/make';
 import { applyRules, givingWay } from '../lib/draw/rules';
 import { closePage, crossPages, makingPages, patternPages } from '../lib/draw/sheets';
 import { shownIn, isUnit, sum, type Unit } from '../lib/draw/sums';
@@ -307,6 +309,7 @@ export default function DrawStudio() {
   const jump = (to: number) => { const all = [...past, marked(state), ...ahead]; if (to === past.length || !all[to] || can !== 'change') return; goBack(all[to]); setPast(all.slice(0, to)); setAhead(all.slice(to + 1)); };
   const told = (one: State) => one.did ? `${one.did[0].toUpperCase()}${one.did.slice(1)}` : one.spec?.edits?.items?.length || one.spec?.edits?.moved ? 'Changed by hand' : one.spec ? 'Started' : 'Nothing drawn';
   const blank = (called?: string) => { setCan('change'); change({ ...empty, spec: { id: newKey(), model: 'own', sizes: startSizes(findModel('own')!), units: 1, ...(called ? { name: called.slice(0, 60) } : {}) }, asked: called ?? '' }); setText(''); setLost(''); setOwn(false); show(); };
+  const fromBook = (made: Pick<Spec, 'sizes' | 'edits' | 'name'>, asked = '', notes: string[] = []) => { setCan('change'); change({ ...empty, notes, asked, spec: { id: newKey(), model: 'own', units: 1, ...made } }); setKept(false); setText(''); setLost(''); show(); };
   const show = () => requestAnimationFrame(() => stage.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
   const say = (said: string) => {
     if (!said) return;
@@ -329,18 +332,18 @@ export default function DrawStudio() {
         <button type="submit" className="primary-button">Draw it</button>
       </form>}
 
-      {lost && <p className="draw-lost" role="status">We cannot draw that from words yet. <button type="button" className="text-button" onClick={() => blank(lost)}>Draw it yourself</button> or <Link href={`${routeBrief(lost)}?brief=${encodeURIComponent(lost)}`}>send it to our team</Link></p>}
+      {lost && spec && <p className="draw-lost" role="status">We cannot draw that from words yet. <button type="button" className="text-button" onClick={() => blank(lost)}>Draw it yourself</button> or <Link href={`${routeBrief(lost)}?brief=${encodeURIComponent(lost)}`}>send it to our team</Link></p>}
 
       {wrong && <p className="draw-lost" role="alert">{wrong}</p>}
       {checking && <CheckFile file={checking} onClose={() => setChecking(null)} />}
 
       <div ref={stage} className="draw-stage-top">
-        {own ? <OwnShape onBack={() => setOwn(false)} /> : spec
+        {own ? <OwnShape onBack={() => setOwn(false)} /> : lost && !spec ? <Purpose words={lost} onPick={fromBook} onBlank={() => blank(lost)} onBack={() => { setLost(''); setText(''); }} /> : spec
           ? <Net onBack={() => { if (past.length) undo(); else setState(empty); }}><Studio key={spec.id} live={live} room={where?.room} onShare={() => setKept(true)} onLeave={() => { change(empty); setText(''); setLost(''); setCan('change'); }} onCopy={() => copySpec(spec)} spec={spec} notes={notes} hint={hint} asked={asked} can={can} full={full}
               setSpec={(next, remember, did, said) => change({ ...state, spec: next, hint: said ?? '' }, remember, did)} tell={(words) => setState((now) => ({ ...now, hint: now.hint === words ? `${words} ` : words }))} history={[...past, state, ...ahead].map(told)} step={past.length} jump={jump} onSay={say} onFile={openFile} mark={mark}
               undo={past.length ? undo : undefined} redo={ahead.length ? redo : undefined} /></Net>
           : where && !wrong ? <div className="draw-studio"><div className="draw-nothing" role="status">{nameless ? <Join onDone={(name) => { iAm(name); setNamed(true); }} /> : <p>Opening the drawing</p>}</div></div>
-          : <><Yours account={account} onOnline={openOnline} onOpen={openSaved} onCopy={(one) => { const got = fromQuery(new URLSearchParams(one.link)); if (got) copySpec(got); }} onFile={openFile} onSave={(one) => { const got = fromQuery(new URLSearchParams(one.link)); save(fileName(got), toFile(one.link, one.versions), 'application/json'); }} /><Starts onBlank={() => { blank(); }} onPick={(model) => { setCan('change'); change({ ...empty, spec: { id: newKey(), model: model.id, sizes: startSizes(model), units: 1 } }); setKept(false); setText(''); setLost(''); show(); }} onKit={(kit) => { const made = kitEdits(kit); setCan('change'); change({ ...empty, spec: { id: newKey(), model: 'own', name: made.name, sizes: made.sizes, units: 1, edits: made.edits } }); setKept(false); setText(''); setLost(''); show(); }} onOwn={() => { setOwn(true); setLost(''); show(); }} /></>}
+          : <><Yours account={account} onOnline={openOnline} onOpen={openSaved} onCopy={(one) => { const got = fromQuery(new URLSearchParams(one.link)); if (got) copySpec(got); }} onFile={openFile} onSave={(one) => { const got = fromQuery(new URLSearchParams(one.link)); save(fileName(got), toFile(one.link, one.versions), 'application/json'); }} /><Book onPick={fromBook} usual={(find) => <Starts find={find} onBlank={() => { blank(); }} onPick={(model) => { setCan('change'); change({ ...empty, spec: { id: newKey(), model: model.id, sizes: startSizes(model), units: 1 } }); setKept(false); setText(''); setLost(''); show(); }} onKit={(kit) => { const made = kitEdits(kit); setCan('change'); change({ ...empty, spec: { id: newKey(), model: 'own', name: made.name, sizes: made.sizes, units: 1, edits: made.edits } }); setKept(false); setText(''); setLost(''); show(); }} onOwn={() => { setOwn(true); setLost(''); show(); }} />} /></>}
       </div>
     </div>
   );
@@ -354,19 +357,21 @@ function Join({ onDone }: { onDone: (name: string) => void }) {
 const fileName = (spec: Spec | null) => `Qutlas ${((spec?.name || (spec && findModel(spec.model)?.name)) ?? 'drawing').replace(/[^\p{L}\d ]/gu, '').trim() || 'drawing'}.qutlas`;
 const limitedTo = (limited: string[]) => (limited.length ? `${limited.join(', ')} set to the nearest we can make.` : '');
 
-function Starts({ onBlank, onPick, onKit, onOwn }: { onBlank: () => void; onPick: (model: Model) => void; onKit: (kit: Ready) => void; onOwn: () => void }) {
+// What people start from most, and any of it a search finds.
+function Starts({ find, onBlank, onPick, onKit, onOwn }: { find: string; onBlank: () => void; onPick: (model: Model) => void; onKit: (kit: Ready) => void; onOwn: () => void }) {
   const ready = useMemo(() => kits.map((kit) => { const { sizes, edits } = kitEdits(kit); return { kit, drawing: draw(findModel('own')!, sizes, 1, undefined, edits) }; }), []);
   const box = { x: 0, y: 0, w: 100, h: 80 };
+  const has = (name: string, words: RegExp) => !find || name.toLowerCase().includes(find) || (find.length > 3 && words.test(find));
   return (
-    <ul className="draw-starts">
-      <li className="is-blank"><button type="button" onClick={onBlank}><svg viewBox="0 0 220 96" aria-hidden="true"><path d="M14 80C15 56 13 36 16 19c30-3 62-1 92-2 1 20-1 42 1 64M16 48c30 2 60-1 91 1" /><path className="is-tidy" d="M136 82V18h70v64M136 49h70" /></svg><strong>Draw it yourself</strong></button></li>
-      {shelfOrder.map((id) => {
+    <>
+      {!find && <li className="is-blank"><button type="button" onClick={onBlank}><svg viewBox="0 0 220 96" aria-hidden="true"><path d="M14 80C15 56 13 36 16 19c30-3 62-1 92-2 1 20-1 42 1 64M16 48c30 2 60-1 91 1" /><path className="is-tidy" d="M136 82V18h70v64M136 49h70" /></svg><strong>Draw it yourself</strong></button></li>}
+      {shelfOrder.filter((id) => has(findModel(id)!.name, findModel(id)!.words)).map((id) => {
         const model = findModel(id)!;
         return <li key={id}><button type="button" onClick={() => onPick(model)}><span><Picture art={pictureArt(draw(model, startSizes(model), 1), { x: 4, y: 4, w: 92, h: 72 }, 0.3)} box={box} /></span><strong>{model.name}</strong></button></li>;
       })}
-      {ready.map(({ kit, drawing }) => <li key={kit.id}><button type="button" onClick={() => onKit(kit)}><span><Picture art={pictureArt(drawing, { x: 4, y: 4, w: 92, h: 72 }, 0.3)} box={box} /></span><strong>{kit.name}</strong></button></li>)}
-      <li className="is-logo"><button type="button" onClick={onOwn}><span><svg viewBox="0 0 100 80" aria-hidden="true"><path d="M50 8c5 13 14 15 25 13-3 11 1 19 13 25-13 3-18 11-16 24-11-4-20 0-26 6-6-8-14-11-25-7 3-13-1-21-13-26 12-4 16-12 13-23 12 3 22 0 29-12Zm0 25a11 11 0 1 0 0 22 11 11 0 0 0 0-22Z" fill="#c3ccd5" stroke="#14152e" strokeWidth=".4" fillRule="evenodd" /></svg></span><strong>Your logo or shape</strong></button></li>
-    </ul>
+      {ready.filter(({ kit }) => has(kit.name, kit.words)).map(({ kit, drawing }) => <li key={kit.id}><button type="button" onClick={() => onKit(kit)}><span><Picture art={pictureArt(drawing, { x: 4, y: 4, w: 92, h: 72 }, 0.3)} box={box} /></span><strong>{kit.name}</strong></button></li>)}
+      {!find && <li className="is-logo"><button type="button" onClick={onOwn}><span><svg viewBox="0 0 100 80" aria-hidden="true"><path d="M50 8c5 13 14 15 25 13-3 11 1 19 13 25-13 3-18 11-16 24-11-4-20 0-26 6-6-8-14-11-25-7 3-13-1-21-13-26 12-4 16-12 13-23 12 3 22 0 29-12Zm0 25a11 11 0 1 0 0 22 11 11 0 0 0 0-22Z" fill="#c3ccd5" stroke="#14152e" strokeWidth=".4" fillRule="evenodd" /></svg></span><strong>Your logo or shape</strong></button></li>}
+    </>
   );
 }
 
@@ -389,7 +394,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   const setSpec = (raw: Spec, remember?: boolean, did?: string) => {
     let next = raw;
     let said: string | undefined;
-    if (can === 'change' && raw.edits && raw.edits !== spec.edits) next = { ...raw, edits: givingWay(spec.edits, follow(spec.edits, raw.edits)) };
+    if (can === 'change' && raw.edits && raw.edits !== spec.edits) next = { ...raw, edits: remade(spec.edits, givingWay(spec.edits, follow(spec.edits, raw.edits))) };
     if (can === 'change' && next.edits?.more?.rules) { const done = applyRules(next.edits, next.sizes); next = { ...next, edits: done.edits }; if (done.circling) said = 'Those rules chase each other. Let one of them go.'; }
     if (can === 'change') put(next, remember, did, said); else if (can === 'note' && next.sizes === spec.sizes && next.edits === spec.edits && next.units === spec.units) put(next, false);
   };

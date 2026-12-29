@@ -344,7 +344,7 @@ test('reads the ways people really say sizes', () => {
   assert.equal(sizes('1/2 inch plate 300x200').sizes.thickness, 12);
   assert.equal(sizes('guard 1200 by 1200').model, 'guard');
   assert.equal(sizes('guard rail 3m').model, 'railing');
-  assert.equal(sizes('bed side table').name, 'Bed side table');
+  assert.equal(sizes('bed side table').name, 'Bedside table');
   assert.equal(sizes('pedestrian gate 1m').sizes.leaves, 1);
   assert.equal(sizes('dining table for 6').sizes.length, 1800);
   assert.ok(readRequest('500000 tables').limited.includes('How many'));

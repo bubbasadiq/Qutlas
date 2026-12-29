@@ -3,10 +3,11 @@
 import { useRouter } from 'next/navigation';
 import { ChangeEvent, useRef, useState } from 'react';
 import { acceptAttribute } from './lib/files';
-import { readRequest } from './lib/draw/read';
 import { setPendingFiles } from './lib/pending-files';
 import { routeBrief } from './lib/route-brief';
 import { PaperIcon } from './request/parts';
+
+const service = /\b(?:repair\w*|fix(?:ing)?|broken|servic(?:e|ing)|maintain|maintenance|install\w*|replace\w*|refurbish\w*|re-?paint\w*|re-?spray\w*|deliver(?:y|ed)?|quotation|invoice|call me|visit|site visit)\b/i;
 
 // The homepage box. The words decide which page opens next (see lib/route-brief), and any files go along.
 export default function HomeRequirement() {
@@ -18,8 +19,8 @@ export default function HomeRequirement() {
   const go = () => {
     setPendingFiles(files);
     const brief = text.trim();
-    // Something we can draw goes straight to a drawing. A file means there is one already, so that goes to the team.
-    const page = !files.length && readRequest(brief).kind === 'drawn' ? '/draw' : routeBrief(brief);
+    // Anything to be made starts as a drawing. A file means there is one already, and work on something they have is for the team.
+    const page = !files.length && brief && !service.test(brief) ? '/draw' : routeBrief(brief);
     router.push(`${page}${brief ? `?brief=${encodeURIComponent(brief)}` : ''}`);
   };
 

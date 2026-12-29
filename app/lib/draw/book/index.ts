@@ -85,3 +85,14 @@ const real = new Set('grater sheller kernel cutter thresher peeler cracker blend
 export function respelt(text: string, near: (a: string, b: string) => boolean): string {
   return text.replace(/[a-z]{5,}/g, (word) => (vocabulary.has(one(word)) || real.has(word) ? word : [...vocabulary].find((right) => right[0] === word[0] && near(one(word), right)) ?? word));
 }
+
+// Everything with these letters in one of its names, the nearest first, each called by the name that was found.
+export function findAll(text: string, most = 60): { recipe: Recipe; said: Sizes; name: string }[] {
+  const want = text.toLowerCase().trim().replace(/\s+/g, ' ');
+  const score = (name: string) => (name === want ? 0 : name.startsWith(want) ? 1 : name.includes(` ${want}`) ? 2 : name.includes(want) ? 3 : 9);
+  const best = new Map<string, { recipe: Recipe; said: Sizes; name: string; by: number }>();
+  const add = (recipe: Recipe, said: Sizes, name: string, by: number) => { if (by < 9 && by < (best.get(recipe.id)?.by ?? 9)) best.set(recipe.id, { recipe, said, name, by }); };
+  for (const one of book) add(one, {}, one.name, score(one.name.toLowerCase()));
+  for (const { recipe, said, name } of called.values()) add(recipe, said, name[0].toUpperCase() + name.slice(1), score(name));
+  return [...best.values()].sort((a, b) => a.by - b.by || a.name.length - b.name.length).slice(0, most);
+}
