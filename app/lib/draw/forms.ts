@@ -138,18 +138,19 @@ export function blend({ w, h, w2, h2, long, t, a, b }: Params): Made {
   const hollow = t > 0 && Math.min(w, h, w2, h2) > 2 * t + 1;
   return skin(outer, hollow ? [ring(w - 2 * t, h - 2 * t, a, -long / 2), ring(w2 - 2 * t, h2 - 2 * t, b, long / 2)] : null, false, true);
 }
-// The right half of an outline turned about the line up its middle.
-export function spin(loop: Loop, deg: number): Made {
+// The right half of an outline turned about the line up its middle. bore: the hole left through it.
+export function spin(loop: Loop, deg: number, bore = 0): Made {
   const half: Loop = [];
   const mid = (Math.min(...loop.map((p) => p[0])) + Math.max(...loop.map((p) => p[0]))) / 2;
-  loop.forEach((p, i) => { // keep what is right of the middle
+  const edge = mid + bore / 2;
+  loop.forEach((p, i) => { // keep what is right of the middle, or of the bore
     const q = loop[(i + 1) % loop.length];
-    if (p[0] >= mid - 1e-6) half.push([p[0] - mid, p[1]]);
-    if (p[0] > mid !== q[0] > mid && Math.abs(q[0] - p[0]) > 1e-9) { const k = (mid - p[0]) / (q[0] - p[0]); half.push([0, p[1] + (q[1] - p[1]) * k]); }
+    if (p[0] >= edge - 1e-6) half.push([p[0] - mid, p[1]]);
+    if (p[0] > edge !== q[0] > edge && Math.abs(q[0] - p[0]) > 1e-9) { const k = (edge - p[0]) / (q[0] - p[0]); half.push([bore / 2, p[1] + (q[1] - p[1]) * k]); }
   });
   const low = (Math.min(...half.map((p) => p[1])) + Math.max(...half.map((p) => p[1]))) / 2;
   // Points in the middle of a straight run would leave the flat ends of a part turn open.
-  const profile = half.map(([x, y]): [number, number] => [Math.max(0.02, x), y - low]).filter((q, i, all) => { const [p, r] = [all[(i + all.length - 1) % all.length], all[(i + 1) % all.length]]; return Math.abs((q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0])) > 1e-4; });
+  const profile = half.map(([x, y]): [number, number] => [deg >= 359.9 ? Math.max(0, x) : Math.max(0.02, x), y - low]).filter((q, i, all) => { const r = all[(i + 1) % all.length]; return Math.hypot(r[0] - q[0], r[1] - q[1]) > 1e-4; }).filter((q, i, all) => { const [p, r] = [all[(i + all.length - 1) % all.length], all[(i + 1) % all.length]]; return Math.abs((q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0])) > 1e-4; });
   const full = deg >= 359.9;
   const steps = Math.max(8, Math.ceil(((Math.min(360, deg) * Math.PI) / 180) / 0.13));
   return skin(Array.from({ length: full ? steps : steps + 1 }, (_, i) => { const a = ((Math.min(360, deg) * Math.PI) / 180) * (i / steps); return profile.map(([x, y]): Vec => [Math.cos(a) * x, y, Math.sin(a) * x]); }), null, full);

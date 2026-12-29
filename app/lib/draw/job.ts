@@ -456,9 +456,11 @@ export class Job {
   private showBoard(board: Extract<Part, { kind: 'board' }>, cuts: ShapeItem[]) {
     const { label, at, u, v, id: part } = board;
     const material = this.of(board.material, false, board.m);
-    const t = (board.m || board.item) && material !== board.material && !stuff[material].sheet.includes(board.t) ? thickOf(material, board.t) : board.t;
     const width = Math.hypot(...u);
     const height = Math.hypot(...v);
+    // Thicker than any sheet is a solid lump of metal, or a board seen on its edge, and stays as it was drawn.
+    const lump = board.t > Math.max(...stuff[material].sheet) && (isMetal(material) || Math.min(width, height) < board.t);
+    const t = (board.m || board.item) && material !== board.material && !stuff[material].sheet.includes(board.t) && !lump ? thickOf(material, board.t) : board.t;
     const U = scaled(u, 1 / width);
     const V = scaled(v, 1 / height);
     const across = cross(u, v);
