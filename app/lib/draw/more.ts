@@ -25,6 +25,7 @@ export type More = {
   ops?: Record<string, Op>;
   rules?: Record<string, string>; // a size and the sum that sets it
   vars?: Record<string, string>; // sizes with names
+  from?: Record<string, string>; // the recipe it was drawn from, and what was added to it
   dims?: Record<string, Dim>;
   guides?: Record<string, Guide>;
   joints?: Record<string, Fix>;
@@ -59,7 +60,7 @@ const checks: { [K in MapName]-?: (one: never) => boolean } = {
   names: (one: unknown) => text(one, 60), notes: (one: unknown) => text(one, 400), groups: (one: unknown) => text(one, 12), called: (one: unknown) => text(one, 60), hidden: (one: unknown) => one === 1, order: (one: unknown) => num(one, 1e7),
   looks: (one: Look) => Object.keys(finishes).includes(one?.f) && (one.c === undefined || /^#[0-9a-f]{6}$/.test(one.c)) && (one.gloss === undefined || (num(one.gloss, 1) && one.gloss >= 0)),
   ops: (one: Op) => ['cut', 'keep', 'add'].includes(one?.op) && ids(one.with),
-  rules: (one: unknown) => text(one, 200), vars: (one: unknown) => text(one, 200),
+  rules: (one: unknown) => text(one, 200), vars: (one: unknown) => text(one, 200), from: (one: unknown) => text(one, 60),
   dims: (one: Dim) => view(one?.view) && spot(one.a) && spot(one.b) && num(one.off),
   guides: (one: Guide) => view(one?.view) && (one.way === 'x' || one.way === 'y') && num(one.at),
   welds: (one: Weld) => text(one?.a, 60) && text(one.b, 60) && ['fillet', 'butt', 'spot'].includes(one.kind) && num(one.size, 50) && one.size > 0,

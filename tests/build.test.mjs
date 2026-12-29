@@ -270,8 +270,8 @@ test('holes in folded sheet land in the flat pattern, and warn when too near a f
 test('everyday requests are drawn as the thing that was asked for', () => {
   const name = (said) => { const got = readRequest(said); return got.kind === 'drawn' ? got.spec.name ?? got.spec.model : got.kind; };
   for (const [said, want] of [['security door 900 x 2100', 'Security door'], ['cabinet with 2 doors', 'cabinet'], ['wardrobe 3 doors', 'cabinet'], ['chair', 'Chair'], ['table for 6 chairs', 'table'], ['canopy for car park', 'Canopy'], ['roof rack for car', 'Roof rack'], ['engine mount', 'Mounting bracket'],
-    ['wheelchair ramp', 'Ramp'], ['bbq grill', 'Grill'], ['window grill 1200 x 1200', 'guard'], ['stand for generator', 'table'], ['phone stand', 'Phone stand'], ['shelf bracket', 'bracket'], ['sign board', 'Sign'], ['square tube 50x50x3 6m', 'Tube'], ['2 inch pipe 3m', 'Round pipe'], ['asdfgh', 'unknown']]) assert.equal(name(said), want, said);
+    ['wheelchair ramp', 'Wheelchair ramp'], ['bbq grill', 'Bbq grill'], ['window grill 1200 x 1200', 'guard'], ['stand for generator', 'table'], ['phone stand', 'Phone stand'], ['shelf bracket', 'bracket'], ['sign board', 'Sign'], ['square tube 50x50x3 6m', 'Tube'], ['2 inch pipe 3m', 'Round pipe'], ['asdfgh', 'unknown']]) assert.equal(name(said), want, said);
   assert.equal(readRequest('solar stand for 6 550w panels').spec.sizes.panels, 6);
   const fence = readRequest('fence 10m').spec;
-  assert.equal(fence.units * fence.sizes.length, 10000);
+  assert.equal(fence.units * Number(fence.edits.more.vars.width), 10000);
 });

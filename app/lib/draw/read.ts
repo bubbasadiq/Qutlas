@@ -4,6 +4,10 @@ import { newForm, newFree, settled } from './craft.ts';
 import type { Pull } from './pull.ts';
 import { coreFor } from './core.ts';
 import { sheetFor } from './flex.ts';
+import { findRecipe, forSomething, recipeOf, respelt } from './book/index.ts';
+import { design, extrasIn, recipeIn, remade } from './book/make.ts';
+import { settled as fitted } from './book/recipe.ts';
+import { extrasSaid, onShaft, sizesSaid } from './book/said.ts';
 import { bestWay, freeStarts, type FreeStart, type Rib } from './free.ts';
 import type { FormItem } from './job.ts';
 import type { Approval, Note } from './review.ts';
@@ -442,6 +446,79 @@ function kitFrom(text: string): Reading | null {
   return { kind: 'drawn', limited: [], notes: [], spec: { model: 'own', sizes: made.sizes, units: Math.min(500, Math.max(1, Number(units?.[1] ?? units?.[2] ?? 1))), name: made.name, edits: { ...made.edits, ...(metal ? { made: metal === 'steel' ? {} : { steel: metal } } : {}) } } };
 }
 
+// What it is to be made of, when that was said.
+const metalIn = (clean: string): Stuff | undefined => (/\bstainless\b/.test(clean) ? 'stainless' : /\balumini?um\b/.test(clean) ? 'aluminium' : /\bbrass|bronze\b/.test(clean) ? 'brass' : /\bcopper\b/.test(clean) ? 'copper' : /\b(?:mild steel|steel|iron)\b(?! top)/.test(clean) ? 'steel' : undefined);
+const woodIn = (clean: string): Stuff | undefined => (/\b(mahogany|iroko|teak|oak|walnut|ebony|pine|bamboo|plywood|mdf|hardwood)\b/.exec(clean)?.[1] ?? (/\bply\b/.test(clean) ? 'plywood' : /\b(?:wood|wooden|timber)\b/.test(clean) ? 'hardwood' : undefined)) as Stuff | undefined;
+const stoneIn = (clean: string) => /\b(marble|quartz|granite)\b/.exec(clean)?.[1] as Stuff | undefined;
+const boardy = new Set<Stuff>(['plywood', 'mdf', 'hardwood', 'mahogany', 'iroko', 'teak', 'oak', 'walnut', 'ebony', 'pine', 'bamboo']);
+const inWood = (edits: Edits, wood: Stuff): Edits => ({ ...edits, items: edits.items?.map((item) => (item.m && (boardy.has(wood) ? boardy.has(item.m) : item.m === 'granite') ? { ...item, m: wood } : item)) });
+
+const runs = new Set(['fence', 'barrier', 'trough', 'cabletray', 'ductpiece', 'conveyor', 'trellis', 'screen', 'grating', 'gondola', 'worktop', 'scaffold']);
+// The plain table and shelf have no wheels or drawers of their own, so asked for with those they come from the book.
+const fuller: Record<string, string> = { table: 'worktable', cabinet: 'bookcase' };
+function bySense(clean: string) {
+  const model = nameModel(clean);
+  const other = model && fuller[model.id] ? recipeOf(fuller[model.id])! : undefined;
+  const plain = findRecipe(clean);
+  if (other && !plain?.whole && extrasSaid(other, clean).some((one) => one === 'wheels' || one === 'drawers')) return { recipe: other, said: {}, name: model!.id === 'table' ? 'table' : 'shelf', words: ['table'], whole: true };
+  const meant = plain?.whole || (model && !['table', 'cabinet', 'frame', 'plate', 'box'].includes(model.id)) ? null : forSomething(clean);
+  if (meant) return meant;
+  // A longer name once its spelling is put right: "chiken cage" is more than a cage.
+  const right = respelt(clean, near);
+  const better = right === clean ? null : findRecipe(right);
+  return better?.whole && better.words.length > (plain?.words.length ?? 1) ? better : plain;
+}
+
+// Something from the recipe book, by any of its names. whole: the name was all of what was asked for.
+function bookFrom(text: string): { reading: Reading; whole: boolean; recipe: string } | null {
+  const clean = tidy(text);
+  const shaft = onShaft(clean);
+  const found = shaft ? { recipe: recipeOf('drive')!, said: shaft, name: 'shaft', words: ['shaft'], whole: true } : bySense(clean);
+  if (!found) return null;
+  const { recipe } = found;
+  // Its own name is taken out first, so "3 step ladder" is not three of them and "wine rack" is not a size.
+  const { said, rest } = sizesSaid(recipe, shaft ? clean.replace(/\d+ (?=[a-z ]*(?:gear|pulley|sprocket|flywheel|coupling))/g, '') : clean);
+  const sizes = { ...found.said, ...said };
+  if (recipe.id === 'gear' && sizes.teeth && !sizes.across) sizes.across = 6 * (sizes.teeth + 2); // more teeth is a bigger gear, not smaller teeth
+  const many = /\b(\d+)\s*(?:pieces|pcs|units|sets|of (?:them|these))\b/.exec(rest)?.[1] ?? /^\s*(?:(?:i|we|please|can|you|need|want|make|me|us|would|like|build|draw|get)\s+)*(\d{1,3})\s+(?!mm|cm|m\b|l\b|lt?rs?\b|lit|kg|kilo|ton|inch|foot|feet)[a-z]/.exec(rest)?.[1];
+  // Longer than one can be made: so many of them, end to end.
+  const run = Object.keys(recipe.sizes)[0]; const { start, max } = recipe.sizes[run];
+  const lots = runs.has(recipe.id) && !many && sizes[run] > max ? Math.min(500, Math.ceil(sizes[run] / start)) : 0;
+  if (lots) { sizes[run] = Math.round(sizes[run] / lots); said[run] = sizes[run]; }
+  const made = design(recipe, sizes, extrasSaid(recipe, clean), metalIn(clean) ? { steel: metalIn(clean)! } : undefined);
+  const wood = woodIn(clean) ?? stoneIn(clean);
+  const fit = fitted(recipe, sizes);
+  const limited = Object.keys(said).filter((key) => Math.abs(fit[key] - said[key]) > Math.max(0.6, said[key] * 0.001)).map(sayVar);
+  const name = found.name.length > 3 ? sayVar(found.name) : recipe.name;
+  return { recipe: recipe.id, whole: found.whole, reading: { kind: 'drawn', limited, notes: [...(lots ? [`Drawn as ${lots} pieces to go end to end.`] : []), ...(recipe.start ? ['A first shape. Our team works out the rest with you.'] : []), ...made.without.map((one) => `Drawn without ${one}.`)], spec: { model: 'own', sizes: made.sizes, units: ['gears', 'pulleys', 'train'].includes(recipe.id) ? 1 : lots || Math.min(500, Math.max(1, Number(many ?? 1))), name, edits: wood ? inWood(made.edits, wood) : made.edits } } };
+}
+
+// "40 teeth", "make it 1.8m wide", "add wheels": a change to something drawn from the book.
+function bookChange(text: string, current: Spec): Reading | null {
+  const recipe = recipeIn(current.edits);
+  if (!recipe) return null;
+  const clean = tidy(text);
+  const vars = { ...current.edits!.more!.vars };
+  const was = Object.fromEntries(Object.entries(vars).map(([key, n]) => [key, Number(n)]));
+  let rest = clean; const said: Sizes = {};
+  for (const [words, keys, way] of [['taller|higher', ['height', 'length'], 1], ['shorter|lower', ['height', 'length'], -1], ['wider|broader|bigger', ['width', 'across', 'length'], 1], ['narrower|smaller', ['width', 'across', 'length'], -1], ['longer', ['length', 'width'], 1], ['deeper', ['depth'], 1], ['shallower', ['depth'], -1], ['thicker', ['thickness'], 1], ['thinner', ['thickness'], -1]] as const) {
+    const m = new RegExp(`(?:by )?${NUM}${UNIT}\\s*(?:${words})\\b|\\b(?:${words})(?:\\s*by\\s*${NUM}${UNIT})?`).exec(rest); const key = keys.find((one) => one in recipe.sizes);
+    if (m && key) { const n = m[1] ?? m[3]; said[key] = n ? was[key] + way * Number(n) * ((m[2] ?? m[4]) ? unitScale[(m[2] ?? m[4])!] : 1) : was[key] * (way > 0 ? 1.2 : 0.8); rest = rest.replace(m[0], ' ; '); }
+  }
+  for (const key of Object.keys(recipe.sizes).filter((one) => recipe.sizes[one].count)) { const name = key.replace(/^.*_/, '').replace(/teeth$/, '(?:teeth|tooth)').replace(/(?:s|es)$/, '(?:es|s)?').replace(/shelv\(\?:es\|s\)\?/, 'shel(?:f|ves)'); const m = new RegExp(`\\b(?:add|1 more|another|extra)\\s*(\\d+|an?|another)?\\s*(?:more |extra )?${name}\\b`).exec(rest) ?? new RegExp(`()\\b(?:remove|less|minus|take out)\\s*(\\d+|an?|1)?\\s*${name}\\b`).exec(rest); if (m) { const less = m[1] === ''; said[key] = was[key] + (less ? -1 : 1) * (Number(less ? m[2] : m[1]) || 1); rest = rest.replace(m[0], ' ; '); } }
+  Object.assign(said, sizesSaid(recipe, rest).said);
+  const off = /\b(?:remove|without|no|take off|take away)\b/.test(clean);
+  const have = extrasIn(current.edits); const asked = extrasSaid(recipe, clean.replace(/\b(?:remove|without|no|take off|take away)\b/, 'with'));
+  const with_ = off ? have.filter((one) => !asked.includes(one)) : [...new Set([...have, ...asked])];
+  const [metal, wood] = [metalIn(clean), woodIn(clean)];
+  if (!Object.keys(said).length && with_.join() === have.join() && !metal && !wood) return null;
+  const fit = fitted(recipe, { ...was, ...said });
+  const from = { recipe: recipe.id, ...(with_.length ? { with: with_.join() } : {}) };
+  let edits = remade(current.edits, { ...current.edits!, ...(metal ? { made: { ...current.edits!.made, steel: metal } } : {}), more: { ...current.edits!.more, from, vars: { ...vars, ...Object.fromEntries(Object.keys(said).map((key) => [key, String(fit[key])])) } } });
+  if (wood) edits = inWood(edits, wood);
+  return { kind: 'drawn', limited: Object.keys(said).filter((key) => Math.abs(fit[key] - said[key]) > Math.max(0.6, said[key] * 0.001)).map(sayVar), notes: [], spec: { ...current, edits } };
+}
+
 // A length of steel on its own: "square tube 50x50x3 6m", "2 inch pipe 3m".
 function lengthFrom(text: string): Reading | null {
   let clean = tidy(text);
@@ -469,7 +546,29 @@ function lengthFrom(text: string): Reading | null {
 }
 
 export function readRequest(text: string, current: Spec | null = null): Reading {
-  if (!current) { const kit = flexFrom(text) ?? freeFrom(text) ?? kitFrom(text) ?? lengthFrom(text); if (kit) return kit; }
+  if (!current) {
+    const curved = flexFrom(text);
+    if (curved) return curved;
+    const made = bookFrom(text);
+    // A part we can work out the strength of is used when a weight is given, and a smooth one when it can be pulled into shape.
+    const free = made?.whole && !smooth.has(made.recipe) ? null : freeFrom(text);
+    if (free) return free;
+    if (loadIn(tidy(text)) && !(made && !['worktable', 'lookout'].includes(made.recipe))) { const held = readPart(text, null); if (held.kind === 'drawn' && held.spec.load) return held; }
+    const kit = kitFrom(text);
+    if (kit && (!made?.whole || closer.test(tidy(text)))) return kit;
+    if (made?.whole) return made.reading;
+    const length = lengthFrom(text);
+    if (length) return length;
+    const drawn = readPart(text, null);
+    if (drawn.kind === 'drawn') return drawn;
+    // Said in passing, or spelt nearly right.
+    return made?.reading ?? bookFrom(respelt(tidy(text), near))?.reading ?? drawn;
+  }
+  return bookChange(text, current) ?? readPart(text, current);
+}
+const smooth = new Set(['doorhandle', 'cup', 'rollingpin', 'knob', 'ductpiece', 'tablelamp', 'stool', 'planter']);
+const closer = /\b(?:adapt[eo]r|exhaust (?!hood|fan|stack|cone|nozzle)|(?:engine|gear ?box|motor|alternator|pump|starter) (?:mount|bracket)|drip|iv stand|infusion)/; // one of our ready designs is made for just this
+function readPart(text: string, current: Spec | null): Reading {
   let { rest: clean } = takeExtras(tidy(text), current);
   const { extras, drop } = takeExtras(tidy(text), current);
   // A drawing made by hand has no sizes of its own to set, so width and height stretch it.
