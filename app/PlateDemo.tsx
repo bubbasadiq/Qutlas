@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { PointerEvent, useEffect, useMemo, useRef, useState } from 'react';
+import Pick from './Pick';
 import { lineErrors, sheetGauges, weightOf, type CutLine, type SheetLine } from './lib/steel';
 
 // A real plate on the homepage, drawn to scale. What is set here goes into the cut list.
@@ -17,6 +18,7 @@ const across = sizes;
 const down = sizes.filter((size) => size <= 1220); // a full sheet is 2440 x 1220
 const holeCounts = [0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20];
 const holeSizes = [5, 6, 8, 10, 12, 14, 16, 18, 20, 25, 30, 40, 50]; // mm
+const mm = (value: number) => `${value}mm`;
 const nearest = (list: number[], value: number) => list.reduce((best, item) => (Math.abs(item - value) < Math.abs(best - value) ? item : best));
 
 // Drawing units per millimetre. The plate keeps its scale while it is pulled, and is refitted once it outgrows the frame or gets too small to read.
@@ -185,15 +187,16 @@ export default function PlateDemo() {
       </svg>
 
       <div className="plate-order">
-        <p className="plate-sentence">
-          <label><span className="sr-only">How many plates</span><select value={quantity} onChange={(event) => setQuantity(Number(event.target.value))}>{quantities.map((item) => <option key={item} value={item}>{item}</option>)}</select></label> steel {quantity === 1 ? 'plate' : 'plates'},{' '}
-          <label><span className="sr-only">Width in millimetres</span><select value={width} onChange={(event) => change({ width: Number(event.target.value) })}>{across.map((item) => <option key={item} value={item}>{item}</option>)}</select></label> by{' '}
-          <label><span className="sr-only">Height in millimetres</span><select value={height} onChange={(event) => change({ height: Number(event.target.value) })}>{down.map((item) => <option key={item} value={item}>{item}</option>)}</select></label> mm,{' '}
-          <label><span className="sr-only">Thickness</span><select value={thickness} onChange={(event) => change({ thickness: Number(event.target.value) })}>{sheetGauges.map(({ thickness: item }) => <option key={item} value={item}>{item} mm</option>)}</select></label> thick, with{' '}
-          <label><span className="sr-only">Holes in each plate</span><select value={holes} onChange={(event) => change({ holes: Number(event.target.value) })}>{holeCounts.filter((item) => holesFit(item, holeSize, width, height)).map((item) => <option key={item} value={item}>{item === 0 ? 'no holes' : item === 1 ? '1 hole' : `${item} holes`}</option>)}</select></label>
-          {holes > 0 && <>{' '}of <label><span className="sr-only">Hole size</span><select value={holeSize} onChange={(event) => change({ holeSize: Number(event.target.value) })}>{holeSizes.filter((item) => item >= thickness && holesFit(1, item, width, height)).map((item) => <option key={item} value={item}>{item} mm</option>)}</select></label></>}
-        </p>
-        <p className="plate-weight" aria-live="polite">{kg < 1 ? `${Math.round(kg * 1000)}g` : `${kg < 10 ? kg.toFixed(1) : Math.round(kg).toLocaleString('en-GB')}kg`}</p>
+        <dl className="plate-spec">
+          <div><dt>Plates</dt><dd><Pick name="Plates" value={quantity} options={quantities} onPick={setQuantity} /></dd></div>
+          <div><dt>Size</dt><dd><Pick name="Width, mm" value={width} options={across} onPick={(item) => change({ width: item })} /> x <Pick name="Height, mm" value={height} options={down} say={mm} onPick={(item) => change({ height: item })} /></dd></div>
+          <div><dt>Thickness</dt><dd><Pick name="Thickness" value={thickness} options={sheetGauges.map((gauge) => gauge.thickness)} say={mm} onPick={(item) => change({ thickness: item })} /></dd></div>
+          <div><dt>Holes</dt><dd>
+            <Pick name="Holes" value={holes} options={holeCounts.filter((item) => holesFit(item, holeSize, width, height))} say={(item) => (item ? String(item) : 'None')} onPick={(item) => change({ holes: item })} />
+            {holes > 0 && <> x <Pick name="Hole size" value={holeSize} options={holeSizes.filter((item) => item >= thickness && holesFit(1, item, width, height))} say={mm} onPick={(item) => change({ holeSize: item })} /></>}
+          </dd></div>
+          <div><dt>Weight</dt><dd aria-live="polite">{kg < 1 ? `${Math.round(kg * 1000)}g` : `${kg < 10 ? kg.toFixed(1) : Math.round(kg).toLocaleString('en-GB')}kg`}</dd></div>
+        </dl>
         <button type="button" className="primary-button" onClick={send}>Send for price</button>
       </div>
     </div>
