@@ -15,7 +15,7 @@ export const machines: Recipe[] = [
     if (has('wheels')) things.push([a / 2, w - a / 2].flatMap((x) => [a / 2, d - a / 2].map((z) => castor([x, 0, z], 100))));
     if (has('shelf') || !has('drawers')) things.push(sheet('Shelf', [a, w - a], [lift + 200, lift + 218], [0, d], { m: 'plywood' }));
     if (has('drawers')) { const dw = Math.min(500, w / 2.5); const n = 3; const top = y - 50; const tall = Math.min(450, top - lift - 220); things.push(cabinetIn(a, top - tall, 0, dw, tall, d, n)); }
-    if (has('back')) things.push([a / 2, w - a / 2].map((x) => bar('Back post', T25, [x, h, d - 12.5], [x, h + 600, d - 12.5])), sheet('Tool board', [0, w], [h, h + 600], [d - 25 - 12, d - 25], { m: 'plywood' }));
+    if (has('back')) things.push([a / 2, w - a / 2].map((x) => bar('Back post', T25, [x, y - 50, d + 12.5], [x, h + 600, d + 12.5])), sheet('Tool board', [0, w], [h, h + 600], [d - 12, d], { m: 'plywood' }));
     if (has('vice')) things.push(shifted(vice(100), [60, h, -40]));
     return things;
   }, { can: ['wheels', 'shelf', 'drawers', 'back', 'vice', 'steeltop'] }),

@@ -7,7 +7,7 @@ import { passportLink } from '../lib/draw/passport';
 import Dialog from './Dialog';
 import { MaterialRules } from './Ready';
 
-export const weightOf = (kg: number) => (kg >= 1000 ? `${(kg / 1000).toFixed(1)} tonnes` : kg >= 20 ? `${Math.round(kg)}kg` : kg >= 1 ? `${kg.toFixed(1)}kg` : `${Math.round(kg * 1000)}g`);
+export const weightOf = (kg: number) => (kg >= 1000 ? `${Number((kg / 1000).toFixed(1))} ${kg < 1050 ? 'tonne' : 'tonnes'}` : kg >= 20 ? `${Math.round(kg)}kg` : kg >= 1 ? `${kg.toFixed(1)}kg` : `${Math.round(kg * 1000)}g`);
 
 // The same design in every material it could be made of, side by side.
 export default function Materials({ model, sizes, edits, groups, onUse, onClose }: { model: Model; sizes: Sizes; edits: Edits; groups: Group[]; onUse: (group: Group, id: Stuff) => void; onClose: () => void }) {
