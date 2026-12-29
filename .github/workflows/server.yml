@@ -9,6 +9,7 @@ on:
       - 'app/lib/steel-rates.ts'
       - 'app/lib/steel-order.ts'
       - 'app/lib/reference.ts'
+      - 'app/lib/record.ts'
       - '.github/workflows/server.yml'
   workflow_dispatch:
 
@@ -31,7 +32,7 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: node --test tests/server.test.mjs tests/steel.test.mjs tests/design.test.mjs
+      - run: node --test tests/server.test.mjs tests/steel.test.mjs tests/design.test.mjs tests/record.test.mjs
       - name: Skip until Cloudflare is connected
         if: env.CLOUDFLARE_API_TOKEN == ''
         run: echo "Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets to deploy the order server."

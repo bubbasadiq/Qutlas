@@ -19,6 +19,7 @@ export default function SiteFooter({ brands }: { brands: NavBrand[] }) {
           <Link href="/materials/steel/made">Steel from a drawing</Link>
           <Link href="/materials/wood">Wood</Link>
           <Link href="/materials/granite">Granite</Link>
+          <Link href="/materials/passports">Material passports</Link>
           <Link href="/project">Not sure yet</Link>
         </nav>
         <nav className="footer-column" aria-label="Buy">
@@ -31,6 +32,7 @@ export default function SiteFooter({ brands }: { brands: NavBrand[] }) {
         <nav className="footer-column" aria-label="Help">
           <h2>Help</h2>
           <Link href="/delivery-and-returns">Delivery and returns</Link>
+          <Link href="/part">Follow your parts</Link>
           <Link href="/faqs">Questions</Link>
           <Link href="/about">About</Link>
           <Link href="/qutters-lab">Qutters Lab</Link>
@@ -39,7 +41,7 @@ export default function SiteFooter({ brands }: { brands: NavBrand[] }) {
           <a href={`mailto:${businessEmail}`}>Contact us</a>
         </nav>
       </div>
-      <p className="footer-legal">© {new Date().getFullYear()} Ladja Steel Limited. Prices in naira and include 7.5% VAT.</p>
+      <p className="footer-legal">© {new Date().getFullYear()} Ladja Steel Limited. Shop prices are in naira and include 7.5% VAT.</p>
     </footer>
   );
 }

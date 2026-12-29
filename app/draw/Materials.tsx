@@ -3,6 +3,7 @@
 import { useMemo } from 'react';
 import { draw, madeLike, type Edits, type Model, type Sizes } from '../lib/draw/models';
 import { choices, stuff, type Group, type Stuff } from '../lib/draw/stuff';
+import { passportLink } from '../lib/draw/passport';
 import Dialog from './Dialog';
 import { MaterialRules } from './Ready';
 
@@ -26,13 +27,13 @@ export default function Materials({ model, sizes, edits, groups, onUse, onClose 
               <li key={id}><button type="button" aria-pressed={on} onClick={() => onUse(group, id)}>
                 <span className="draw-swatch" style={{ background: `linear-gradient(135deg, ${facts.tones[0]} 0 38%, ${facts.tones[1]} 38% 68%, ${facts.tones[2]} 68%)` }} aria-hidden="true" />
                 <span><strong>{facts.name}</strong>{facts.use}<i>{facts.can.join(', ')}</i></span>
-                <b>{weightOf(kg)}<i>{id === 'steel' ? 'Priced now' : 'We price it'}</i></b>
-              </button>{on && <MaterialRules id={id} />}</li>
+                <b>{weightOf(kg)}</b>
+              </button>{on && <><MaterialRules id={id} /><a href={passportLink(id)} target="_blank" rel="noreferrer">Material passport</a></>}</li>
             );
           })}</ul>
         </section>
       ))}
-      <p>Weights are for the whole design, one of them, and are close rather than exact.</p>
+      <p>{groups.length ? 'Weights are for the whole design, one of them, and are close rather than exact.' : 'Every piece here has a material of its own. Choose a piece to change it.'}</p>
     </Dialog>
   );
 }

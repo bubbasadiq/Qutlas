@@ -1,5 +1,6 @@
 // A drawing as an address, so it can be sent to someone, reopened or refreshed without losing it.
 import { deflateSync, Inflate } from 'fflate';
+import { sideList, type Bit } from './block.ts';
 import { settled } from './craft.ts';
 import { hasEdits, tubeSizes } from './edit.ts';
 import { crowded, draw, findModel, settle, startSizes, ways, type Edits, type Fill, type FormItem } from './models.ts';
@@ -7,6 +8,7 @@ import { isStuff } from './stuff.ts';
 import { formStart } from './forms.ts';
 import { moreIn } from './more.ts';
 import type { Node } from './outline.ts';
+import { mostPulls } from './pull.ts';
 import { profileOf } from './section.ts';
 import { shapeList, type Loop } from './shapes.ts';
 import type { Spec } from './read.ts';
@@ -125,10 +127,15 @@ function editsIn(found: unknown): Edits | undefined {
     const loop = (value: unknown) => Array.isArray(value) && value.length > 2 && value.every((p) => Array.isArray(p) && p.length === 2 && num(p[0], -1, 2) && num(p[1], -1, 2));
     const section = (id: unknown) => typeof id === 'string' && id.length < 40 && profileOf(id) !== null;
     const path = (value: unknown) => Array.isArray(value) && value.length > 0 && value.length < 200 && value.every((nodes) => Array.isArray(nodes) && nodes.length > 1 && nodes.length < 2000 && nodes.every((node) => Array.isArray(node) && node.length === 4 && num(node[0], -2, 3) && num(node[1], -2, 3) && num(node[2], -1, 1) && num(node[3], -5000, 5000)));
+    const cutting = (one: Bit) => name(one?.id) && one.id.length > 0 && (sideList as readonly string[]).includes(one.on) && ['hole', 'pocket', 'boss'].includes(one.kind) && ['round', 'square', 'slot'].includes(one.shape) && num(one.x) && num(one.y) && num(one.w, 0.5, 5000) && num(one.h, 0.5, 5000) && num(one.d, 0, 5000) && (one.kind !== 'boss' || one.d > 0) && maybe(one.r, 0, 2500) && maybe(one.turn, -3600, 3600) && (one.fit === undefined || ['tapped', 'countersunk', 'bored'].includes(one.fit));
     const formed = (item: FormItem) => { // only what this kind of piece needs, each within reason
       const start = item.type === 'form' && Object.keys(formStart).includes(item.form) ? formStart[item.form] : undefined;
-      return Boolean(start && item.p && Object.keys(start).every((key) => num(item.p[key], 0, 20000)) && ['d', 'long', 'w', 'h', 'r'].every((key) => !(key in start) || item.p[key] >= 1) && (!('t' in start) || item.form === 'blend' || item.p.t >= 0.3) && maybe(item.p.t, 0, 60) && (item.section === undefined || section(item.section)) && maybe(item.roll, 0, 3)
+      if (item.core !== undefined) { const { kind, wall, cell, web, drain } = item.core ?? {}; if (!['gyroid', 'struts'].includes(kind) || !num(wall, 0.3, 100) || !num(cell, 2, 400) || !num(web, 0.2, 100) || !num(drain, 0, 40)) return false; item.core = { kind, wall, cell, web, drain }; }
+      if (item.form === 'block' && item.cuts !== undefined) { if (!Array.isArray(item.cuts)) return false; item.cuts = item.cuts.filter(cutting).slice(0, 80); }
+      return Boolean(start && item.p && Object.keys(start).every((key) => num(item.p[key], 0, 20000)) && ['d', 'long', 'w', 'h', 'r'].every((key) => !(key in start) || (key === 'r' && item.form === 'block') || item.p[key] >= 1) && (!('t' in start) || item.form === 'blend' || item.form === 'free' || item.p.t >= 0.3) && maybe(item.p.t, 0, 60) && (item.section === undefined || section(item.section)) && maybe(item.roll, 0, 3)
         && (item.form !== 'path' || (Array.isArray(item.line) && item.line.length > 1 && item.line.length <= 60 && item.line.every((p) => Array.isArray(p) && p.length === 2 && num(p[0]) && num(p[1])))) && (item.form !== 'tray' || (item.p.w >= 20 && item.p.deep >= 20)) && (item.form !== 'fold' || (Array.isArray(item.runs) && Array.isArray(item.turns) && item.runs.length > 1 && item.runs.length <= 20 && item.turns.length === item.runs.length - 1 && item.runs.every((n) => num(n, 1)) && item.turns.every((n) => num(n, -180, 180))))
+        && (item.form !== 'flex' || (num(item.p.deg, 5, 350) && num(item.p.d, 5, 6000) && num(item.p.long, 20, 3000) && num(item.p.a, 0, 3000) && num(item.p.b, 0, 3000) && item.p.t <= 25))
+        && (item.form !== 'free' || (Array.isArray(item.ribs) && item.ribs.length > 1 && item.ribs.length <= 24 && item.ribs.every((rib) => name(rib?.id) && Array.isArray(rib.at) && rib.at.length === 3 && rib.at.every((n) => num(n, -5000, 5000)) && num(rib.w, 1, 3000) && num(rib.h, 1, 3000) && num(rib.k, 0, 1) && maybe(rib.turn, -720, 720) && maybe(rib.r, 0, 1500)) && (item.pulls === undefined || (Array.isArray(item.pulls) && item.pulls.length <= mostPulls && item.pulls.every((pull) => name(pull?.id) && ['side', 'start', 'end'].includes(pull.on) && Array.isArray(pull.at) && pull.at.length === 2 && pull.at.every((n) => num(n, -720, 720)) && num(pull.d, -1000, 1000) && num(pull.r, 1, 3000) && maybe(pull.f, 0, 1) && [undefined, 1, 2, 3].includes(pull.m) && maybe(pull.n, 1, 36)))) && [0, 1, 2].includes(item.p.way) && (!item.p.layer || item.p.layer >= 0.5) && maybe(item.p.rod, 0, 60)))
         && (item.form !== 'spin' || (Array.isArray(item.loops) && item.loops.length > 0 && item.loops.length < 20 && item.loops.every(loop))));
     };
     const items = (Array.isArray(raw.items) ? raw.items : []).slice(0, mostPieces).filter((item) => name(item.id) && /^\+\d+$/.test(item.id) && item.view in ways && num(item.x) && num(item.y) && num(item.z) && maybe(item.turn, -3600, 3600) && (item.tilt === undefined || (Array.isArray(item.tilt) && item.tilt.length === 2 && item.tilt.every((n) => num(n, -360, 360)))) && (item.like === undefined || (typeof item.like === 'string' && item.like.length < 13)) && (item.m === undefined || isStuff(item.m))

@@ -1,6 +1,6 @@
 // The order book. Every order and request is written here first and nothing waits on an email: emails queue here and go out
 // as fast as the mail service allows, the ones about money before the rest.
-import { formatNaira } from '../../app/lib/steel.ts';
+import { formatNaira } from '../../app/lib/steel-price.ts';
 import type { Customer } from '../../app/lib/steel-order.ts';
 import { makeReference } from '../../app/lib/reference.ts';
 import { sendMail, verifyPayment, type Env, type Mail, type Sent, type Verified } from './env.ts';
@@ -8,10 +8,10 @@ import { sendMail, verifyPayment, type Env, type Mail, type Sent, type Verified 
 type Value = string | number | null;
 type Row = Record<string, Value>;
 export type Store = { all: (query: string, ...values: Value[]) => Row[]; atomic: <T>(work: () => T) => T; wake: (at: number) => void };
-export type NewOrder = { customer: Customer; delivery: string; total: number; summary: string; cost: string; paying: boolean; print: string };
-export type Request_ = { reference: string; kind: string; subject: string; replyTo: string; name: string; text: string; files: string[]; parcel: string };
+export type NewOrder = { customer: Customer; delivery: string; total: number; summary: string; cost: string; paying: boolean; print: string; lines: string }; // lines: the cut list itself, for the part record
+export type Request_ = { reference: string; kind: string; subject: string; replyTo: string; name: string; text: string; files: string[]; parcel: string; lines?: string; cost?: string }; // cost: our guide price, for us only
 export type Listed = { ref: string; at: number; kind: 'order' | 'request'; state: string; name: string; phone: string; email: string; total: number; subject: string; done: number };
-export type Whole = Listed & { address: string; notes: string; summary: string; cost: string; paid: number; files: string[]; parcel: string };
+export type Whole = Listed & { address: string; notes: string; summary: string; cost: string; paid: number; files: string[]; parcel: string; lines?: string };
 
 const minute = 60000;
 const hour = 60 * minute;
@@ -49,6 +49,8 @@ export class Ledger {
       'mail (key TEXT PRIMARY KEY, rank INTEGER, due INTEGER, tries INTEGER, body TEXT, parcel TEXT, dead TEXT)',
       'facts (key TEXT PRIMARY KEY, value TEXT)',
     ]) store.all(`CREATE TABLE IF NOT EXISTS ${table}`);
+    if (!store.all("SELECT 1 FROM pragma_table_info('orders') WHERE name = 'lines'").length) store.all("ALTER TABLE orders ADD COLUMN lines TEXT DEFAULT ''"); // added after the first orders came in
+    for (const column of ['lines', 'cost']) if (!store.all("SELECT 1 FROM pragma_table_info('requests') WHERE name = ?", column).length) store.all(`ALTER TABLE requests ADD COLUMN ${column} TEXT DEFAULT ''`);
     store.all('CREATE INDEX IF NOT EXISTS by_due ON orders (due)');
     store.all('CREATE INDEX IF NOT EXISTS by_time ON orders (at)');
     store.all('CREATE INDEX IF NOT EXISTS by_print ON orders (print)');
@@ -70,7 +72,7 @@ export class Ledger {
     const { customer } = order;
     const summary = order.summary.split('{reference}').join(reference);
     this.store.atomic(() => {
-      this.store.all('INSERT INTO orders VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, \'\', 0, ?, 0)', reference, now, order.paying ? 'waiting' : 'unpaid', customer.name, customer.phone, customer.email, order.delivery === 'abuja' ? customer.address : 'Collecting from the workshop', customer.notes, order.delivery, Math.round(order.total * 100), summary, order.cost, order.print, order.paying ? now + asks[0] : null);
+      this.store.all('INSERT INTO orders VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, \'\', 0, ?, 0, ?)', reference, now, order.paying ? 'waiting' : 'unpaid', customer.name, customer.phone, customer.email, order.delivery === 'abuja' ? customer.address : 'Collecting from the workshop', customer.notes, order.delivery, Math.round(order.total * 100), summary, order.cost, order.print, order.paying ? now + asks[0] : null, order.lines);
       if (!order.paying) {
         this.queue(0, `new-${reference}`, { to: this.ops, replyTo: customer.email, subject: `Not paid: steel order ${reference}, ${formatNaira(order.total)}`, text: this.tell(reference, 'Not paid. Confirm with the customer and send a payment link.') });
         this.queue(2, `got-${reference}`, { to: customer.email, replyTo: this.ops, subject: `Your Qutlas steel order ${reference}`, text: `Hello ${customer.name},\n\nWe have your order ${reference}. We will call you on ${customer.phone} to confirm it and send you a payment link.\n\n${summary}\n\n${whatsapp(this.env)}\n\nQutlas` });
@@ -92,7 +94,7 @@ export class Ledger {
       let row = this.store.all('SELECT * FROM orders WHERE ref = ?', reference)[0];
       if (!row) { // placed before the order book existed
         if (!said.amountKobo) return false;
-        this.store.all("INSERT INTO orders VALUES (?, ?, 'waiting', ?, ?, ?, ?, '', ?, ?, 0, ?, '', '', '', 0, NULL, 0)", reference, this.clock(), String(meta.name || ''), String(meta.phone || ''), said.email, 'In the earlier "Awaiting payment" email', String(meta.delivery || ''), said.expectedKobo, String(meta.summary || ''));
+        this.store.all("INSERT INTO orders VALUES (?, ?, 'waiting', ?, ?, ?, ?, '', ?, ?, 0, ?, '', '', '', 0, NULL, 0, '')", reference, this.clock(), String(meta.name || ''), String(meta.phone || ''), said.email, 'In the earlier "Awaiting payment" email', String(meta.delivery || ''), said.expectedKobo, String(meta.summary || ''));
         row = this.store.all('SELECT * FROM orders WHERE ref = ?', reference)[0];
       }
       if (row.state === 'paid') return true;
@@ -115,7 +117,7 @@ export class Ledger {
   addRequest(one: Request_) {
     this.store.atomic(() => {
       if (this.store.all('SELECT 1 FROM requests WHERE ref = ?', one.reference).length) return;
-      this.store.all('INSERT INTO requests VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)', one.reference, this.clock(), one.kind, one.subject, one.replyTo, one.name, one.text, JSON.stringify(one.files), one.parcel);
+      this.store.all('INSERT INTO requests VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)', one.reference, this.clock(), one.kind, one.subject, one.replyTo, one.name, one.text, JSON.stringify(one.files), one.parcel, one.lines ?? '', one.cost ?? '');
       this.queue(1, `ask-${one.reference}`, { to: this.ops, replyTo: one.replyTo || undefined, subject: one.subject, text: one.text }, one.files.length ? one.parcel : '');
       if (one.replyTo) { const { subject, text } = receipts[one.kind](one.reference, one.name); this.queue(2, `had-${one.reference}`, { to: one.replyTo, replyTo: this.ops, subject, text: `${text}\n\n${whatsapp(this.env)}\n\nQutlas` }); }
     });
@@ -200,6 +202,17 @@ export class Ledger {
     if (order) { const { access: _access, print: _print, ...rest } = order; return { ...rest, files: [] } as unknown as Whole; }
     const request = this.store.all("SELECT *, 'request' AS kind, '' AS state FROM requests WHERE ref = ?", reference)[0];
     return request ? { ...request, summary: request.body, files: JSON.parse(String(request.files)) as string[] } as unknown as Whole : null;
+  }
+  // What can be made now: paid orders, and requests, which the team has priced and agreed.
+  toMake(): { ref: string; kind: string; name: string; at: number; about: string }[] {
+    return this.store.all("SELECT ref, 'order' AS kind, name, at, summary AS about FROM orders WHERE state = 'paid' AND done = 0 UNION ALL SELECT ref, 'request', name, at, subject FROM requests WHERE done = 0 AND kind = 'project' ORDER BY at DESC LIMIT 100").map((row) => ({ ref: String(row.ref), kind: String(row.kind), name: String(row.name), at: Number(row.at), about: row.kind === 'order' ? (String(row.about).split('\n')[1] ?? '').replace(/^1\. |\.? ₦.*$/g, '').slice(0, 160) : String(row.about) }));
+  }
+  tellCustomer(what: 'begun' | 'made', reference: string, name: string, email: string, link: string) {
+    if (!emailPattern.test(email)) return;
+    const said = what === 'begun'
+      ? { subject: `We are making your parts (${reference})`, text: `Hello ${name},\n\nYour order ${reference} is with the workshop. You can follow each part here:\n${link}` }
+      : { subject: `Your parts are made and checked (${reference})`, text: `Hello ${name},\n\nEvery part of your order ${reference} has been measured and has passed. See what was checked, and keep the link for as long as you have the parts:\n${link}` };
+    this.queue(what === 'made' ? 1 : 2, `${what}-${reference}`, { to: email, replyTo: this.ops, subject: said.subject, text: `${said.text}\n\n${whatsapp(this.env)}\n\nQutlas` });
   }
   done(reference: string, yes: boolean) { for (const table of ['orders', 'requests']) this.store.all(`UPDATE ${table} SET done = ? WHERE ref = ?`, yes ? 1 : 0, reference); }
   state() {

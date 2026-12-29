@@ -8,6 +8,8 @@ import { lines } from '../lib/draw/shapes';
 import { Field } from '../request/parts';
 import { asSection, setForm } from '../lib/draw/craft';
 import { fits } from '../lib/draw/shop';
+import { bodyOf } from '../lib/draw/body';
+import { flexible, madeFrom, sheetFor, sheetsFor } from '../lib/draw/flex';
 import { formNames, type Params } from '../lib/draw/forms';
 import { finishes, colours, put, type Finish, type Look } from '../lib/draw/more';
 import { sectionOf } from '../lib/draw/craft';
@@ -15,13 +17,14 @@ import { fieldName, splitKey, type Field as RuleField } from '../lib/draw/rules'
 import { kinds, profileOf } from '../lib/draw/section';
 import { lengthTo } from './Editor';
 import { Joints } from './Join';
+import { Inside } from './Inside';
 import Num from './Num';
 import Icon, { type IconName } from './Icon';
 
 const sides: [Side, IconName, string][] = [['left', 'alignLeft', 'Line up the left sides'], ['centre', 'alignCentre', 'Line up the middles, across'], ['right', 'alignRight', 'Line up the right sides'], ['top', 'alignTop', 'Line up the tops'], ['middle', 'alignMiddle', 'Line up the middles, up and down'], ['bottom', 'alignBottom', 'Line up the bottoms']];
 
 // Everything about the chosen piece, as numbers. What you type is what gets cut.
-export default function Inspect({ model, drawing, edits, ids, view, deep, onChange, setChosen, onLock, onShape, onAsk, onJoint }: { onShape: () => void; onAsk: (id: string) => void; onJoint: (key: string) => void; model: string; drawing: Drawing; edits: Edits; ids: string[]; view: View; deep: boolean; onChange: (edits: Edits) => void; setChosen: (ids: string[]) => void; onLock: () => void }) {
+export default function Inspect({ block, model, drawing, edits, ids, view, deep, onChange, setChosen, onLock, onShape, onAsk, onJoint }: { block: React.ReactNode; onShape: () => void; onAsk: (id: string) => void; onJoint: (key: string) => void; model: string; drawing: Drawing; edits: Edits; ids: string[]; view: View; deep: boolean; onChange: (edits: Edits) => void; setChosen: (ids: string[]) => void; onLock: () => void }) {
   const [many, setMany] = useState(3);
   const [repeating, setRepeating] = useState(false);
   const rects = partRects(drawing, view);
@@ -54,7 +57,7 @@ export default function Inspect({ model, drawing, edits, ids, view, deep, onChan
   const solid = drawing.solids.find((one) => one.part === id);
   const madeOf = solid && solid.material !== 'panel' ? solid.material : kind;
   const rest = edits.made?.[kind] ?? kind;
-  const options = part ? choices(part.kind === 'board' && kind === 'steel' ? 'plate' : model, kind).filter((one) => part.kind === 'board' || stuff[one].bars) : [];
+  const options = part && !(item?.type === 'form' && item.form === 'flex') ? choices(part.kind === 'board' && kind === 'steel' ? 'plate' : model, kind).filter((one) => part.kind === 'board' || stuff[one].bars).concat(item?.type === 'form' && (item.form === 'block' || item.form === 'free') ? ['printed'] : []) : [];
   const own = part ? item?.m ?? edits.moved?.[part.id]?.m : undefined;
   const keep = (change: { m?: Stuff; fill?: Fill; t?: number; ease?: number }) => { if (item) set(change as Partial<ShapeItem>); else if (id) onChange(setMove(edits, id, change)); };
   const swap = (to: string) => { const next = to as Stuff | ''; const t = part?.kind === 'board' ? part.t : 0; keep({ m: next || undefined, ...(t && !stuff[next || kind].sheet.includes(t) ? { t: thickOf(next || kind, t) } : {}) }); };
@@ -121,7 +124,9 @@ export default function Inspect({ model, drawing, edits, ids, view, deep, onChan
           {shape?.cut && shape.shape === 'circle' && <Field label="Kind"><select value={shape.hole ?? ''} onChange={(event) => set({ hole: (event.target.value || undefined) as ShapeItem['hole'] })}><option value="">Plain</option><option value="tapped">Tapped</option><option value="countersunk">Countersunk</option></select></Field>}
           {shape?.cut && shape.shape === 'circle' && <Field label="Made for"><select value={fits.flatMap(({ list: all }) => all).find(({ fit }) => fit.d === shape.w && fit.kind === shape.hole && fit.note === shape.fit)?.name ?? ''} onChange={(event) => { const fit = fits.flatMap(({ list: all }) => all).find((one) => one.name === event.target.value)?.fit; if (fit) set({ w: fit.d, h: fit.d, hole: fit.kind, fit: fit.note }); else set({ fit: undefined }); }}><option value="">Its own size</option>{fits.map(({ group: kind_, list: all }) => <optgroup key={kind_} label={kind_}>{all.map(({ name: one }) => <option key={one} value={one}>{one}</option>)}</optgroup>)}</select></Field>}
           {shape?.cut && drawing.parts.some((one) => one.item?.type === 'form' && one.item.form === 'tray') && <Field label="Goes through"><select value={shape.thru ?? ''} onChange={(event) => set({ thru: (event.target.value || undefined) as ShapeItem['thru'] })}><option value="">The near side</option><option value="far">The far side</option><option value="all">Both sides</option></select></Field>}
-          {form && <FormSizes item={form} onChange={(change) => onChange(setForm(edits, id, change))} />}
+          {block}
+          {form && (form.form === 'block' || (form.form === 'free' && !form.p.t && !form.p.layer)) && <Inside item={form} material={madeOf} onChange={(change) => onChange(setForm(edits, id, change))} />}
+          {form && !block && <FormSizes item={form} onChange={(change) => onChange(setForm(edits, id, change))} />}
           {item && <Num label="Turn" {...rules('turn')} unit="°" value={item.turn ?? 0} least={-360} most={360} onChange={(turn) => set({ turn })} />}
         </div>
       )}
@@ -214,17 +219,29 @@ export function Swatches({ value, onPick }: { value?: string; onPick: (colour: s
 }
 
 const sizesOf: Partial<Record<FormItem['form'], [string, string, number, number, string?][]>> = {
-  path: [['r', 'Bend radius', 5, 3000]], ring: [['d', 'Across the middle', 20, 6000], ['deg', 'Part of a circle', 10, 360, '°']], roll: [['d', 'Inside, across', 5, 3000], ['deg', 'Part of a circle', 10, 360, '°'], ['long', 'Length', 5, 3000]], fold: [['long', 'Length', 5, 3000]],
+  path: [['r', 'Bend radius', 5, 3000]], ring: [['d', 'Across the middle', 20, 6000], ['deg', 'Part of a circle', 10, 360, '°']], roll: [['d', 'Inside, across', 5, 3000], ['deg', 'Part of a circle', 10, 360, '°'], ['long', 'Length', 5, 3000]], flex: [['d', 'Inside, across', 5, 6000], ['deg', 'Bends by', 5, 350, '°'], ['long', 'Length', 20, 3000], ['a', 'Flat before', 0, 3000], ['b', 'Flat after', 0, 3000]], fold: [['long', 'Length', 5, 3000]],
   blend: [['w', 'Bottom width', 1, 3000], ['h', 'Bottom depth', 1, 3000], ['w2', 'Top width', 1, 3000], ['h2', 'Top depth', 1, 3000], ['long', 'Height', 5, 3000]], spin: [['w', 'Across', 2, 2000], ['h', 'Height', 2, 3000], ['deg', 'Part of a circle', 10, 360, '°']],
   tray: [['w', 'Width', 30, 2400], ['deep', 'Depth', 30, 1200], ['front', 'Front up', 0, 600], ['back', 'Back up', 0, 600], ['left', 'Left up', 0, 600], ['right', 'Right up', 0, 600], ['lip', 'Lip turned in', 0, 200]],
   bolt: [['long', 'Holds', 1, 500]], hinge: [['h', 'Height', 20, 300], ['w', 'Leaf', 10, 200]], castor: [['d', 'Across', 25, 300]], foot: [['d', 'Across', 10, 200], ['h', 'Height', 5, 200]], handle: [['long', 'Length', 40, 1000], ['out', 'Stands out', 15, 200], ['d', 'Bar', 6, 32]], lock: [['w', 'Width', 20, 150], ['h', 'Height', 30, 200]],
 };
+// What a curved board is cut from, and how far those cuts will let it go.
+function Curving({ item, onChange }: { item: FormItem; onChange: (change: Partial<FormItem>) => void }) {
+  const m = madeFrom(item.m);
+  const { flex, words } = bodyOf(item);
+  const turn = (to: Stuff) => onChange({ m: to, p: { ...item.p, t: sheetFor(to, item.p.t) } });
+  return <>
+    <Field label="Made of"><select value={m} onChange={(event) => turn(event.target.value as Stuff)}>{flexible.map((one) => <option key={one} value={one}>{stuff[one].name}</option>)}</select></Field>
+    <Field label="Thickness"><select value={item.p.t} onChange={(event) => onChange({ p: { ...item.p, t: Number(event.target.value) } })}>{[...new Set([item.p.t, ...sheetsFor(m)])].sort((a, b) => a - b).map((t) => <option key={t} value={t}>{t} mm</option>)}</select></Field>
+    {flex?.ok && <p role="status">{/(\d+) rows/.exec(words)?.[0]} of cuts. Goes to about {Math.ceil(flex.r * 2)} mm inside.</p>}
+  </>;
+}
 function FormSizes({ item, onChange }: { item: FormItem; onChange: (change: Partial<FormItem>) => void }) {
   const set = (change: Params) => onChange({ p: { ...item.p, ...change } });
   return <>
     {(item.form === 'path' || item.form === 'ring') && <Field label="Section"><select value={item.section} onChange={(event) => onChange({ section: event.target.value })}>{Object.values(kinds).map(({ name, sizes }) => <optgroup key={name} label={name}>{sizes.map((one) => <option key={one} value={one}>{profileOf(one)!.name}</option>)}</optgroup>)}</select></Field>}
     {item.form === 'bolt' && <Field label="Size"><select value={item.p.d} onChange={(event) => set({ d: Number(event.target.value) })}>{[6, 8, 10, 12, 16, 20].map((d) => <option key={d} value={d}>M{d}</option>)}</select></Field>}
     {(sizesOf[item.form] ?? []).map(([key, label, least, most, unit]) => <Num key={key} label={label} unit={unit} value={item.p[key]} least={least} most={most} onChange={(value) => set({ [key]: value })} />)}
+    {item.form === 'flex' && <Curving item={item} onChange={onChange} />}
     {(item.form === 'roll' || item.form === 'fold' || item.form === 'tray' || item.form === 'blend') && <Field label="Thickness"><select value={item.p.t} onChange={(event) => set({ t: Number(event.target.value) })}>{[...new Set([item.p.t, ...(item.form === 'blend' ? [0] : []), 1, 1.2, 1.5, 2, 3, 4, 5, 6, 8, 10])].sort((a, b) => a - b).map((t) => <option key={t} value={t}>{t ? `${t} mm` : 'Solid'}</option>)}</select></Field>}
     {item.form === 'blend' && <><Field label="Bottom"><select value={item.p.a} onChange={(event) => set({ a: Number(event.target.value) })}><option value={1}>Square</option><option value={0}>Round</option></select></Field><Field label="Top"><select value={item.p.b} onChange={(event) => set({ b: Number(event.target.value) })}><option value={1}>Square</option><option value={0}>Round</option></select></Field></>}
     {item.form === 'fold' && <div className="draw-folds"><strong>{formNames.fold}</strong>{item.runs!.map((run, i) => <div key={i}><Num label={`Side ${i + 1}`} value={run} least={3} most={3000} onChange={(to) => onChange({ runs: item.runs!.map((one, k) => (k === i ? to : one)) })} />{i < item.turns!.length && <Num label="Fold" unit="°" value={item.turns![i]} least={-180} most={180} onChange={(to) => onChange({ turns: item.turns!.map((one, k) => (k === i ? to : one)) })} />}</div>)}

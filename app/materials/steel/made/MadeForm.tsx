@@ -7,7 +7,7 @@ import RequestForm from '../../../request/RequestForm';
 import { Choices, Field, FilePicker, useFiles } from '../../../request/parts';
 
 const finishes = ['Bare steel', 'Primed', 'Painted', 'Not sure'] as const;
-const route = { name: 'Steel fabrication', prefix: 'QF', button: 'Get my price', done: 'Drawing received. The price comes next.', next: 'We check it can be made, then reply within one working day with a price and a date.' };
+const route = { name: 'Steel fabrication', prefix: 'QF', button: 'Send for price', done: 'We have your drawing.', next: 'We check it can be made, then reply within one working day with a price and a date.' };
 
 export default function MadeForm() {
   const picker = useFiles();
@@ -18,7 +18,7 @@ export default function MadeForm() {
 
   return (
     <RequestForm route={route} problem={problem} files={picker.files} fields={{ Description: text, Quantity: quantity, Finish: finish }}
-      aside={<div className="ask-switch"><div className="slab slab-steel" aria-hidden="true" /><p>Only need plain pieces?</p><Link className="secondary-button" href="/materials/steel">Price them now</Link></div>}>
+      aside={<div className="ask-switch"><div className="slab slab-steel" aria-hidden="true" /><p>Only need plain pieces?</p><Link className="secondary-button" href="/materials/steel">List them</Link></div>}>
       <FilePicker label="Add your drawing, sketch or photo" picker={picker} />
       <Field label="What is it, and how big?"><textarea rows={5} value={text} onChange={(event) => setText(event.target.value)} /></Field>
       <div className="ask-row"><Field label="How many"><input inputMode="numeric" value={quantity} onChange={(event) => setQuantity(event.target.value)} /></Field></div>

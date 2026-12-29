@@ -1,4 +1,5 @@
 // One piece as it stands in space: where it is, what shape it is, and which way you look at it.
+import type { Core } from './core.ts';
 import type { Material } from './job.ts';
 import type { Made } from './forms.ts';
 import type { Look } from './more.ts';
@@ -11,7 +12,8 @@ export type View = 'front' | 'side' | 'top';
 export const ways: Record<View, { across: 0 | 1 | 2; up: 0 | 1 | 2; into: 0 | 1 | 2 }> = { front: { across: 0, up: 1, into: 2 }, side: { across: 2, up: 1, into: 0 }, top: { across: 0, up: 2, into: 1 } };
 
 // A box: a corner, and its three edges, at any angle. `face` cuts the u-v side to another shape: a disc, rounded corners, a bend.
-export type Solid = { label: string; material: Material; hollow?: number; at: Vec; u: Vec; v: Vec; w: Vec; holes?: Hole[]; face?: Loop; inner?: Loop[]; seam?: boolean; piece?: string; part?: string; bites?: Bite[]; ease?: number; made?: Made; whole?: number; less?: Solid[]; more?: Solid[]; only?: Solid[]; look?: Look; coped?: number; joint?: string }; // joint: the joint it belongs to, for a weld or a bolt. // ease: how far its edges are rounded, top and bottom. bites: shapes cut right through it, from one side to the other. holes sit on the u-v face; a seam is one slice of a bend; piece links to the cut list and part to the piece as it was placed; coped has its ends shaped to others (1, or more when those are shaped to others too), and any scrap left past them goes; inner are openings through the face; made is a closed skin of its own, and at to w is then the box round it; less, more and only are other shapes taken out of it, joined to it, or shared with it
+// slit: full of narrow cuts, so its lines are drawn light. core: a lattice inside it. It is only worked out where it is needed, as it is far finer than the rest of the drawing.
+export type Solid = { label: string; material: Material; hollow?: number; at: Vec; u: Vec; v: Vec; w: Vec; holes?: Hole[]; face?: Loop; inner?: Loop[]; seam?: boolean; piece?: string; part?: string; bites?: Bite[]; ease?: number; core?: Core; fine?: boolean; slit?: boolean; made?: Made; whole?: number; less?: Solid[]; more?: Solid[]; only?: Solid[]; look?: Look; coped?: number; joint?: string }; // joint: the joint it belongs to, for a weld or a bolt. // ease: how far its edges are rounded, top and bottom. bites: shapes cut right through it, from one side to the other. holes sit on the u-v face; a seam is one slice of a bend; piece links to the cut list and part to the piece as it was placed; coped has its ends shaped to others (1, or more when those are shaped to others too), and any scrap left past them goes; inner are openings through the face; made is a closed skin of its own, and at to w is then the box round it; less, more and only are other shapes taken out of it, joined to it, or shared with it
 // A shape cut through a bar, as seen in the view it was drawn in, in millimetres of the whole drawing.
 export type Bite = { view: View; loops: Loop[]; span?: [number, number] }; // span: how deep it reaches, when it does not go right through
 

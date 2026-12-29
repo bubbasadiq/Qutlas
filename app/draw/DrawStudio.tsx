@@ -1,32 +1,36 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
-import { keepWaiting, roomForLinks, waiting, without } from '../lib/draw/basket';
 import { pictureArt, viewArt, viewSize, type View } from '../lib/draw/art';
 import { choices, isMetal, stuff, thickOf, type Group, type Stuff } from '../lib/draw/stuff';
 import { checksFor, factsOf } from '../lib/draw/standards';
 import { lift, ownLane, putDown, setItem, setMove, shift, swapped, changedFrame, doubled, hasEdits, itemOf, itemRect, nameOf, resize, stretch, type NewItem } from '../lib/draw/edit';
 import { engineerPages } from '../lib/draw/engineer';
+import { sideArt, sideRows, workedPages, workedSides } from '../lib/draw/worked';
 import { cuttingFile, cutListCsv, drawingPages, flatPieces, pdf } from '../lib/draw/files';
 import { approved, designOf, fits, fromQuery, makeable, rounded, toQuery } from '../lib/draw/link';
 import { flatten, type Flat } from '../lib/draw/flat';
-import { cornersOf, crowded, draw, findModel, leaning, madeLike, models, settle, startSizes, ways, worldAt, type Drawing, type Edits, type Item, type Model, type Param } from '../lib/draw/models';
+import { cornersOf, crowded, draw, findModel, leaning, madeLike, models, settle, startSizes, ways, worldAt, type Drawing, type Edits, type FormItem, type Item, type Model, type Param } from '../lib/draw/models';
 import { readRequest, type Spec } from '../lib/draw/read';
 import { mergeNotes, newKey, nowAt, printOf, whenWas, type Note } from '../lib/draw/review';
 import { all, drop, find, fromFile, iAm, keep, keepVersion as keepHere, me, restore, toFile, type Saved } from '../lib/draw/shelf';
 import { hasStep, stepFile } from '../lib/draw/step';
 import { holds, strongEnough, type Holds } from '../lib/draw/strength';
 import { routeBrief } from '../lib/route-brief';
-import { formatDay, formatNaira, joiningCharge, lineErrors, quoteOrder, type CutLine, type OrderOptions } from '../lib/steel';
-import { canOrder } from '../lib/steel-order';
+import type { CutLine } from '../lib/steel';
 import RequestForm from '../request/RequestForm';
 import { Field } from '../request/parts';
 import { liveUrl, putOnline, refresh, specOf, titleOf, unsent, useAccount, type Listed } from './account';
 import Comments, { type Pin } from './Comments';
 import Crew from './Crew';
 import Dialog from './Dialog';
+import { draggedPull, draggedRib, FreeBar, freeMarks, FreeSizes, newPull, type PullChange, type RibChange } from './FreeBar';
+import { BlockBar, BlockSizes, type Spot6 } from './BlockBar';
+import { bitAt, bitsOf, outlineOfBit, resized, settledAt, sideAt, sideSize, spotOnSide, waysOfSide, type Bit, type Side6 } from '../lib/draw/block';
+import { bodyOf } from '../lib/draw/body';
+import { blocky } from '../lib/draw/lump';
 import Cube, { cubeTurn } from './Cube';
 import Editor, { LookFrom, type Pad, type ToolName, type Touched, type Underlay } from './Editor';
 import { pngOf, skinned, stlOf } from './exports';
@@ -45,7 +49,7 @@ import Inspect, { Finishing } from './Inspect';
 import { Live } from './live';
 import Materials, { weightOf } from './Materials';
 import Menu from './Menu';
-import Model3D, { type HandMode, type Moved, type Side3, type Slice, type Touch, type View3 } from './Model3D';
+import Model3D, { type HandMode, type Mark, type Moved, type Side3, type Slice, type Touch, type View3 } from './Model3D';
 import OwnShape from './OwnShape';
 import Net from './Net';
 import Picture from './Picture';
@@ -62,7 +66,7 @@ import { fromSvg } from './svg';
 import { Block, History, Names, Rules, Steps, Swings, Weighing } from './Windows';
 import { fixings, type FixingId } from '../lib/draw/fixings';
 import JoinPieces, { AllJoints } from './Join';
-import { follow, grown, newForm, ownShape, setForm } from '../lib/draw/craft';
+import { follow, grown, newForm, ownShape, setForm, setRibs } from '../lib/draw/craft';
 import { apart as apartIn, fromDxf } from '../lib/draw/dxf';
 import { put as putIn, together } from '../lib/draw/more';
 import type { Spot } from '../lib/draw/outline';
@@ -70,7 +74,7 @@ import { applyRules, givingWay } from '../lib/draw/rules';
 import { closePage, crossPages, makingPages, patternPages } from '../lib/draw/sheets';
 import { shownIn, isUnit, sum, type Unit } from '../lib/draw/sums';
 import type { Order } from '../lib/draw/typed';
-import { cross, dot, minus, scaled, size as longOf, type Vec } from '../lib/draw/vec';
+import { cross, dot, minus, plus, scaled, size as longOf, type Vec } from '../lib/draw/vec';
 import { useLayout, useNarrow } from './panels';
 import Panel, { Tabs } from './Panel';
 import Speak from './Speak';
@@ -79,7 +83,20 @@ import { ToolList, ToolRail } from './Tools';
 import Versions from './Versions';
 import Yours from './Yours';
 
-const CUT_LIST = 'qutlas-steel-cut-list';
+// The lines round the side of a block that is being worked on, or round the hole in it, and where to take hold of it.
+function marksOf(block: FormItem | null, bit: Bit | null, side6: Side6 | null): Mark | null {
+  if (!block || !side6) return null;
+  const { middle } = bodyOf(block);
+  const place = (p: Vec) => worldAt(block, p[0] - middle[0], p[1] - middle[1], p[2] - middle[2]);
+  const { w, h } = sideSize(block.p, side6);
+  const round = block.p.round && (side6 === 'top' || side6 === 'bottom');
+  const rim = (round ? outlineOfBit({ shape: 'round', w, h }) : [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]] as [number, number][]).map(([x, y]) => place(spotOnSide(block.p, side6, x, y)));
+  if (!bit) return { loops: [rim] };
+  const up = bit.kind === 'boss' ? -bit.d : 0;
+  const { U, V } = waysOfSide(side6);
+  const o = worldAt(block, 0, 0, 0);
+  return { loops: [outlineOfBit(bit).map(([x, y]) => place(spotOnSide(block.p, side6, bit.x + x, bit.y + y, up)))], knob: { at: place(spotOnSide(block.p, side6, bit.x, bit.y, up)), U: minus(worldAt(block, ...U), o), V: minus(worldAt(block, ...V), o) } };
+}
 const sideOf: Record<View, Side3> = { front: 'front', side: 'side', top: 'top' };
 const FlatOr = ({ turned = false, onFlat, onTurn }: { turned?: boolean; onFlat: () => void; onTurn: () => void }) => <div className="draw-views-pick draw-switch" role="group" aria-label="Look from"><button type="button" aria-pressed={!turned} onClick={onFlat}>Flat</button><button type="button" aria-pressed={turned} onClick={onTurn}>Turned</button></div>;
 const tabs = ['3D', 'Edit', 'Drawing', 'Cut list'] as const;
@@ -377,13 +394,12 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
     if (can === 'change') put(next, remember, did, said); else if (can === 'note' && next.sizes === spec.sizes && next.edits === spec.edits && next.units === spec.units) put(next, false);
   };
   const keepVersion = (id: string, name: string, link: string, sent?: string) => { live?.keep(name, link); return keepHere(id, name, link, sent); };
-  const router = useRouter();
   const model = findModel(spec.model) ?? models[0];
   const drawing = useMemo(() => draw(model, spec.sizes, spec.units, spec.holes, spec.edits), [model, spec]);
   const own = model.id === 'own';
   const nothing = !drawing.solids.length;
   const [turned, setTurned] = useState(false); // in Edit, turned round in 3D instead of flat
-  const [tab, setTab_] = useState<(typeof tabs)[number]>((own && !spec.edits?.more?.vars) || can === 'note' ? 'Edit' : '3D');
+  const [tab, setTab_] = useState<(typeof tabs)[number]>((own && !spec.edits?.more?.vars && !spec.edits?.items?.some((item) => item.type === 'form' && (item.form === 'block' || item.form === 'free' || item.form === 'flex'))) || can === 'note' ? 'Edit' : '3D');
   const setTab = (to: (typeof tabs)[number]) => { setTab_(to); setTurned(false); };
   const in3d = tab === '3D' || turned;
   const [tool, setTool_] = useState<ToolName>(can === 'note' ? 'comment' : can === 'look' ? 'select' : own && nothing ? 'draw' : 'select');
@@ -435,19 +451,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   const locked = (spec.locked ?? []).filter((id) => drawing.parts.some((part) => part.id === id) || itemOf(spec.edits ?? {}, id));
   const signed = approved(spec);
   const pulled = useRef<{ edits: Edits; drawing: Drawing } | null>(null);
-  const inBrowser = useSyncExternalStore(never, () => true, () => false);
-  const { charge } = drawing;
-  const lines = useMemo((): CutLine[] => { const steel = drawing.pieces.flatMap((piece) => (piece.line ? [piece.line] : [])); const { weld = 0, rivets = 0, holes = 0, wood = 0 } = drawing.charge ?? {}; return steel.length && weld + rivets + holes + wood ? [...steel, { type: 'joining', weld, rivets, holes, wood, quantity: 1 }] : steel; }, [drawing]);
-  const joins = charge && charge.weld + charge.rivets + charge.holes + charge.wood ? joiningCharge(charge) : 0;
-  const order = useMemo(() => quoteOrder(lines, { primer: false, delivery: 'collect', shared: true }), [lines]);
-  // One small part pays for a whole trip and machine by itself. Ten often cost little more, and people should see that.
-  const ten = useMemo(() => {
-    if (spec.units !== 1 || !lines.length) return 0;
-    const { total } = quoteOrder(lines.map((line) => (line.type === 'joining' ? { ...line, weld: line.weld * 10, rivets: line.rivets * 10, holes: line.holes * 10, wood: line.wood * 10 } : { ...line, quantity: line.quantity * 10 })), { primer: false, delivery: 'collect', shared: true });
-    return total && total < order.total * 4 ? total : 0;
-  }, [lines, order.total, spec.units]);
   const byHand = changedFrame(spec.edits);
-  const cutCount = lines.reduce((sum, line) => sum + (line.type === 'joining' ? 0 : line.quantity), 0);
   const other = swapped(spec.edits);
   const strength = byHand || other ? null : holds(model, spec.sizes);
   const barred = ['guard', 'railing', 'gate'].includes(model.id);
@@ -475,26 +479,19 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   useEffect(() => { const wait = window.setTimeout(() => setLooked({ drawing, snags: snagsOf(drawing, spec.edits ?? {}) }), 160); return () => window.clearTimeout(wait); }, [drawing, spec.edits]);
   const snags = looked?.drawing === drawing ? looked.snags : null;
   const weak = Boolean(strength && spec.load && strength.kg < spec.load);
-  const hasBoard = drawing.pieces.some((piece) => piece.material === 'wood');
+  const able = weak && spec.load ? strongEnough(model.id, spec.sizes, spec.load, true) : null; // a wider one, where that is all it takes
+  const stronger = able && (holds(model, able)?.kg ?? 0) >= spec.load! ? able : null;
   const used = useMemo(() => [...new Set(drawing.pieces.map((piece) => piece.material))], [drawing]);
   const weight = drawing.pieces.reduce((sum, piece) => sum + piece.kg * piece.quantity, 0) / spec.units;
   // Which parts of this design have a material to choose.
-  const groups = useMemo(() => { const plain = draw(model, spec.sizes, 1, spec.holes, { ...spec.edits, made: undefined }).pieces.map((piece) => piece.material); return (['steel', 'wood'] as Group[]).filter((group) => plain.includes(group)); }, [model, spec]);
+  const groups = useMemo(() => { const plain = draw(model, spec.sizes, 1, spec.holes, { ...spec.edits, made: undefined }).pieces.filter((piece) => !piece.bought).map((piece) => piece.material); return (['steel', 'wood'] as Group[]).filter((group) => plain.includes(group)); }, [model, spec]);
   const use = (group: Group, id: string) => { const made = { ...spec.edits?.made, [group]: id === group ? undefined : id, ...(group === 'wood' || model.id === 'plate' ? { thick: undefined } : {}) }; setEdits({ ...spec.edits, made: Object.fromEntries(Object.entries(made).filter(([, value]) => value !== undefined)) }); };
   const called = (param: { key: string; label: string }) => (param.key === 'tube' && spec.edits?.made?.steel === 'hardwood' ? 'Timber' : param.label);
   const boardOf = model.id === 'plate' ? (spec.edits?.made?.steel && !stuff[spec.edits.made.steel].bends ? spec.edits.made.steel : null) : spec.edits?.made?.wood ?? null; // boards in something with thicknesses of its own
   const boardNow = boardOf && (drawing.pieces.filter((piece) => piece.material === boardOf && piece.thickness && piece.thickness > 6).map((piece) => piece.thickness!)[0] ?? thickOf(boardOf, 18));
-  const crammed = drawing.pieces.some((piece) => (piece.flat?.holes.length ?? 0) + (piece.flat?.loops?.length ?? 0) > 200); // more piercing than the price allows for
   // A bar or shape across both leaves would weld a double gate shut.
   const shut = model.id === 'gate' && spec.sizes.leaves === 2 ? [...new Set((spec.edits?.items ?? []).filter((item) => { const rect = itemRect(item, 'front'); return rect.x < spec.sizes.width / 2 - 10 && rect.x + rect.w > spec.sizes.width / 2 + 10; }).map((item) => `${nameOf(item)} joins the two leaves, so the gate will not open.`))] : [];
-  // The steel page only knows square and 45 degree ends, and lists of up to 60 lines. Anything else is priced by the team from the drawing.
-  const odd = drawing.parts.some((part) => part.kind === 'slant' && part.lean?.some((lean) => Math.abs(lean) > 0.01 && Math.abs(Math.abs(lean) - 1) > 0.03));
   const twice = doubled(drawing);
-  const long = drawing.parts.filter((part) => part.kind !== 'board' && (part.run ?? (part.kind === 'tube' ? part.length : part.kind === 'form' ? 0 : Math.hypot(...part.to.map((n, i) => n - part.from[i])))) > 6000).map((part) => part.id);
-  const tooLong = long.length > 0;
-  const payable = !tooLong && !crammed && used.every((id) => id === 'steel' || id === 'wood') && lines.length > 0 && drawing.pieces.every((piece) => piece.material !== 'steel' || piece.line || piece.extra) && !charge?.other && !charge?.wood && lines.length <= 60 && !odd && !twice.length && !shut.length && !drawing.engineer && !weak && canOrder(order, lines.length) && toQuery({ ...spec, notes: undefined, locked: undefined }).length < 1700; // a longer drawing goes to the team with its files
-  const partly = !payable && lines.length > 0 && (drawing.pieces.some((piece) => !piece.line && !piece.extra) || Boolean(charge?.other || charge?.wood)) && !drawing.engineer && !tooLong && canOrder(order, lines.length);
-  const whole = drawing.pieces.length === 1; // one cut part, nothing to weld
   // Things to act on come first and look different from plain facts.
   const alerts: Alert[] = [...new Set([...notes, ...shut])].map((words): Alert => ({ words })).concat(
     twice.length ? [{ words: 'Two pieces are in exactly the same place. Move or remove one.', ids: twice }] : [],
@@ -503,14 +500,84 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
     fit?.gone.length ? [{ words: 'A cut takes a whole piece away. Move the cut or remove the piece.', ids: fit.gone.map((one) => one.id) }] : [],
     (drawing.joined ?? []).filter((one) => one.trouble).slice(0, 4).map((one) => ({ words: `${fixings[one.how].name}, ${drawing.parts.find((part) => part.id === one.a)?.label ?? ''} to ${(drawing.parts.find((part) => part.id === one.b)?.label ?? '').toLowerCase()}: ${one.trouble[0].toLowerCase()}${one.trouble.slice(1)}.`, ids: [one.a, one.b] })),
     (snags ?? []).slice(0, 8).map(({ words, ids, fix }) => ({ words, ids, ...(fix ? { fix: { words: fix.words, go: () => setSpec({ ...spec, edits: fix.go(spec.edits ?? {}) }, true, fix.words) } } : {}) })),
-    weak ? [{ words: `Too weak for ${spec.load}kg. Make it shorter, or use a bigger section.` }] : [],
+    weak ? [{ words: `Too weak for ${spec.load}kg. ${stronger ? 'It has to be wider.' : 'Make it shorter, or use a bigger section.'}`, ...(stronger ? { fix: { words: `Make it ${stronger.width}mm wide`, go: () => setSpec({ ...spec, sizes: stronger }, true, 'Made it strong enough') } } : {}) }] : [],
     noRoom ? [{ words: 'This device has no room to save it. Save it as a file.' }] : []);
   const facts = nothing ? [] : [`About ${weightOf(weight)}${spec.units > 1 ? ' each' : ''}.`, ...(strength && !weak && !load ? [`Estimated load ${strengthWords(strength).split('. ')[0].replace('Holds about ', '')}.`] : []), ...(widest ? [`Widest opening: ${widest.d}mm.`] : []), ...factsOf(drawing).filter((check) => !(widest && check.startsWith('Clear gap')))];
   const checks = nothing ? [] : checksFor(drawing, { used: used.filter((id): id is Stuff => id !== 'panel'), own, changed: byHand || other, load: spec.load, holds: strength?.kg, widest: widest?.d }).concat((snags ?? []).map((one) => one.words), load && loaded ? [`Load worked out: ${saysLoad(drawing, load, loaded)} An estimate.`] : []); // for the workshop, with the order
   const here = picked.filter((id) => drawing.parts.some((part) => part.id === id) || itemOf(spec.edits ?? {}, id));
+  // ---- working on a solid block: which side was touched, and which of its holes or pockets is being changed
+  const [spot6, setSpot6] = useState<(Spot6 & { id: string }) | null>(null);
+  const [bitId, setBitId] = useState<string | null>(null);
+  const only = here.length === 1 ? itemOf(spec.edits ?? {}, here[0]) : undefined;
+  const block = only?.type === 'form' && only.form === 'block' && !locked.includes(only.id) ? only : null;
+  const free = only?.type === 'form' && only.form === 'free' && !locked.includes(only.id) ? only : null;
+  const [ribId, setRibId] = useState<string | null>(null);
+  const rib = free?.ribs?.find((one) => one.id === ribId) ?? null;
+  const [pullId, setPullId] = useState<string | null>(null); // a place on its skin, pulled in or out
+  const pull = free?.pulls?.find((one) => one.id === pullId) ?? null;
+  const [placing, setPlacing] = useState(false); // the next touch on it is a new place to pull
+  const freeAlone = own && spec.edits?.items?.length === 1 && spec.edits.items[0].type === 'form' && spec.edits.items[0].form === 'free';
+  const bit = block ? bitsOf(block).find((one) => one.id === bitId) ?? null : null;
+  const items_ = spec.edits?.items ?? [];
+  const lone = own && items_.length === 1 && items_[0].type === 'form' && items_[0].form === 'block' && items_[0].view === 'front' && !items_[0].turn && !items_[0].tilt ? items_[0] : null; // the block is the whole design, so its sizes are the design's
+  const side6 = bit?.on ?? (block && spot6?.id === block.id ? spot6.on : null);
+  // eslint-disable-next-line react-hooks/preserve-manual-memoization -- kept by hand, so the 3D view is only told when it changes
+  const marks = useMemo(() => marksOf(block, bit, side6), [block, bit, side6]);
+  // eslint-disable-next-line react-hooks/preserve-manual-memoization -- the same
+  const freeMark = useMemo(() => (free ? freeMarks(free, rib, pull, placing) : null), [free, rib, pull, placing]);
+  const changeRibs: RibChange = (ribs, did, p) => { if (free) setEdits(setRibs(spec.edits ?? {}, free.id, ribs, p), true, did); };
+  const changePulls: PullChange = (pulls, did) => { if (free) setEdits(setRibs(spec.edits ?? {}, free.id, free.ribs!, undefined, pulls), true, did); };
+  const holdRib = (id: string | null) => { setRibId(id); setPullId(null); setPlacing(false); };
+  const holdPull = (id: string | null) => { setPullId(id); setRibId(null); setPlacing(false); };
+  const place = (on = true) => { setRibId(null); setPullId(null); setPlacing(on); if (on && !in3d) setTab('3D'); if (on && narrow) setSheet(null); };
+  const pulledDot = useRef<{ item: FormItem; rib: string | null; pull: string | null } | null>(null);
+  const dragDot = (key: string, by: Vec, done: boolean) => {
+    if (!free) return;
+    if (key[0] === '~') holdPull(key.slice(1)); else if (key[0] !== '#') holdRib(key);
+    if (by.some(Boolean)) {
+      if (!pulledDot.current) { pulledDot.current = { item: free, rib: ribId, pull: pullId }; mark(); }
+      const from = pulledDot.current;
+      const before = { ...spec.edits, items: spec.edits!.items!.map((one) => (one.id === from.item.id ? from.item : one)) };
+      if (key[0] === '~' || from.pull) setEdits(setRibs(before, free.id, from.item.ribs!, undefined, draggedPull(from.item, key, by, from.pull)), false, 'Pulled its surface');
+      else setEdits(setRibs(before, free.id, draggedRib(from.item, key, by, from.rib)), false, key[0] === '#' ? 'Changed a section' : 'Moved a section');
+    }
+    if (done) pulledDot.current = null;
+  };
+  const workOn = (id: string | null, touch?: Touch) => {
+    const item = id ? itemOf(spec.edits ?? {}, id) : undefined;
+    if (placing && free && item === free && touch?.at) { const made = newPull(free, touch.at); if (made) { changePulls(made.pulls, 'Pulled its surface'); holdPull(made.id); } else setPlacing(false); return; }
+    if (item?.type !== 'form' || item.form !== 'block' || !touch?.at || !touch.out) { setBitId(null); setSpot6(null); return; }
+    const o = worldAt(item, 0, 0, 0);
+    const { middle } = bodyOf(item);
+    const inside = (p: Vec) => ([[1, 0, 0], [0, 1, 0], [0, 0, 1]] as Vec[]).map((way) => dot(p, minus(worldAt(item, ...way), o))) as Vec;
+    const at = plus(inside(minus(touch.at, o)), middle);
+    setBitId(bitAt(item, at)?.id ?? null);
+    const side = sideAt(item, at, inside(touch.out));
+    setSpot6(side && { ...side, id: item.id });
+  };
+  const changeBlock = (change: Partial<FormItem>, did: string) => { if (block) setEdits(setForm(spec.edits ?? {}, block.id, change), true, did); };
+  const slid = useRef<{ x: number; y: number } | null>(null);
+  const slideBit = (dx: number, dy: number, done: boolean) => {
+    if (!block || !bit) return;
+    if (!slid.current) { slid.current = { x: bit.x, y: bit.y }; if (!done) mark(); }
+    const from = slid.current;
+    const [x, y] = settledAt(block.p, bit.on, from.x + dx, from.y + dy);
+    if (x !== bit.x || y !== bit.y) setEdits(setForm(spec.edits ?? {}, block.id, { cuts: bitsOf(block).map((one) => (one.id === bit.id ? { ...one, x, y } : one)) }), false, 'Moved it');
+    if (done) slid.current = null;
+  };
   // Hidden pieces are still made and counted. They are only out of the way.
   const hidden = spec.edits?.more?.hidden;
-  const seen = useMemo(() => (hidden ? { ...drawing, solids: drawing.solids.filter((solid) => !hidden[solid.part ?? '']), parts: drawing.parts.filter((part) => !hidden[part.id]), fixed: drawing.fixed?.filter((solid) => { const one = drawing.joined?.find((each) => each.key === solid.joint); return !one || !(hidden[one.a] || hidden[one.b]); }) } : drawing), [drawing, hidden]);
+  const unhidden = useMemo(() => (hidden ? { ...drawing, solids: drawing.solids.filter((solid) => !hidden[solid.part ?? '']), parts: drawing.parts.filter((part) => !hidden[part.id]), fixed: drawing.fixed?.filter((solid) => { const one = drawing.joined?.find((each) => each.key === solid.joint); return !one || !(hidden[one.a] || hidden[one.b]); }) } : drawing), [drawing, hidden]);
+  // Cut open, a lattice is unhidden as it will be printed. It is worked out in the background, once the hand has stopped.
+  const [opened, setOpened] = useState<{ of: Drawing; drawing: Drawing | null } | null>(null);
+  const cored = Boolean(slice) && unhidden.solids.some((solid) => solid.core);
+  useEffect(() => {
+    if (!cored) return;
+    let gone = false;
+    const wait = window.setTimeout(() => { void askKernel('inside', unhidden).then((inside) => { if (!gone) setOpened({ of: unhidden, drawing: inside }); }); }, 200);
+    return () => { gone = true; window.clearTimeout(wait); };
+  }, [cored, unhidden]);
+  const seen = (cored && opened?.of === unhidden && opened.drawing) || unhidden;
   // Pieces shaped by others need the kernel before their pictures are right.
   const shaped = drawing.solids.some((solid) => solid.less?.length || solid.more?.length || solid.only?.length);
   const [, setHere] = useState(kernelReady);
@@ -519,7 +586,6 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   const chosen = here.length === 1 ? drawing.pieces.find((piece) => piece.key === pieceId) : undefined;
   const folded = drawing.solids.some((solid) => solid.seam);
   const flat = folded ? drawing.pieces[0].flat : undefined;
-  const teamWords = payable && !drawing.engineer ? 'Have it built' : 'Get my price';
   const setEdits = (edits: Edits, remember = true, did?: string) => setSpec({ ...spec, edits: hasEdits(edits) ? edits : undefined }, remember, did);
   const title = own ? spec.name || model.name : model.name;
   const whole3 = drawing.span.map(Math.round);
@@ -535,6 +601,14 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
       return;
     }
     if (key.startsWith('$')) { setSpec({ ...spec, edits: putIn(spec.edits ?? {}, 'vars', key.slice(1), String(Math.max(10, value))) }, remember, `Changed the ${key.slice(1).replace(/_/g, ' ')}`); return; }
+    if (key.startsWith('#') && lone) {
+      const from = pulled.current ?? { edits: spec.edits ?? {}, drawing };
+      const item = itemOf(from.edits, lone.id) as FormItem;
+      const to = { [key.slice(1)]: Math.max(1, Math.min(3000, value)) };
+      const p = { ...item.p, ...to };
+      setSpec({ ...spec, edits: setItem(setForm(from.edits, lone.id, resized(item, to)), lone.id, { x: item.x + (p.w - item.p.w) / 2, y: item.y + (p.h - item.p.h) / 2, z: item.z + ((p.round ? p.w : p.deep) - (item.p.round ? item.p.w : item.p.deep)) / 2 }) }, remember);
+      return;
+    }
     if (key === '@w' || key === '@h') {
       const from = pulled.current ?? { edits: spec.edits ?? {}, drawing };
       setSpec({ ...spec, edits: resize(from.edits, from.drawing, everything, 'front', key === '@w' ? { w: Math.max(60, value) } : { h: Math.max(60, value) }) }, remember);
@@ -560,7 +634,9 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   // A design with named sizes is pulled by them: the ones called width, height and depth, or whatever stands in for them.
   const vars = spec.edits?.more?.vars;
   const named = vars ? [['width', 'across', 'length', 'base'], ['height'], ['depth']].map((names) => { const key = names.find((one) => vars[one] && /^[\d.]+$/.test(vars[one])); return key ? { key: `$${key}`, label: sayVar(key), value: Math.round(Number(vars[key])) } : null; }) : null;
-  const makePdf = (crosses: { axis: 0 | 1 | 2; cross: Cross }[] = []) => pdf(drawingPages({ ...drawing, checks: [...[...alerts.map((one) => one.words), ...facts, ...checks, ...(signed ? [`Approved by ${spec.ok!.who}, ${whenWas(spec.ok!.at)}.`] : [])], ...(strength ? [strengthWords(strength)] : [])] }, { title: name, about: model.params.filter((param) => !model.order.includes(param.key) && !(spec.holes && param.key === 'holes') && !(own && !spec.sizes[param.key])).map((param) => `${called(param)} ${shown(param, spec.sizes[param.key])}`).join(', '), date: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date()), block: spec.edits?.more?.sheet, dims: Object.values(spec.edits?.more?.dims ?? {}), more: [...crossPages(crosses), ...closePage(drawing, Object.values(spec.edits?.more?.close ?? {}), Object.values(spec.edits?.more?.dims ?? {})), ...makingPages(drawing, spec.edits?.more ?? {})], places: hasEdits(spec.edits) }));
+  const worked = drawing.parts.flatMap((part) => { const item = spec.edits?.items?.find((one) => one.id === part.id); return item?.type === 'form' && item.form === 'block' && item.cuts?.length ? [{ item, name: part.label }] : []; });
+  const barless = own && !drawing.parts.some((part) => part.kind === 'tube' || part.kind === 'slant'); // no bars, so no size of tube to choose
+  const makePdf = (crosses: { axis: 0 | 1 | 2; cross: Cross }[] = []) => pdf(drawingPages({ ...drawing, checks: [...[...alerts.map((one) => one.words), ...facts, ...checks, ...(signed ? [`Approved by ${spec.ok!.who}, ${whenWas(spec.ok!.at)}.`] : [])], ...(strength ? [strengthWords(strength)] : [])] }, { title: name, about: model.params.filter((param) => !model.order.includes(param.key) && !(spec.holes && param.key === 'holes') && !(own && !spec.sizes[param.key]) && !(barless && param.key === 'tube')).map((param) => `${called(param)} ${shown(param, spec.sizes[param.key])}`).join(', '), date: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date()), block: spec.edits?.more?.sheet, dims: Object.values(spec.edits?.more?.dims ?? {}), more: [...workedPages(worked), ...crossPages(crosses), ...closePage(drawing, Object.values(spec.edits?.more?.close ?? {}), Object.values(spec.edits?.more?.dims ?? {})), ...makingPages(drawing, spec.edits?.more ?? {})], places: hasEdits(spec.edits) }));
 
   // The page that opens the drawing, on this site or wherever it is running.
   const linkOf = (one: Spec, more: Record<string, string> = {}) => `${window.location.origin}${window.location.pathname}#${toQuery(one)}${Object.entries(more).filter(([, value]) => value).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}`;
@@ -609,9 +685,9 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
     if (!load || fixing) return;
     setFixing(true);
     const from = spec;
-    const made = await askKernel('stiffen', { model: model.id, sizes: spec.sizes, edits: spec.edits ?? {}, load }).finally(() => setFixing(false));
+    const made = await askKernel(blocky(drawing) ? 'sturdier' : 'stiffen', { model: model.id, sizes: spec.sizes, edits: spec.edits ?? {}, load }).finally(() => setFixing(false));
     if (!made || latest.current !== from) return; // changed by hand while it was being worked out
-    const said = made.changed.map((one) => (one.startsWith('joint:') ? `the ${fixings[one.slice(6) as FixingId].name.toLowerCase()}` : one === 'tube' ? 'the tube' : one === 'thickness' ? 'the thickness' : one === 'rails' ? 'more cross rails' : one.toLowerCase())).join(', ');
+    const said = made.changed.map((one) => (one.startsWith('joint:') ? `the ${fixings[one.slice(6) as FixingId].name.toLowerCase()}` : one === 'tube' ? 'the tube' : one === 'thickness' ? 'the thickness' : one === 'rails' ? 'more cross rails' : one === 'block' ? 'the size of the block' : one.toLowerCase())).join(', ');
     if (made.result.worst?.id === 'wall' && !made.done) { tell('What it is bolted into is the weak part. Use more bolts, a wider plate, or bolt right through.'); if (!made.changed.length) return; }
     if (!made.changed.length) { tell('There is no bigger size to go to. Make it shorter, or add something under it.'); return; }
     setSpec({ ...spec, sizes: made.sizes, edits: hasEdits(made.edits) ? made.edits : undefined }, true, 'Made it stronger');
@@ -622,7 +698,8 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   const packOut = async () => {
     const ready = await loadKernel();
     const done = load ? loaded ?? loadOf(drawing, load) : null;
-    const pack = packOf({ drawing, name, date: new Date(), pdf: makePdf(), step: ready && hasStep(drawing) ? stepFile(drawing, name, new Date()) : null, checks: [...alerts.map((one) => one.words), ...checks.filter((one) => !one.startsWith('Load worked out')), ...(load && done ? [`Load worked out: ${saysLoad(drawing, load, done)} An estimate.`] : [])], link: linkOf({ ...spec, notes: undefined, locked: undefined }), strength: done && !done.why ? strengthPdf(done) : null });
+    const print = drawing.pieces.some((piece) => piece.material === 'printed') || drawing.solids.some((solid) => solid.core) ? await skinned(drawing, '3mf', name) : null;
+    const pack = packOf({ print: typeof print === 'string' ? null : print, drawing, name, date: new Date(), pdf: makePdf(), step: ready && hasStep(drawing) ? stepFile(drawing, name, new Date()) : null, checks: [...alerts.map((one) => one.words), ...checks.filter((one) => !one.startsWith('Load worked out')), ...(load && done ? [`Load worked out: ${saysLoad(drawing, load, done)} An estimate.`] : [])], link: linkOf({ ...spec, notes: undefined, locked: undefined }), strength: done && !done.why ? strengthPdf(done) : null });
     save(`${file} for the workshop.zip`, pack, 'application/zip');
   };
   // Turning the design while editing. It starts from the side being drawn on, so nothing jumps.
@@ -631,7 +708,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   const turnRound = () => { if (lift3()) view3.current?.face('corner'); };
   const lookAt = (to: View) => { if (turned && view3.current) view3.current.face(sideOf[to], undefined, () => { setView(to); setTurned(false); }); else setView(to); };
   const toSide = (side: Side3) => { const to = (Object.keys(sideOf) as View[]).find((one) => sideOf[one] === side); if (tab === 'Edit' && to && !flat) lookAt(to); else if (lift3()) view3.current?.face(side); };
-  const how3 = hand ?? (turned ? 'move' : null);
+  const how3 = hand ?? (turned && !block ? 'move' : null);
   useEffect(() => { if (tab === 'Edit' && !turned && cube.current) cube.current.style.transform = cubeTurn(view === 'side' ? Math.PI / 2 : 0, view === 'top' ? 0 : Math.PI / 2); }, [tab, turned, view, nothing]);
   const sayMm = (mm: number) => `${shownIn(mm, unit)} ${unit}`;
   const act: Kit['act'] = (what) => {
@@ -644,9 +721,9 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
       pdf: () => void pdfOut(), dxf: () => (flatPieces(drawing.pieces).length ? dxfOut() : tell('Nothing here is cut from sheet.')), step: () => void stepOut(), stl: () => void stlOut(), png: pngOut, csv: () => save(`${file} cut list.csv`, cutListCsv(drawing.pieces), 'text/csv'), file: () => saveFile(), picture: photo,
       load: () => { setTab('3D'); setSlice(null); setApart(false); if (narrow) setSheet(null); setLoad((now) => now ?? { ...usualLoad(model.id, drawing, spec.load), ids: here }); }, fixAll, pack: () => void packOut(), '3mf': () => void threeOut('3mf'), glb: () => void threeOut('glb'), obj: () => void threeOut('obj'),
       templates: () => { const pages = patternPages(drawing.pieces); if (pages.length) save(`${file} full size.pdf`, pdf(pages), 'application/pdf'); else tell('Nothing here needs a pattern.'); },
-      open: () => opener.current?.click(), share: () => { onShare(); setWindow('share'); }, versions: () => setWindow('versions'), history: () => setWindow('history'), order: () => setWindow('order'), names: () => setWindow('names'), rules: () => setWindow('rules'), sheet: () => setWindow('sheet'), steps: () => setWindow('steps'), joints: () => setWindow('joints'), fix: () => openJoint(), swing: () => { setTab('3D'); setSwinging(true); }, numbers: () => toggle('right'), pieces: () => toggle('left'),
+      open: () => opener.current?.click(), share: () => { onShare(); setWindow('share'); }, versions: () => setWindow('versions'), history: () => setWindow('history'), order: () => setTeam(true), names: () => setWindow('names'), rules: () => setWindow('rules'), sheet: () => setWindow('sheet'), steps: () => setWindow('steps'), joints: () => setWindow('joints'), fix: () => openJoint(), swing: () => { setTab('3D'); setSwinging(true); }, numbers: () => toggle('right'), pieces: () => toggle('left'),
       search: () => { if (narrow) setSheet('left'); else { setFull(false); setLayout({ showLeft: true }); } window.setTimeout(() => find_.current?.focus(), 60); }, comment: () => { if (touch?.spot) { setPin({ view: touch.view ?? view, x: touch.spot[0], y: touch.spot[1] }); setOpenNote(null); talk(); } else { setTab('Edit'); setTool('comment'); } }, stuff: () => setWindow('stuff'),
-      grid: () => setLayout({ grid: !layout.grid }), round: () => (in3d ? view3.current?.face('corner') : turnRound()),
+      pull: () => place(), grid: () => setLayout({ grid: !layout.grid }), round: () => (in3d ? view3.current?.face('corner') : turnRound()),
       move3: () => setHand('move'), turn3: () => setHand('turn'), stretch3: () => setHand('stretch'), dim: () => setTool('size'),
       about: () => setWindow('about'), look: () => { if (tab === 'Edit') window.setTimeout(() => pad.current?.show(), 40); }, keep: () => { const items = lift(spec.edits ?? {}, drawing, here); if (!items.length) return; const words = (here.length === 1 ? drawing.parts.find((part) => part.id === here[0])?.label : spec.edits?.more?.called?.[groupOf({ edits: spec.edits ?? {}, ids: here }) ?? '']) ?? `${here.length} pieces`; const list = [{ name: words, items }, ...mine.filter((one) => one.name !== words)].slice(0, 40); setMine(list); try { window.localStorage.setItem(MINE, JSON.stringify(list)); tell(`${words} is kept. Add it to any drawing with N M.`); } catch { tell('This device has no room to keep it.'); } },
     } as Record<typeof what, () => void>)[what]?.();
@@ -659,7 +736,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
     setTab('3D');
   } : null;
   const kit: Kit = {
-    drawing: seen, edits: spec.edits ?? {}, ids: here, view: touch?.view ?? view, tab: in3d ? '3D' : tab, own: true, spot: touch?.spot ?? null, node, edge: touch?.edge ?? null, face: touch?.face ?? null, shaping, unit, can, can_undo: Boolean(undo), can_redo: Boolean(redo), tool, full, apart, slicing: Boolean(slice), hiding: Boolean(hidden), locked, clip: canPaste, mine, tube: spec.sizes.tube ?? 40,
+    drawing: unhidden, edits: spec.edits ?? {}, ids: here, view: touch?.view ?? view, tab: in3d ? '3D' : tab, own: true, spot: touch?.spot ?? null, node, edge: touch?.edge ?? null, face: touch?.face ?? null, shaping, unit, can, can_undo: Boolean(undo), can_redo: Boolean(redo), tool, full, apart, slicing: Boolean(slice), hiding: Boolean(hidden), locked, clip: canPaste, mine, tube: spec.sizes.tube ?? 40,
     change: (edits, did) => setEdits(edits, true, did), choose: (ids) => { setPicked(ids); if (ids.length && tool === 'draw') setTool('select'); }, go: (to) => { if (to === 'Edit') startEdit(); setTab(to); }, setView, setTool, shape, setNode, setUnit, lock, act, say: tell,
   };
   const done = () => { setBar(null); setMenu(null); setTouch(null); };
@@ -696,7 +773,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
       return;
     }
     if (key === 'Enter') { if (shaping) { event.preventDefault(); shape(null); } else if (repeatLast()) event.preventDefault(); return; }
-    if (key === 'Escape') { if (hand) { event.preventDefault(); setHand(null); } else if (in3d && here.length) { event.preventDefault(); setPicked([]); } return; }
+    if (key === 'Escape') { if (placing || pull || rib) { event.preventDefault(); holdRib(null); } else if (hand) { event.preventDefault(); setHand(null); } else if (in3d && here.length) { event.preventDefault(); setPicked([]); } return; }
     const one = all.find((each) => each.key === key);
     if (/^[A-Z]$/.test(key) && all.some((each) => each.key?.startsWith(`${key} `))) {
       event.preventDefault();
@@ -741,6 +818,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
     const n1 = (n: number) => Math.max(1, Math.round(n * 10) / 10);
     if (oneItem?.type === 'bar') setEdits(setItem(edits, oneItem.id, { length: Math.min(6000, n1(oneItem.length * sx)) }), true, 'Stretched it');
     else if (oneItem?.type === 'shape') setEdits(setItem(edits, oneItem.id, { w: n1(oneItem.w * sx), h: n1(oneItem.h * (oneItem.shape === 'circle' ? sx : sy)), t: oneItem.t > 12 || sz > 1.5 ? n1(oneItem.t * sz) : oneItem.t } as Partial<Item>), true, 'Stretched it');
+    else if (oneItem?.type === 'form' && oneItem.form === 'block') setEdits(setForm(edits, oneItem.id, resized(oneItem, { w: n1(oneItem.p.w * sx), h: n1(oneItem.p.h * sy), deep: n1(oneItem.p.deep * sz) })), true, 'Stretched it');
     else if (oneItem?.type === 'form') setEdits(setForm(edits, oneItem.id, grown(oneItem, n1(oneItem.w * sx), n1(oneItem.h * sy))), true, 'Stretched it');
     else { const part = drawing.parts.find((one) => one.id === here[0]); if (part?.kind === 'tube') setEdits(setMove(edits, part.id, { run: n1(part.length * [sx, sy, sz][part.axis]) }), true, 'Stretched it'); else if (part?.kind === 'board') setEdits(setMove(edits, part.id, { w: n1(longOf(part.u) * [sx, sy, sz][part.u.findIndex((n) => Math.abs(n) > 0.5)]), h: n1(longOf(part.v) * [sx, sy, sz][part.v.findIndex((n) => Math.abs(n) > 0.5)]) }), true, 'Stretched it'); }
   };
@@ -762,27 +840,6 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   const tools = { all: () => commands({ ...kit, spot: null }), tool, onNeeds: tell, onPick: (command: Command) => { if (narrow) setSheet(null); run(command); } };
   const dimOff: Command[] = menu?.dim ? [{ id: 'dim-off', words: 'Take this size off', group: 'Sizes', bad: true, run: () => setEdits(putIn(spec.edits ?? {}, 'dims', menu.dim!, undefined), true, 'Took a size off') }] : [];
   const broken = spec.edits?.more?.rules ? applyRules(spec.edits, spec.sizes).broken : [];
-  const orderThis = () => {
-    setWindow('');
-    keepVersion(spec.id!, 'Ordered', toQuery(spec), 'In your steel order');
-    try {
-      const saved = JSON.parse(window.localStorage.getItem(CUT_LIST) || 'null') as { lines?: CutLine[]; options?: Partial<OrderOptions> } | null;
-      let kept = (saved?.lines ?? []).filter((line) => lineErrors(line).length === 0);
-      // Ordering the same thing again after a change replaces it.
-      const list = waiting().filter((item) => without(kept, item.lines));
-      const old = list.find((item) => item.model === model.id);
-      if (old) kept = without(kept, old.lines) ?? kept;
-      const next = [...list.filter((item) => item !== old), { model: model.id, url: linkOf({ ...spec, notes: undefined, locked: undefined }), lines, check: checks.join(' ') }];
-      if (next.reduce((sum, item) => sum + item.url.length + 1, 0) > roomForLinks) { setTeam(true); return; }
-      keepWaiting(next);
-      window.localStorage.setItem(CUT_LIST, JSON.stringify({ lines: [...kept, ...lines], options: { primer: false, delivery: 'collect', ...saved?.options, shared: true } }));
-    } catch {
-      setTeam(true); // storage blocked: the drawing goes to the team instead of getting lost
-      return;
-    }
-    router.push('/materials/steel/');
-  };
-  const terms = <>{whole ? 'Made to this drawing.' : joins ? 'Cut and joined as drawn.' : 'Steel cut to size, ready to weld.'}{hasBoard && ' Board not included.'}{drawing.pieces.some((piece) => piece.extra === 'out') && ' Bolts not included.'} {inBrowser && (order.weightKg > 1000 ? 'Over a tonne, so we confirm the date.' : `Ready to send by ${formatDay(order.arrivalDate)}.`)} VAT included, plus delivery.</>;
   const fileMenu = (
     <Menu label="File" icon="file">
               <button type="button" onClick={saveFile}>Save as a file<i>Qutlas</i></button>
@@ -827,7 +884,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
             <button type="button" className="ws-icon" aria-pressed={right} aria-label="Sizes" data-tip={`${right ? 'Hide' : 'Show'} the sizes, G N`} onClick={() => toggle('right')}><Icon name={narrow ? 'sliders' : 'right'} /></button>
             {!nothing && narrow && fileMenu}
             {!nothing && can !== 'look' && !(live && can === 'note') && <button type="button" className="draw-share" onClick={() => { onShare(); setWindow('share'); }} aria-label={can === 'note' ? 'Send it back' : 'Share'}><span>{can === 'note' ? 'Send back' : 'Share'}</span></button>}
-            {!right && !narrow && !nothing && can === 'change' && <button type="button" className="primary-button draw-go ws-order" onClick={() => (payable ? setWindow('order') : setTeam(true))}>{payable ? formatNaira(order.total) : teamWords}</button>}
+            {!right && !narrow && !nothing && can === 'change' && <button type="button" className="primary-button draw-go ws-order" onClick={() => setTeam(true)}>Send for price</button>}
           </div>
         </header>
 
@@ -844,9 +901,9 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
               <Model3D away={!in3d} grid={layout.grid} words={sayMm} onLook={(round, down) => { if (cube.current) cube.current.style.transform = cubeTurn(round, down); }} drawing={seen} name={name} shape={model.id} picked={here} apart={apart} slice={slice} plain={plain} hand={can === 'change' && here.length && !load ? how3 : null} heat={load ? loaded?.use ?? cold : null} skin={load ? loaded?.skin : undefined} basis={basis} view3={view3}
                 swing={Object.entries(spec.edits?.more?.swings ?? {}).map(([key, one]) => ({ ids: one.ids, at: one.at, axis: one.axis, deg: angles[key] ?? 0 }))}
                 onMenu={onTouch3} onMoved={onMoved} onEdit={(id) => { if (can === 'change' && !folded && !locked.includes(id)) shape(id); }}
-                onPick={(id, more) => { if (!id || folded || locked.includes(id)) { if (!more) pick([]); } else if (more) setPicked(here.includes(id) ? here.filter((one) => one !== id) : [...here, id]); else pick([id]); }}
-                handles={can !== 'change' || load ? [] : own && named ? named : own ? [{ key: '@w', label: 'Width', value: whole3[0] }, { key: '@h', label: 'Height', value: whole3[1] }, { key: 'deep', label: 'Front to back', value: spec.sizes.deep, words: spec.sizes.deep ? undefined : 'Pull deep' }] : model.pull.map((key) => (key ? { key, label: model.params.find((param) => param.key === key)!.label, value: spec.sizes[key] } : null))}
-                onPull={(key, value) => { if (!pulled.current) { mark(); pulled.current = { edits: spec.edits ?? {}, drawing }; } change(key, value, false); }} onPulled={() => { pulled.current = null; }}>
+                onPick={(id, more, touch) => { workOn(more ? null : id, touch); if (!id || folded || locked.includes(id)) { if (!more) pick([]); } else if (more) setPicked(here.includes(id) ? here.filter((one) => one !== id) : [...here, id]); else pick([id]); }}
+                handles={can !== 'change' || load || bit || free ? [] : lone ? [{ key: '#w', label: lone.p.round ? 'Across' : 'Width', value: lone.p.w }, { key: '#h', label: lone.p.round ? 'Length' : 'Height', value: lone.p.h }, lone.p.round ? null : { key: '#deep', label: 'Front to back', value: lone.p.deep }] : own && named ? named : own ? [{ key: '@w', label: 'Width', value: whole3[0] }, { key: '@h', label: 'Height', value: whole3[1] }, freeAlone ? null : { key: 'deep', label: 'Front to back', value: spec.sizes.deep, words: spec.sizes.deep ? undefined : 'Pull deep' }] : model.pull.map((key) => (key ? { key, label: model.params.find((param) => param.key === key)!.label, value: spec.sizes[key] } : null))}
+                mark={load || slice || apart || hand || can !== 'change' ? (load ? null : marks) : freeMark ?? marks} onPoint={dragDot} onKnob={slideBit} onPull={(key, value) => { if (!pulled.current) { mark(); pulled.current = { edits: spec.edits ?? {}, drawing }; } change(key, value, false); }} onPulled={() => { pulled.current = null; }}>
                 {() => <Picture art={pictureArt(drawing, { x: 8, y: 8, w: 84, h: 64 })} box={{ x: 0, y: 0, w: 100, h: 80 }} />}
               </Model3D>
               {tab === '3D' && load && <Strength drawing={drawing} load={load} picked={here} onLoad={setLoad} onResult={setLoaded} fixing={fixing} onFix={() => void strengthen()} onSheet={(done) => save(`${file} strength.pdf`, strengthPdf(done), 'application/pdf')} onClose={() => { setLoad(null); setLoaded(null); }} />}
@@ -854,6 +911,8 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
               {turned && (flat ? <FlatOr turned onFlat={() => setTab('Edit')} onTurn={() => {}} /> : <LookFrom now="turned" onView={lookAt} onTurn={() => view3.current?.face('corner')} />)}
               {tab === '3D' && (swinging || Object.keys(spec.edits?.more?.swings ?? {}).length > 0) && can === 'change' && <Swings drawing={drawing} edits={spec.edits ?? {}} change={(edits, did) => setEdits(edits, true, did)} ids={swinging ? here : []} angles={angles} setAngles={setAngles} />}
               {in3d && <div className="draw-dock">
+                {free && can === 'change' && !load && !slice && !apart && !hand && <FreeBar item={free} rib={rib} pull={pull} placing={placing} sizes={narrow || !right} onRib={holdRib} onChange={changeRibs} onPull={holdPull} onPulls={changePulls} onPlacing={place} />}
+                {block && can === 'change' && !load && !slice && !apart && !hand && <BlockBar sizes={narrow || !right} item={block} spot={spot6?.id === block.id ? spot6 : null} bit={bit} onBit={(to) => setBitId(to)} onChange={changeBlock} />}
                 {slice && <div className="draw-options"><div className="draw-knife"><div className="draw-switch" role="group" aria-label="Cut from">{(['Side', 'Top', 'Front'] as const).map((words, axis) => <button key={words} type="button" aria-pressed={slice.axis === axis} onClick={() => setSlice({ ...slice, axis: axis as Slice['axis'] })}>{words}</button>)}</div><input type="range" min="2" max="100" value={Math.round(slice.at * 100)} aria-label="How far through" onChange={(event) => setSlice({ ...slice, at: Number(event.target.value) / 100 })} /></div></div>}
                 <div className="draw-tools" role="toolbar" aria-label="Tools">
                   {can === 'change' && !folded && <>{([['move', 'Move', 'T M'], ['turn', 'Turn', 'T R'], ['stretch', 'Stretch', 'T S']] as [HandMode, string, string][]).map(([how, words, key]) => <button key={how} type="button" disabled={!here.length} aria-pressed={here.length > 0 && how3 === how} aria-label={words} data-tip={here.length ? `${words}, ${key}` : `Choose a piece to ${words.toLowerCase()} it`} onClick={() => setHand(hand === how ? null : how)}><Icon name={how} /><span>{words}</span></button>)}<i aria-hidden="true" /></>}
@@ -872,7 +931,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
             : <Editor grid={layout.grid} onGrid={() => setLayout({ grid: !layout.grid })} onTurn={turnRound} pointed={pointed} onTools={narrow && can === 'change' ? () => { setSide('tools'); setSheet('right'); } : undefined} pad={pad} onJoin={() => openJoint()} onMenu={onTouch2} shaping={shaping} setShaping={(id) => { if (id) shape(id); else { setShaping(null); setNode(null); } }} node={node} setNode={setNode} canPaste={setCanPaste} live={live} drawing={seen} edits={spec.edits ?? {}} view={view} setView={setView} chosen={here} setChosen={pick} locked={locked} can={can} notes={written} openNote={openNote} onNote={(id) => { setOpenNote(id); talk(); }} pin={pin} onPin={(spot) => { setPin(spot); setOpenNote(null); talk(); }} onChange={setEdits} mark={mark} full={full} onFull={() => (full ? showAll() : setFull(true))} widest={widest}
                 tube={own ? spec.sizes.tube : Math.min(40, ...drawing.parts.flatMap((part) => (part.kind === 'tube' ? [part.size] : [])))} tool={tool} setTool={setTool} underlay={underlay} setUnderlay={setUnderlay} />)}
           {(tab === '3D' || tab === 'Edit') && !nothing && <Cube cube={cube} onTurn={(dx, dy) => { if (lift3()) view3.current?.orbit(dx, dy); }} onSide={toSide} />}
-          {tab === 'Drawing' && !nothing && <div className="draw-views">{(['front', 'side', 'top'] as View[]).map((view) => <Sheet key={view} drawing={drawing} view={view} />)}</div>}
+          {tab === 'Drawing' && !nothing && <div className="draw-views">{(['front', 'side', 'top'] as View[]).map((view) => <Sheet key={view} drawing={drawing} view={view} />)}{worked.flatMap(({ item, name: called }) => workedSides(item).map(({ on, name: where }) => <Worked key={`${item.id}${on}`} item={item} on={on} name={worked.length > 1 ? `${called}. ${where}` : where} />))}</div>}
           {tab === 'Cut list' && !nothing && (
             <div className="draw-list"><CutList drawing={drawing} /><Plan pieces={drawing.pieces} /></div>
           )}
@@ -884,19 +943,19 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
           tabs={<Tabs label="On the right" now={side} list={[...(narrow && can === 'change' && !folded ? [['tools', 'Tools'] as [Side, string]] : []), ['sizes', here.length && !folded && (tab === 'Edit' || tab === '3D') ? 'Piece' : 'Design'], ['comments', waitingFor ? `Comments ${waitingFor}` : 'Comments']]} onPick={setSide} />}>
           <div className="draw-panel">
             {side === 'tools' && narrow ? <ToolList {...tools} onKeys={() => setWindow('keys')} /> : side === 'comments' && !nothing ? <Comments notes={written} setNotes={setNotes} pin={pin} setPin={setPin} open={openNote} setOpen={setOpenNote} show={(note) => { if (note.view) { setView(note.view); setTab('Edit'); } }} ok={spec.ok} valid={signed} approve={approve} can={can !== 'look'} />
-                : <fieldset className="draw-fields" disabled={can !== 'change'}>{here.length > 0 && !folded && (tab === 'Edit' || tab === '3D') ? <Inspect key={here.join()} onShape={() => shape(here[0])} onAsk={(id) => { const one = commands(kit).find((each) => each.id === id); if (one) run(one); }} onJoint={openJoint} model={model.id} drawing={drawing} edits={spec.edits ?? {}} ids={here} view={view} deep={own && spec.sizes.deep > 0} onChange={setEdits} setChosen={setPicked} onLock={() => { setSpec({ ...spec, locked: [...new Set([...locked, ...here])] }, false); setPicked([]); }} /> : <>
+                : <fieldset className="draw-fields" disabled={can !== 'change'}>{here.length > 0 && !folded && (tab === 'Edit' || tab === '3D') ? <Inspect key={here.join()} onShape={() => shape(here[0])} onAsk={(id) => { const one = commands(kit).find((each) => each.id === id); if (one) run(one); }} onJoint={openJoint} model={model.id} drawing={drawing} block={block ? <BlockSizes item={block} bit={bit} onBit={setBitId} onChange={changeBlock} resize={(to) => { if (lone) change(`#${Object.keys(to)[0]}`, Object.values(to)[0]); else changeBlock(resized(block, to), 'Changed its size'); }} /> : free ? <FreeSizes item={free} rib={rib} material={(drawing.pieces.find((piece) => piece.key === pieceId)?.material ?? 'steel') as Stuff} onChange={changeRibs} onRib={holdRib} pull={pull} onPull={holdPull} onPulls={changePulls} onPlacing={place} /> : null} edits={spec.edits ?? {}} ids={here} view={view} deep={own && spec.sizes.deep > 0} onChange={setEdits} setChosen={setPicked} onLock={() => { setSpec({ ...spec, locked: [...new Set([...locked, ...here])] }, false); setPicked([]); }} /> : <>
               {narrow && (own && can === 'change' ? <input className="draw-name" aria-label="What is it" placeholder="What is it?" maxLength={60} value={spec.name ?? ''} onChange={(event) => setSpec({ ...spec, name: event.target.value || undefined }, false)} /> : <h2>{title}</h2>)}
               <div className="draw-rows">
             {spec.edits?.more?.vars && <Sizes edits={spec.edits} sizes={spec.sizes} onChange={(edits, did) => setEdits(edits, true, did)} />}
-            {own && !nothing && !spec.edits?.more?.vars && <><Size param={{ key: '@w', label: 'Width', min: 60, max: 12000, step: 10, start: 0, unit: 'mm' }} value={whole3[0]} onChange={(value) => change('@w', value)} /><Size param={{ key: '@h', label: 'Height', min: 60, max: 12000, step: 10, start: 0, unit: 'mm' }} value={whole3[1]} onChange={(value) => change('@h', value)} /></>}
-            {model.params.filter((param) => !(own && (nothing || spec.edits?.more?.vars) && param.key === 'deep') && !(own && spec.edits?.more?.vars && param.key === 'tube')).filter((param) => !(boardOf && param.key === 'thickness')).filter((param) => !(param.key === 'hole' && !spec.sizes.holes && !spec.holes)).filter((param) => !(param.key === 'holes' && (spec.holes || (!spec.sizes.holes && spec.edits?.items?.some((item) => item.type === 'shape' && item.cut)))) && !(spec.sizes.shape === 1 && ['width', 'corner'].includes(param.key))).map((param) => <Size key={param.key} param={['top', 'deck'].includes(param.key) && param.names ? { ...param, names: param.names.map((words) => (words === 'Board' ? stuff[spec.edits?.made?.wood ?? 'wood'].name : words)) } : param.key === 'length' && spec.sizes.shape === 1 ? { ...param, label: 'Across' } : { ...param, label: called(param) }} value={spec.sizes[param.key]} onChange={(value) => change(param.key, value)} />)}
+            {own && !nothing && !lone && !spec.edits?.more?.vars && <><Size param={{ key: '@w', label: 'Width', min: 60, max: 12000, step: 10, start: 0, unit: 'mm' }} value={whole3[0]} onChange={(value) => change('@w', value)} /><Size param={{ key: '@h', label: 'Height', min: 60, max: 12000, step: 10, start: 0, unit: 'mm' }} value={whole3[1]} onChange={(value) => change('@h', value)} /></>}
+            {model.params.filter((param) => !(own && (nothing || spec.edits?.more?.vars) && param.key === 'deep') && !(barless && param.key === 'deep' && !spec.sizes.deep) && !((barless || (own && spec.edits?.more?.vars)) && param.key === 'tube')).filter((param) => !(boardOf && param.key === 'thickness')).filter((param) => !(param.key === 'hole' && !spec.sizes.holes && !spec.holes)).filter((param) => !(param.key === 'holes' && (spec.holes || (!spec.sizes.holes && spec.edits?.items?.some((item) => item.type === 'shape' && item.cut)))) && !(spec.sizes.shape === 1 && ['width', 'corner'].includes(param.key))).map((param) => <Size key={param.key} param={['top', 'deck'].includes(param.key) && param.names ? { ...param, names: param.names.map((words) => (words === 'Board' ? stuff[spec.edits?.made?.wood ?? 'wood'].name : words)) } : param.key === 'length' && spec.sizes.shape === 1 ? { ...param, label: 'Across' } : { ...param, label: called(param) }} value={spec.sizes[param.key]} onChange={(value) => change(param.key, value)} />)}
             {!nothing && groups.map((group) => { const now = spec.edits?.made?.[group] ?? group; return <Field key={group} label={groups.length > 1 ? (group === 'steel' ? 'Frame' : 'Boards') : 'Made of'}><select value={now} onChange={(event) => use(group, event.target.value)}>{choices(madeLike(model.id, spec.edits), group).map((id) => <option key={id} value={id}>{stuff[id].name}</option>)}</select></Field>; })}
             {!nothing && <Finishing look={spec.edits?.more?.looks?.all} metal={used.some(isMetal)} onPick={(look) => setEdits(putIn(spec.edits ?? {}, 'looks', 'all', look.f === 'raw' ? undefined : look), true, 'Changed the finish')} />}
             {!nothing && boardOf && boardNow && <Field label="Board thickness"><select value={boardNow} onChange={(event) => setEdits({ ...spec.edits, made: { ...spec.edits?.made, thick: Number(event.target.value) } })}>{stuff[boardOf].sheet.map((t) => <option key={t} value={t}>{t} mm</option>)}</select></Field>}
             {!nothing && <Size param={{ key: 'units', label: 'How many', min: 1, max: 500, step: 1, start: 1 }} value={spec.units} onChange={(value) => setSpec({ ...spec, units: Math.min(500, Math.max(1, Math.round(value))) })} />}
             {strength && <Size param={{ key: 'load', label: 'Must hold', min: 0, max: 100000, step: 10, start: 0 }} unit="kg" value={spec.load ?? 0} blank onChange={(value) => mustHold(Math.min(100000, Math.max(0, Math.round(value))))} />}
               </div>
-              {!nothing && <p className="draw-more"><button type="button" className="text-button" onClick={() => setWindow('stuff')}>Compare materials</button><button type="button" className="text-button" onClick={() => act('load')}>Put a load on it</button>{can === 'change' && freed && <button type="button" className="text-button" onClick={freed}>Shape every side</button>}</p>}
+              {!nothing && <p className="draw-more">{groups.length > 0 && <button type="button" className="text-button" onClick={() => setWindow('stuff')}>Compare materials</button>}<button type="button" className="text-button" onClick={() => act('load')}>Put a load on it</button>{can === 'change' && freed && <button type="button" className="text-button" onClick={freed}>Shape every side</button>}</p>}
             </>}</fieldset>}
             {side !== 'tools' && !nothing && <ToFix alerts={alerts} checked={Boolean(snags) && (!handmade || Boolean(fit))} onShow={folded ? undefined : showIds} onAll={can === 'change' ? fixAll : undefined} />}
             {side !== 'tools' && facts.length > 0 && <ul className="draw-notes">{[...new Set(facts)].map((note) => <li key={note}>{note}</li>)}</ul>}
@@ -904,16 +963,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
         </Panel>}
 
         {!nothing && can === 'change' && <div className="draw-price">
-            <div className="draw-pay">
-              {payable && <p className={order.total >= 1e7 ? 'draw-total is-long' : 'draw-total'} aria-live="polite">{formatNaira(order.total)}</p>}
-              {payable ? <button type="button" className={notes.length ? 'secondary-button' : 'primary-button draw-go'} onClick={() => setWindow('order')}>{whole || joins ? 'Order this' : 'Order the steel'}</button>
-                : !team && <button type="button" className="primary-button draw-go" onClick={() => setTeam(true)}>{teamWords}</button>}
-            </div>
-            {partly && <p className="draw-terms is-needed">The plain steel{joins > 0 && ' and joining'} comes to {formatNaira(order.total)}. We price the rest.</p>}
-            {!payable && !partly && joins > 0 && <p className="draw-terms is-needed">The joining comes to {formatNaira(joins)}. We price the rest.</p>}
-            {payable && ten > 0 && <p className="draw-terms is-needed"><button type="button" className="text-button" onClick={() => setSpec({ ...spec, units: 10 })}>10 for {formatNaira(ten)}</button></p>}
-            {payable && <p className="draw-terms">{terms}</p>}
-            {payable && !team && !(whole && model.id !== 'box' && !notes.length) && <button type="button" className={notes.length ? 'primary-button draw-go draw-build' : 'secondary-button draw-build'} onClick={() => setTeam(true)}>{teamWords}</button>}
+            {!team && <div className="draw-pay"><button type="button" className="primary-button draw-go" onClick={() => setTeam(true)}>Send for price</button></div>}
         </div>}
       </div>
       <Tips />
@@ -922,15 +972,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
       {window_ === 'versions' && <Versions live={live} id={spec.id!} now={toQuery(spec)} can={can === 'change'} onUse={(link) => { const got = fromQuery(new URLSearchParams(link)); if (!got) return; keepVersion(spec.id!, 'Before going back', toQuery(spec)); setPicked([]); setSpec({ ...got, id: spec.id, notes: spec.notes, locked: spec.locked, ok: got.ok ?? spec.ok }); setWindow(''); }} onClose={() => setWindow('')} />}
       {window_ === 'stuff' && <Materials model={model} sizes={spec.sizes} edits={spec.edits ?? {}} groups={groups} onUse={use} onClose={() => setWindow('')} />}
       {window_ === 'keys' && <Shortcuts all={every} onClose={() => setWindow('')} />}
-      {window_ === 'order' && <Dialog title="Before we cut" onClose={() => setWindow('')}>
-        <div className="draw-last"><Picture art={pictureArt(drawing, { x: 4, y: 4, w: 92, h: 72 }, 0.3)} box={{ x: 0, y: 0, w: 100, h: 80 }} /></div>
-        <p><strong>{name}</strong><br />{cutCount} {cutCount === 1 ? 'piece' : 'pieces'} of steel{joins > 0 && ', joined as drawn'}, {formatNaira(order.total)}.{signed && <><br />Approved by {spec.ok!.who}.</>}</p>
-        {(alerts.length > 0 || waitingFor > 0) && <ul className="draw-notes is-alert">{waitingFor > 0 && <li>{waitingFor === 1 ? 'One comment is' : `${waitingFor} comments are`} not settled yet. <button type="button" className="text-button" onClick={() => { setWindow(''); talk(); }}>Read</button></li>}{alerts.map(({ words }) => <li key={words}>{words}</li>)}</ul>}
-        <p>{terms}</p>
-        <p>Steel is cut to this drawing and cannot be put back. Check the sizes.</p>
-        <div className="draw-dialog-acts"><button type="button" className="primary-button draw-go" onClick={orderThis}>Yes, order it</button><button type="button" className="secondary-button" onClick={() => setWindow('')}>Change something</button></div>
-      </Dialog>}
-      {team && <Dialog wide title="We build it from this drawing." onClose={() => setTeam(false)}><TeamForm link={linkOf({ ...spec, locked: undefined })} said={written.map((note) => `${note.done ? 'Settled. ' : ''}${note.who}: ${note.text}${(note.re ?? []).map((re) => ` / ${re.who}: ${re.text}`).join('')}`).join('\n')} signed={signed ? `${spec.ok!.who}, ${whenWas(spec.ok!.at)}` : ''} onSent={(reference) => keepVersion(spec.id!, `Sent ${reference}`, toQuery(spec), `Sent, ${reference}`)} model={model} name={name} drawing={drawing} load={spec.load} checks={checks} makeFiles={() => [new File([makePdf() as BlobPart], `${file}.pdf`, { type: 'application/pdf' })]} asked={asked} /></Dialog>}
+      {team && <Dialog wide title="Send for price" onClose={() => setTeam(false)}><TeamForm link={linkOf({ ...spec, locked: undefined })} said={written.map((note) => `${note.done ? 'Settled. ' : ''}${note.who}: ${note.text}${(note.re ?? []).map((re) => ` / ${re.who}: ${re.text}`).join('')}`).join('\n')} signed={signed ? `${spec.ok!.who}, ${whenWas(spec.ok!.at)}` : ''} onSent={(reference) => keepVersion(spec.id!, `Sent ${reference}`, toQuery(spec), `Sent, ${reference}`)} model={model} name={name} drawing={drawing} load={spec.load} checks={checks} makeFiles={() => [new File([makePdf() as BlobPart], `${file}.pdf`, { type: 'application/pdf' })]} asked={asked} /></Dialog>}
       {window_ === 'history' && <History steps={history} now={step} onGo={(to) => { setWindow(''); setShaping(null); jump(to); }} onClose={() => setWindow('')} />}
       {window_ === 'names' && <Names edits={spec.edits ?? {}} sizes={spec.sizes} change={(edits, did) => setEdits(edits, true, did)} onClose={() => setWindow('')} />}
       {window_ === 'rules' && <Rules drawing={drawing} edits={spec.edits ?? {}} broken={broken} change={(edits, did) => setEdits(edits, true, did)} onClose={() => setWindow('')} />}
@@ -949,15 +991,22 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
 
 const strengthWords = ({ kg, where }: Holds) => `Holds about ${kg.toLocaleString('en-GB')}kg${where}${where.includes('arm') ? '' : ', spread evenly'}. Our estimate, not an engineer's check.`;
 
+// The steel in it that can be cut from a list, so the team does not type it in again.
+function linesIn(drawing: Drawing): CutLine[] {
+  const steel = drawing.pieces.flatMap((piece) => (piece.line ? [piece.line as CutLine] : []));
+  const { weld = 0, rivets = 0, holes = 0, wood = 0 } = drawing.charge ?? {};
+  return steel.length && weld + rivets + holes + wood ? [...steel, { type: 'joining', weld, rivets, holes, wood, quantity: 1 }] : steel;
+}
+
 // The drawing goes to the team with the request, so nobody has to describe it twice.
 function TeamForm({ checks, link, said, signed, onSent, model, name, drawing, load, makeFiles, asked }: { checks: string[]; link: string; said: string; signed: string; onSent: (reference: string) => void; model: Model; name: string; drawing: Drawing; load?: number; makeFiles: () => File[]; asked: string }) {
   const [extra, setExtra] = useState('');
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the files follow the drawing
   const files = useMemo(() => makeFiles(), [drawing, name, load]);
-  const route = { name: `${model.id === 'own' ? 'Own design' : model.name} to make`, prefix: 'QD', button: 'Get my price', done: 'Drawing received. The price comes next.', next: 'We check it can be made, then reply within one working day with a price and a date.' };
+  const route = { name: `${model.id === 'own' ? 'Own design' : model.name} to make`, prefix: 'QD', button: 'Send for price', done: 'We have your drawing.', next: 'We check it can be made, then reply within one working day with a price and a date.' };
   return (
     <section className="draw-team">
-      <RequestForm route={route} problem="" files={files} fields={{ Drawing: name, 'What they asked for': asked, 'Must hold': load ? `${load}kg` : '', 'Check before cutting': checks.join('\n'), 'Cut list': drawing.pieces.map((piece) => `${piece.quantity} x ${piece.label}: ${piece.size}`).join('\n'), Notes: extra, Comments: said, 'Approved by': signed, 'Open the drawing': link }} onSent={onSent}>
+      <RequestForm route={route} problem="" files={files} lines={linesIn(drawing)} fields={{ Drawing: name, 'What they asked for': asked, 'Must hold': load ? `${load}kg` : '', 'Check before cutting': checks.join('\n'), 'Cut list': drawing.pieces.map((piece) => `${piece.quantity} x ${piece.label}: ${piece.size}`).join('\n'), Notes: extra, Comments: said, 'Approved by': signed, 'Open the drawing': link }} onSent={onSent}>
         <Field label="Anything else? Colour, load, fixing" optional><textarea rows={3} value={extra} onChange={(event) => setExtra(event.target.value)} /></Field>
       </RequestForm>
     </section>
@@ -976,6 +1025,13 @@ function Sheet({ drawing, view }: { drawing: Drawing; view: View }) {
   const [w, h] = viewSize(drawing, view);
   const box = { x: 0, y: 0, w: 100, h: Math.min(100, Math.max(26, (h / w) * 76 + 14)) };
   return <figure className={view === 'front' ? 'is-front' : undefined}><Picture art={viewArt(drawing, view, box, view === 'front' ? 3.6 : 5)} box={box} label={`${viewNames[view]}, ${Math.round(w)} by ${Math.round(h)} millimetres`} /><figcaption>{viewNames[view]}</figcaption></figure>;
+}
+
+// One worked side of a block, with where everything on it goes.
+function Worked({ item, on, name }: { item: FormItem; on: Side6; name: string }) {
+  const { w, h } = sideSize(item.p, on);
+  const box = { x: 0, y: 0, w: 100, h: Math.min(90, Math.max(34, (h / w) * 68 + 32)) };
+  return <figure className="is-worked"><Picture art={sideArt(item, on, box, 3.2)} box={box} label={name} /><figcaption><strong>{name}</strong><ol>{sideRows(item, on).map((row, i) => <li key={i}>{row}</li>)}</ol></figcaption></figure>;
 }
 
 const shown = (param: Param, value: number) => (param.names ? param.names[param.choices!.indexOf(value)] : `${value}${param.unit ?? ''}`).toLowerCase();

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addWorkingDays, lagosDay, nextCutDay, lineErrors, packBars, partsThatFit, quarterSheets, quoteOrder, sections } from '../app/lib/steel.ts';
+import { addWorkingDays, lagosDay, nextCutDay, packBars, partsThatFit, quarterSheets, quoteOrder } from '../app/lib/steel-price.ts';
+import { lineErrors, sections } from '../app/lib/steel.ts';
 import { steelRates as r } from '../app/lib/steel-rates.ts';
 
 const now = new Date('2026-12-15T08:00:00Z'); // Tuesday 9am Lagos
@@ -100,7 +101,7 @@ test('orders over a tonne get no instant delivery price', () => {
 });
 
 test('no date lands on a fixed public holiday', async () => {
-  const { addWorkingDays } = await import('../app/lib/steel.ts');
+  const { addWorkingDays } = await import('../app/lib/steel-price.ts');
   const day = (date) => date.toISOString().slice(0, 10);
   assert.equal(day(addWorkingDays(new Date('2026-12-24T00:00:00Z'), 1)), '2026-12-28');
   assert.equal(day(addWorkingDays(new Date('2026-12-31T00:00:00Z'), 1)), '2027-01-04');

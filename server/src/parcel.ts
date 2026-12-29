@@ -3,6 +3,7 @@ import { Buffer } from 'node:buffer';
 import { json } from './app.ts';
 import { bookOf, sendMail, type Env, type Mail, type Sent } from './env.ts';
 import { kinds } from './ledger.ts';
+import { guideFor, parseLines } from '../../app/lib/steel-order.ts';
 
 type Value = string | number | ArrayBuffer | null;
 export type Shelf = { all: (query: string, ...values: Value[]) => Record<string, Value>[]; atomic: <T>(work: () => T) => T; id: string };
@@ -38,6 +39,9 @@ export async function takeIn(shelf: Shelf, env: Env, request: Request): Promise<
   if (wrong) return no(`${wrong.name} is not a supported file type.`);
   if (files.reduce((sum, file) => sum + file.size, 0) > mostBytes) return no('Your files are larger than 20 MB in total. Please send fewer or smaller files.');
 
+  let lines = null;
+  try { lines = parseLines(JSON.parse(String(form.get('lines') || 'null').slice(0, 60000))); } catch { /* the list is in words as well */ }
+
   if (files.length) {
     const bytes = await Promise.all(files.map((file) => file.arrayBuffer()));
     shelf.atomic(() => {
@@ -46,7 +50,7 @@ export async function takeIn(shelf: Shelf, env: Env, request: Request): Promise<
     });
   }
   const text = fields.filter(([, value]) => value.trim()).map(([key, value]) => `${key}:\n${value}`).join('\n\n');
-  await bookOf(env).addRequest({ reference, kind, subject, replyTo, name: fields.find(([key]) => key === 'Name')?.[1] ?? '', text, files: files.map((file) => file.name.slice(0, 120)), parcel: files.length ? shelf.id : '' });
+  await bookOf(env).addRequest({ reference, kind, subject, replyTo, name: fields.find(([key]) => key === 'Name')?.[1] ?? '', text, files: files.map((file) => file.name.slice(0, 120)), parcel: files.length ? shelf.id : '', lines: lines ? JSON.stringify(lines) : '', cost: lines ? guideFor(lines) : '' });
   return json({ ok: true, reference });
 }
 

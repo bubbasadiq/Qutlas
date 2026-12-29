@@ -1,8 +1,10 @@
 import type { Ledger } from './ledger.ts';
+import type { Parts } from './parts.ts';
 
 type Limit = { limit: (options: { key: string }) => Promise<{ success: boolean }> };
 type Remote<T> = { [key in keyof T]: T[key] extends (...args: infer A) => infer R ? (...args: A) => Promise<Awaited<R>> : never };
-export type Book = Remote<Pick<Ledger, 'addOrder' | 'started' | 'settle' | 'addRequest' | 'ownerCode' | 'ownerIn' | 'isOwner' | 'list' | 'one' | 'done' | 'state'>>;
+export type Book = Remote<Pick<Ledger, 'addOrder' | 'started' | 'settle' | 'addRequest' | 'ownerCode' | 'ownerIn' | 'isOwner' | 'list' | 'one' | 'done' | 'state' | 'toMake' | 'tellCustomer'>>;
+export type Record_ = Remote<Pick<Parts, 'desk' | 'everything' | 'addJob' | 'newKey' | 'close' | 'addSheets' | 'judgeSheet' | 'judgePart' | 'forWorkshop' | 'workshopSheets' | 'make' | 'forCustomer'>>;
 export type Desk = { fetch: (request: Request) => Promise<Response>; send: (mail: Mail) => Promise<Sent>; file: (n: number) => Promise<{ name: string; bytes: Uint8Array } | null> };
 
 export type Env = {
@@ -13,6 +15,7 @@ export type Env = {
   MAIL_A_DAY?: string; // what the email plan allows. Empty or 0: no limit
   MAIL_URL?: string; // for tests only
   PAYSTACK_URL?: string; // for tests only
+  ONLINE_PRICES?: string; // 'on' to price and take payment for steel by itself. Until then every design is priced by the team
   SITE_URL?: string;
   ALLOWED_ORIGINS?: string; // comma separated
   WHATSAPP_NUMBER?: string;
@@ -22,9 +25,15 @@ export type Env = {
   ORDER_LIMIT?: Limit;
   FORM_LIMIT?: Limit;
   BOOK: { get: (id: unknown) => Book; idFromName: (name: string) => unknown };
+  RECORD: { get: (id: unknown) => { call: (name: string, args: unknown[]) => Promise<Answer> }; idFromName: (name: string) => unknown };
   PARCEL: { get: (id: unknown) => Desk; newUniqueId: () => unknown; idFromString: (id: string) => unknown };
 };
 export const bookOf = (env: Env) => env.BOOK.get(env.BOOK.idFromName('orders'));
+
+// A refusal has to be carried out of the store as words, since an error thrown inside it arrives here without its kind.
+export type Answer = { done: unknown } | { no: string; status: number };
+export async function answer(work: () => unknown): Promise<Answer> { try { return { done: await work() }; } catch (error) { if (error instanceof Problem) return { no: error.message, status: error.status }; throw error; } }
+export const recordOf = (env: Env) => new Proxy({}, { get: (_, name) => async (...args: unknown[]) => { const said = await env.RECORD.get(env.RECORD.idFromName('parts')).call(String(name), args); if ('no' in said) throw new Problem(said.status, said.no); return said.done; } }) as Record_;
 
 export type Mail = { to: string; subject: string; text: string; replyTo?: string };
 export type Sent = { status: number; name: string; used: number | null }; // used: emails sent today, when the mail service says

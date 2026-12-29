@@ -29,7 +29,7 @@ const unit = (a: Vec): Vec => { const n = Math.hypot(...a) || 1; return [a[0] / 
 const mix = (a: Vec, b: Vec, t: number): Vec => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
 // One flat side of a part. `real` marks the edges to draw: cuts made only to sort the sides out are never drawn.
-type Side = { face: object; pts: Vec[]; real: boolean[]; normal: Vec; off: number; fill: string; hole?: boolean; deep?: number }; // deep: part of a skin this thick, whose lines wait until nothing beside them can paint over them
+type Side = { face: object; pts: Vec[]; real: boolean[]; normal: Vec; off: number; fill: string; hole?: boolean; deep?: number; thin?: boolean }; // deep: part of a skin this thick, whose lines wait until nothing beside them can paint over them
 type Camera = { eye: Vec; right: Vec; up: Vec };
 const cameras: Record<View | 'picture', Camera> = {
   front: { eye: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0] },
@@ -119,7 +119,7 @@ function sidesOf(solid: Solid, { eye }: Camera, flatView: boolean): Side[] {
   const plain = flatView && !solid.bites?.length && !solid.only?.length && !solid.more?.length && (!solid.less?.length || solid.coped) ? outlineFrom(solid, eye) : null;
   if (plain) { const deep = Math.max(...cornersOf(solid).map((p) => dot(p, eye))) - (solid.coped ?? 0) * 0.5; const [tone] = tonesOf(solid.material, solid.look); return plain.flatMap(([outer_, ...inner_]) => { const face = {}; return plainPieces(outer_, inner_).map(({ pts, real }) => ({ face, pts: pts.map((p) => liftTo(p, eye, deep)), real, normal: eye, off: deep, fill: tone })); }); }
   const skin = skinIn(solid);
-  if (skin) { const all = skinSides(skin, eye, shade, solid.whole); return solid.made && solid.bites?.length ? all.flatMap((side) => bitten(side, solid.bites!)) : all; }
+  if (skin) { const all = skinSides(skin, eye, shade, solid.whole); if (solid.slit) for (const side of all) side.thin = true; return solid.made && solid.bites?.length ? all.flatMap((side) => bitten(side, solid.bites!)) : all; }
   const out: Side[] = [];
   for (const far of [false, true]) {
     const normal: Vec = far ? W : [-W[0], -W[1], -W[2]];
@@ -283,7 +283,7 @@ function paint(drawing: Drawing, view: View | 'picture', place: (p: Vec) => Poin
     }
     if (side.deep) {
       art.push({ k: 'poly', pts, fill: side.fill, stroke: side.fill, w: line * 0.6 });
-      side.real.forEach((real, i) => { if (!real) return; const j = (i + 1) % pts.length; held.push({ art: { k: 'poly', open: true, pts: [pts[i], pts[j]], stroke: ink.line, w: line }, box: boxed([pts[i], pts[j]]), mid: mix(side.pts[i], side.pts[j], 0.5), face: side.face, deep: side.deep! }); });
+      side.real.forEach((real, i) => { if (!real) return; const j = (i + 1) % pts.length; held.push({ art: { k: 'poly', open: true, pts: [pts[i], pts[j]], stroke: ink.line, w: side.thin ? line * 0.2 : line }, box: boxed([pts[i], pts[j]]), mid: mix(side.pts[i], side.pts[j], 0.5), face: side.face, deep: side.deep! }); });
       continue;
     }
     if (side.real.every(Boolean)) { art.push({ k: 'poly', pts, fill: side.fill, stroke: ink.line, w: line }); continue; }
@@ -395,6 +395,7 @@ export function flatArt(flat: Flat, box: Box, size: number): Art[] {
   const P = (x: number, y: number): Point => [x0 + x * scale, y0 + (flat.height - y) * scale];
   return [
     { k: 'path', loops: (flat.loops ?? [flat.outline]).map((loop) => loop.map(([x, y]) => P(x, y))), fill: '#f1f4f6', stroke: ink.line, w: size * 0.09 },
+    ...(flat.slits ?? []).map(([x1, y1, x2, y2]): Art => ({ k: 'poly', open: true, pts: [P(x1, y1), P(x2, y2)], stroke: ink.line, w: size * 0.06 })),
     ...flat.bends.map(([x1, y1, x2, y2]): Art => ({ k: 'poly', open: true, dash: true, pts: [P(x1, y1), P(x2, y2)], stroke: ink.dim, w: size * 0.09 })),
     ...flat.holes.map((hole): Art => { const [x, y] = P(hole.x, hole.y); return { k: 'circle', x, y, r: (hole.d / 2) * scale, fill: '#ffffff', stroke: ink.line, w: size * 0.09 }; }),
     ...across(x0, x0 + flat.width * scale, y0 - size * 0.9, say(flat.width), size),

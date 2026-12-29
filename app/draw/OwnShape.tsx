@@ -13,7 +13,7 @@ import { save } from './save';
 import Tips from './Tips';
 
 type Picture = { pixels: Uint8ClampedArray; w: number; h: number; file: File };
-const route = { name: 'Own shape to cut', prefix: 'QS', button: 'Get my price', done: 'Shape received. The price comes next.', next: 'We check it can be cut, then reply within one working day with a price and a date.' };
+const route = { name: 'Own shape to cut', prefix: 'QS', button: 'Send for price', done: 'We have your shape.', next: 'We check it can be cut, then reply within one working day with a price and a date.' };
 
 // A logo or shape from a picture, turned into a cutting file.
 export default function OwnShape({ onBack }: { onBack: () => void }) {
@@ -105,12 +105,12 @@ export default function OwnShape({ onBack }: { onBack: () => void }) {
               {tooBig && <li>Bigger than a full sheet of steel, 2440 x 1220mm. Make it smaller.</li>}
               {problem && <li>{problem}</li>}
             </ul>
-            {seen && !tooBig && <div className="draw-pay"><button type="button" className="primary-button draw-go" onClick={() => setTeam(true)}>Get my price</button></div>}
+            {seen && !tooBig && <div className="draw-pay"><button type="button" className="primary-button draw-go" onClick={() => setTeam(true)}>Send for price</button></div>}
           </div>
           <Tips />
         </div>
       )}
-      {team && traced && picture && <Dialog wide title="We cut it from this outline." onClose={() => setTeam(false)}><Send name={name} quantity={quantity} files={[new File([dxf()], 'shape.dxf', { type: 'application/dxf' }), picture.file]} /></Dialog>}
+      {team && traced && picture && <Dialog wide title="Send for price" onClose={() => setTeam(false)}><Send name={name} quantity={quantity} files={[new File([dxf()], 'shape.dxf', { type: 'application/dxf' }), picture.file]} /></Dialog>}
     </>
   );
 }

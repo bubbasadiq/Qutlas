@@ -2,6 +2,7 @@
 // customer receipts go through it. Without it, forms fall back to FormSubmit (formsubmit.co), which cannot
 // send receipts from this site and whose first submission triggers a one-time activation email.
 import { makeReference } from './reference.ts';
+import type { CutLine } from './steel.ts';
 
 export { makeReference };
 export const businessEmail = process.env.NEXT_PUBLIC_BUSINESS_EMAIL || 'hello@qutlas.com';
@@ -12,7 +13,7 @@ export type FormKind = 'project' | 'lab';
 
 const failure = () => new Error(`We could not send your details just now. Please try again, or email ${businessEmail}.`);
 
-export async function sendEmailForm({ kind, reference, subject, replyTo, fields, files = [], autoresponse }: { kind: FormKind; reference: string; subject: string; replyTo?: string; fields: Record<string, string>; files?: File[]; autoresponse?: string }) {
+export async function sendEmailForm({ kind, reference, subject, replyTo, fields, files = [], lines = [] }: { kind: FormKind; reference: string; subject: string; replyTo?: string; fields: Record<string, string>; files?: File[]; lines?: CutLine[] }) {
   if (apiUrl) {
     const body = new FormData();
     body.set('kind', kind);
@@ -20,6 +21,7 @@ export async function sendEmailForm({ kind, reference, subject, replyTo, fields,
     body.set('subject', subject);
     if (replyTo) body.set('replyTo', replyTo);
     body.set('fields', JSON.stringify(Object.fromEntries(Object.entries(fields).filter(([, value]) => value.trim()))));
+    if (lines.length) body.set('lines', JSON.stringify(lines)); // the same list the team reads, as numbers
     files.forEach((file) => body.append('file', file, file.name));
     const response = await fetch(`${apiUrl}/api/forms`, { method: 'POST', body }).catch(() => null);
     const result = (await response?.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
@@ -32,10 +34,6 @@ export async function sendEmailForm({ kind, reference, subject, replyTo, fields,
   body.set('_template', 'table');
   body.set('_captcha', 'false');
   if (replyTo) body.set('_replyto', replyTo);
-  if (replyTo && autoresponse) {
-    body.set('email', replyTo);
-    body.set('_autoresponse', autoresponse);
-  }
   for (const [key, value] of Object.entries(fields)) if (value.trim()) body.set(key, value);
   files.forEach((file, index) => body.append(index === 0 ? 'attachment' : `attachment${index + 1}`, file, file.name));
 

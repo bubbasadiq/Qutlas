@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { cutListFor, designProblems, parseDesignRequest, runDesign } from '../server/src/design.ts';
 import { handle } from '../server/src/app.ts';
-import { quoteOrder } from '../app/lib/steel.ts';
+import { quoteOrder } from '../app/lib/steel-price.ts';
 
 // A simple gate leaf, 3000 x 2000, frame in 50x50 tube, 5 vertical infill bars in 20x20 tube.
 const gate = {
@@ -87,7 +87,7 @@ test('the design route calls Claude with the server key and returns a priced des
     return Response.json(reply('present_design', gate));
   };
   const request = new Request('https://api.qutlas.com/api/design', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://qutlas.com' }, body: JSON.stringify({ turns: [{ role: 'user', text: 'Two gates 3m wide' }] }) });
-  const env = { ANTHROPIC_API_KEY: 'sk-ant-test', ANTHROPIC_MODEL: 'claude-sonnet-5-5', ALLOWED_ORIGINS: 'https://qutlas.com' };
+  const env = { ONLINE_PRICES: 'on', ANTHROPIC_API_KEY: 'sk-ant-test', ANTHROPIC_MODEL: 'claude-sonnet-5-5', ALLOWED_ORIGINS: 'https://qutlas.com' };
   const response = await handle(request, env);
   const result = await response.json();
   assert.equal(response.status, 200);
@@ -97,7 +97,7 @@ test('the design route calls Claude with the server key and returns a priced des
   assert.equal(sent[0].body.model, 'claude-sonnet-5-5');
   assert.equal(response.headers.get('Access-Control-Allow-Origin'), 'https://qutlas.com');
 
-  const off = await handle(new Request('https://api.qutlas.com/api/design', { method: 'POST', body: '{}' }), {});
+  const off = await handle(new Request('https://api.qutlas.com/api/design', { method: 'POST', body: '{}' }), { ONLINE_PRICES: 'on' });
   assert.equal(off.status, 503);
   const limited = await handle(new Request('https://api.qutlas.com/api/design', { method: 'POST', body: '{}' }), { ...env, DESIGN_LIMIT: { limit: async () => ({ success: false }) } });
   assert.equal(limited.status, 429);

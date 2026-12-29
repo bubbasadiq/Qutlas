@@ -7,7 +7,9 @@ It is a Next.js site exported as plain files. There is no database and no server
 | Part | Where it lives |
 | --- | --- |
 | Pages | `app/` |
-| Steel prices and orders | `app/lib/steel*.ts`, used by the site and the order server so both reach the same price |
+| Steel cut list | `app/lib/steel.ts`, sizes and weights only. Nothing on the site shows a material price: every design is sent for one |
+| Steel rates | `app/lib/steel-price.ts`, `steel-rates.ts` and `steel-order.ts`, read by the order server alone. `ONLINE_PRICES` there turns online prices back on |
+| Material passports | `app/lib/draw/passport.ts`, shown at `/materials/passports` |
 | Tool shop and cart | Shopify, through `app/lib/shopify.ts` |
 | Card payments, emails, attached files | the order server in `server/`, on Cloudflare. See `server/README.md` |
 | Draw it | `app/draw/` for the screen, `app/lib/draw/` for the sums |

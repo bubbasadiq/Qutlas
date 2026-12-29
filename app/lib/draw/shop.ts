@@ -29,6 +29,7 @@ const known: Partial<Record<Stuff, Rules>> = {
   copper: metal('Half hard', 115000, 50),
   plywood: board('General purpose', 6000, 9), wood: board('Chipboard or laminated board', 2500, 5), mdf: board('Standard', 2700, 6),
   acrylic: { hole: (t) => Math.max(3, t), edge: (t) => Math.max(6, 1.5 * t), web: (t) => Math.max(5, t), neck: (t) => Math.max(5, t), inside: 0, sheet: [2440, 1220], bend: () => 0, thread: false, E: 3000, allow: 12, grade: 'Cast' },
+  printed: { hole: (t) => Math.max(2, t / 10), edge: () => 2.5, web: () => 2.5, neck: () => 2, inside: 0, sheet: [300, 300], bend: () => 0, thread: true, E: 1800, allow: 9, grade: 'PETG, pulled across its layers' },
   glass: { hole: (t) => Math.max(6, t), edge: (t) => Math.max(20, 3 * t), web: (t) => Math.max(20, 3 * t), neck: () => 40, inside: 10, sheet: [2440, 1830], bend: () => 0, thread: false, E: 70000, allow: 15, grade: 'Toughened' },
   granite: stone(50000, 4, [2700, 1500]), marble: stone(50000, 3, [2700, 1500]), quartz: stone(40000, 10, [3000, 1400]),
 };
@@ -40,7 +41,7 @@ export function rulesOf(id: Stuff): Rules {
 }
 export const foldsTo = (id: Stuff) => isMetal(id);
 // How it is worked, in the words a workshop uses.
-export const cutBy = (id: Stuff, t = 0) => (isMetal(id) ? (t > 25 ? 'Mill' : t > 20 ? 'Plasma or flame cut' : 'Laser cut') : id === 'acrylic' ? 'Laser cut' : isTimber(id) || ['plywood', 'wood', 'mdf'].includes(id) ? 'Rout or saw' : 'Water jet or saw');
+export const cutBy = (id: Stuff, t = 0) => (id === 'printed' ? '3D print' : isMetal(id) ? (t > 25 ? 'Mill' : t > 20 ? 'Plasma or flame cut' : 'Laser cut') : id === 'acrylic' ? 'Laser cut' : isTimber(id) || ['plywood', 'wood', 'mdf'].includes(id) ? 'Rout or saw' : 'Water jet or saw');
 
 // Sizes for a hole by what goes in it. through: a bolt passes. tapped: the drill for a thread. Bearings are bored to fit.
 export type Fit_ = { d: number; note?: string; kind?: 'tapped' };

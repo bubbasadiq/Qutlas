@@ -1,11 +1,10 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { PointerEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { formatDay, formatNaira, lineErrors, quoteOrder, sheetGauges, type CutLine, type OrderOptions, type SheetLine } from './lib/steel';
+import { PointerEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { lineErrors, sheetGauges, weightOf, type CutLine, type SheetLine } from './lib/steel';
 
-// A real plate on the homepage. It is drawn to scale and priced by the same engine as the steel page,
-// so what people see here is what they pay there.
+// A real plate on the homepage, drawn to scale. What is set here goes into the cut list.
 const CUT_LIST = 'qutlas-steel-cut-list';
 const LEFT = 34;
 const TOP = 62;
@@ -51,8 +50,6 @@ function holesFit(count: number, size: number, width: number, height: number) {
     && points.slice(index + 1).every(([a, b]) => Math.hypot(a - x, b - y) >= size * 1.5));
 }
 
-const never = () => () => {};
-
 export default function PlateDemo() {
   const router = useRouter();
   const svg = useRef<SVGSVGElement>(null);
@@ -66,17 +63,15 @@ export default function PlateDemo() {
   const grab = useRef({ x: 0, y: 0, holes: 0 });
   const [quantity, setQuantity] = useState(20);
   const [dragging, setDragging] = useState(false);
-  const inBrowser = useSyncExternalStore(never, () => true, () => false);
 
   const line: SheetLine = useMemo(() => ({ type: 'sheet', shape: 'rectangle', thickness, width: Math.min(width, height), length: Math.max(width, height), holes, holeDiameter: holeSize, bends: 0, quantity }), [width, height, thickness, holes, holeSize, quantity]);
-  const order = useMemo(() => quoteOrder([line], { primer: false, delivery: 'collect', shared: true }), [line]);
+  const kg = weightOf(line);
 
   const w = width * scale;
   const h = height * scale;
   const depth = Math.max(3, thickness * scale);
-  const sheets = order.buying[0]?.split(': ')[1];
 
-  // One way to change the plate, so the drawing, the words and the price can never disagree.
+  // One way to change the plate, so the drawing, the words and the weight can never disagree.
   const change = (next: { width?: number; height?: number; thickness?: number; holes?: number; holeSize?: number }, refit = true) => {
     const plate = { width, height, thickness, holes, holeSize, ...next };
     // A hole cannot be narrower than the steel is thick, and holes need steel between them.
@@ -130,15 +125,15 @@ export default function PlateDemo() {
     if (atEdge || !fits(scale, width, height)) setScale(fit(width, height));
   };
 
-  const orderThis = () => {
+  const send = () => {
     try {
-      const saved = JSON.parse(window.localStorage.getItem(CUT_LIST) || 'null') as { lines?: CutLine[]; options?: Partial<OrderOptions> } | null;
+      const saved = JSON.parse(window.localStorage.getItem(CUT_LIST) || 'null') as { lines?: CutLine[]; options?: { primer?: boolean } } | null;
       const kept = (saved?.lines ?? []).filter((item) => lineErrors(item).length === 0);
-      window.localStorage.setItem(CUT_LIST, JSON.stringify({ lines: [...kept, line], options: { primer: false, delivery: 'collect', ...saved?.options, shared: true } }));
+      window.localStorage.setItem(CUT_LIST, JSON.stringify({ lines: [...kept, line], options: { primer: Boolean(saved?.options?.primer) } }));
     } catch {
       // storage blocked: the steel page opens empty
     }
-    router.push('/materials/steel/');
+    router.push('/materials/steel/#send');
   };
 
   return (
@@ -156,7 +151,7 @@ export default function PlateDemo() {
           </radialGradient>
         </defs>
 
-        <rect x={LEFT + depth + 8} y={TOP + depth + 12} width={w} height={h} rx="12" fill="#2A2A72" opacity="0.13" />
+        <rect x={LEFT + depth + 8} y={TOP + depth + 12} width={w} height={h} rx="12" fill="#000" opacity="0.07" />
         <rect x={LEFT + depth} y={TOP + depth} width={w} height={h} rx="11" fill="#6f7c8c" />
         <rect x={LEFT} y={TOP} width={w} height={h} rx="11" fill="url(#steel)" />
         <rect x={LEFT + 0.75} y={TOP + 0.75} width={w - 1.5} height={h - 1.5} rx="10.5" fill="none" stroke="#fff" strokeOpacity="0.75" strokeWidth="1.5" />
@@ -184,8 +179,8 @@ export default function PlateDemo() {
           onPointerDown={hold}
           onPointerMove={drag} onPointerUp={letGo} onPointerCancel={letGo}>
           <circle cx={LEFT + w} cy={TOP + h} r="40" fill="transparent" />
-          <circle cx={LEFT + w} cy={TOP + h} r="19" fill="#FFA400" />
-          <path d={`M${LEFT + w - 7} ${TOP + h - 7}l14 14m0-9v9h-9M${LEFT + w - 7} ${TOP + h + 2}v-9h9`} fill="none" stroke="#171936" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx={LEFT + w} cy={TOP + h} r="15" fill="#2a2a72" />
+          <path d={`M${LEFT + w - 7} ${TOP + h - 7}l14 14m0-9v9h-9M${LEFT + w - 7} ${TOP + h + 2}v-9h9`} fill="none" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
         </g>
       </svg>
 
@@ -198,12 +193,8 @@ export default function PlateDemo() {
           <label><span className="sr-only">Holes in each plate</span><select value={holes} onChange={(event) => change({ holes: Number(event.target.value) })}>{holeCounts.filter((item) => holesFit(item, holeSize, width, height)).map((item) => <option key={item} value={item}>{item === 0 ? 'no holes' : item === 1 ? '1 hole' : `${item} holes`}</option>)}</select></label>
           {holes > 0 && <>{' '}of <label><span className="sr-only">Hole size</span><select value={holeSize} onChange={(event) => change({ holeSize: Number(event.target.value) })}>{holeSizes.filter((item) => item >= thickness && holesFit(1, item, width, height)).map((item) => <option key={item} value={item}>{item} mm</option>)}</select></label></>}
         </p>
-        <div className="plate-price" aria-live="polite">
-          <p className={order.total >= 1e7 ? 'plate-total is-long' : 'plate-total'}>{formatNaira(order.total)}</p>
-          {quantity > 1 && <p className="plate-each">{formatNaira(order.lines[0]?.unitPrice ?? 0)} each, cut from {sheets}</p>}
-          <p>{inBrowser && <>{order.weightKg > 1000 ? 'Over a tonne, so we confirm the date' : `Ready to send by ${formatDay(order.arrivalDate)}`}<br /></>}VAT included, plus delivery</p>
-        </div>
-        <button type="button" className="primary-button" onClick={orderThis}>Order this</button>
+        <p className="plate-weight" aria-live="polite">{kg < 1 ? `${Math.round(kg * 1000)}g` : `${kg < 10 ? kg.toFixed(1) : Math.round(kg).toLocaleString('en-GB')}kg`}</p>
+        <button type="button" className="primary-button" onClick={send}>Send for price</button>
       </div>
     </div>
   );

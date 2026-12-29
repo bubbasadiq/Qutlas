@@ -1,7 +1,8 @@
 // The Qutlas design assistant. Claude turns what a customer describes into steel members and plates, using only
 // what Qutlas stocks. The server then checks the design, works out the cut list from it and prices it with the
 // same engine as the steel page. Claude never sets a price.
-import { formatDay, lineErrors, quoteOrder, sections, sheetGauges, type CutLine, type LengthLine, type SheetLine } from '../../app/lib/steel.ts';
+import { formatDay, quoteOrder } from '../../app/lib/steel-price.ts';
+import { lineErrors, sections, sheetGauges, type CutLine, type LengthLine, type SheetLine } from '../../app/lib/steel.ts';
 import { partPrices } from '../../app/lib/steel-order.ts';
 import { steelRates } from '../../app/lib/steel-rates.ts';
 

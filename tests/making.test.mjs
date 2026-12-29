@@ -9,6 +9,7 @@ import { aboutOf, fitOf, loadKernel, skinsOf } from '../app/lib/draw/kernel.ts';
 import { kitEdits, kits } from '../app/lib/draw/kits.ts';
 import { fromQuery, toQuery } from '../app/lib/draw/link.ts';
 import { boltHolding, fitted, jointUse } from '../app/lib/draw/holding.ts';
+import { blocky } from '../app/lib/draw/lump.ts';
 import { loadOf } from '../app/lib/draw/load.ts';
 import { snagsOf } from '../app/lib/draw/making.ts';
 import { draw, findModel, models, startSizes } from '../app/lib/draw/models.ts';
@@ -185,6 +186,7 @@ test('a sheet stood on its edge buckles when Euler says', () => {
 test('every ready design made of sheet can be loaded, and coloured from place to place', () => {
   for (const kit of kits) {
     const { sizes, edits } = kitEdits(kit);
+    if (blocky(draw(own, sizes, 1, undefined, edits))) continue; // worked out as a solid, in solid.test.mjs
     const got = loadOf(draw(own, sizes, 1, undefined, edits), { kg: 5, ids: [], way: 'down', held: kit.id === 'pegs' ? 'holes' : 'floor' });
     assert.equal(got.why, undefined, kit.id);
     assert.ok(got.most > 5 || ['stand', 'phone'].includes(kit.id), `${kit.id} ${got.most}`);

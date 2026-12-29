@@ -72,7 +72,7 @@ export function looksFor(THREE: typeof Three): Looks {
     return material;
   };
     return {
-    of: (solid, chosen, plain) => { const key = JSON.stringify([solid.material, solid.look, plain, chosen]); let one = made.get(key); if (!one) { one = build(solid.material, solid.look, plain); if (chosen) { const glow = one as Three.MeshStandardMaterial; glow.emissive = new THREE.Color('#ffa400'); glow.emissiveIntensity = 0.32; } made.set(key, one); } return one; },
+    of: (solid, chosen, plain) => { const key = JSON.stringify([solid.material, solid.look, plain, chosen]); let one = made.get(key); if (!one) { one = build(solid.material, solid.look, plain); if (chosen) { const glow = one as Three.MeshStandardMaterial; glow.emissive = new THREE.Color('#3c45c4'); glow.emissiveIntensity = 0.4; } made.set(key, one); } return one; },
     heat: (use) => {
       const step = use === null ? -1 : Math.round(Math.max(0, Math.min(1.2, use)) * 20) / 20;
       const key = `heat${step}`;
@@ -134,7 +134,10 @@ export function warmed(THREE: typeof Three, shape: Three.BufferGeometry, spots: 
   const from = shape.index ? shape.toNonIndexed() : shape;
   const old = from.getAttribute('position');
   const size = new THREE.Box3().setFromBufferAttribute(old as Three.BufferAttribute).getSize(new THREE.Vector3()).length();
-  const most = size / 70;
+  // A layer of something bigger is coloured no finer than the whole of it.
+  const ends = [0, 1, 2].map((k) => { let [a, b] = [Infinity, -Infinity]; for (let i = k; i < spots.length; i += 3) { a = Math.min(a, spots[i]); b = Math.max(b, spots[i]); } return Math.max(0, b - a); });
+  const whole = Math.hypot(...ends) || size;
+  const most = Math.max(size, whole) / 70;
   const out: number[] = [];
   type P = [number, number, number];
   const far = (a: P, b: P) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
@@ -149,7 +152,7 @@ export function warmed(THREE: typeof Three, shape: Three.BufferGeometry, spots: 
   for (let i = 0; i + 2 < old.count; i += 3) { const [a, b, c] = [0, 1, 2].map((k): P => [old.getX(i + k), old.getY(i + k), old.getZ(i + k)]); split(a, b, c); }
   if (from !== shape) from.dispose();
   // Kept in boxes, so that finding the nearest does not mean looking at them all.
-  const cell = Math.max(most * 2, 0.1);
+  const cell = Math.max(most * 2, (whole / Math.sqrt(use.length || 1)) * 1.5, 0.1); // about as far apart as the places are
   const boxes = new Map<string, number[]>();
   const key = (x: number, y: number, z: number) => `${Math.floor(x / cell)},${Math.floor(y / cell)},${Math.floor(z / cell)}`;
   use.forEach((_, i) => { const at = key(spots[i * 3], spots[i * 3 + 1], -spots[i * 3 + 2]); const list = boxes.get(at); if (list) list.push(i); else boxes.set(at, [i]); });

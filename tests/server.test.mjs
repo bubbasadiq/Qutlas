@@ -5,7 +5,7 @@ import test from 'node:test';
 import { handle } from '../server/src/app.ts';
 import { Ledger } from '../server/src/ledger.ts';
 import { fileOf, sendOn, takeIn } from '../server/src/parcel.ts';
-import { quoteOrder } from '../app/lib/steel.ts';
+import { quoteOrder } from '../app/lib/steel-price.ts';
 
 const lines = [{ type: 'sheet', thickness: 3, shape: 'rectangle', width: 500, length: 1000, holes: 4, holeDiameter: 12, bends: 0, quantity: 10 }];
 const options = { primer: false, delivery: 'abuja' };
@@ -28,7 +28,7 @@ function world(settings = {}) {
     const reference = String(url).split('/verify/')[1];
     return Response.json({ status: true, data: it.paid[reference] ?? { status: 'abandoned', currency: 'NGN', amount: 0, metadata: {} } });
   };
-  const env = { PAYSTACK_SECRET_KEY: 'sk_test_secret', RESEND_API_KEY: 're_test', FROM_EMAIL: 'Qutlas <orders@qutlas.com>', OPS_EMAIL: 'ops@qutlas.com', ALLOWED_ORIGINS: 'https://qutlas.com', WHATSAPP_NUMBER: '2348144455025', ...settings };
+  const env = { PAYSTACK_SECRET_KEY: 'sk_test_secret', RESEND_API_KEY: 're_test', FROM_EMAIL: 'Qutlas <orders@qutlas.com>', OPS_EMAIL: 'ops@qutlas.com', ALLOWED_ORIGINS: 'https://qutlas.com', WHATSAPP_NUMBER: '2348144455025', ONLINE_PRICES: 'on', ...settings };
   it.book = new Ledger({ ...database(), wake: (at) => { it.wakes.push(at); } }, env, () => it.now);
   const parcels = new Map();
   const remote = new Proxy({}, { get: (_, name) => async (...args) => structuredClone(await it.book[name](...structuredClone(args))) });
@@ -285,4 +285,30 @@ test('the orders page opens only with the code from the orders inbox', async () 
   await it.ask(`/orders/${reference}/done`, 'x', { ...own, Cookie });
   assert.equal(it.book.one(reference).done, 1);
   assert.ok(!(await (await it.ask('/orders?show=all', undefined, { Cookie: 'o='.padEnd(50, 'a') })).text()).includes(reference));
+});
+
+test('while every design is priced by the team, the server gives no price, and keeps its guide to itself', async () => {
+  const it = world({ ONLINE_PRICES: '' });
+  const refused = await it.ask('/api/steel/orders', { lines, options, customer });
+  assert.equal(refused.status, 409);
+  assert.doesNotMatch(await refused.text(), /₦|\d{4}/);
+  const form = new FormData();
+  for (const [key, value] of Object.entries({ kind: 'project', reference: 'QC-261228-ABC123', subject: 'Steel cut to size', replyTo: 'ada@example.com', fields: JSON.stringify({ Name: 'Ada', 'Cut list': '1. 3mm sheet' }), lines: JSON.stringify(lines) })) form.set(key, value);
+  const sent = await handle(new Request('https://api.qutlas.com/api/forms', { method: 'POST', headers: { Origin: 'https://qutlas.com' }, body: form }), it.env);
+  assert.deepEqual(await sent.json(), { ok: true, reference: 'QC-261228-ABC123' });
+  const kept = it.book.one('QC-261228-ABC123');
+  assert.deepEqual(JSON.parse(kept.lines), lines);
+  assert.match(kept.cost, /Guide price: ₦/);
+  await it.settle(5);
+  assert.equal(it.mails.length, 2);
+  for (const mail of it.mails) assert.doesNotMatch(mail.text, /₦|Guide/, 'no email carries it');
+});
+test('a request with a broken cut list still arrives', async () => {
+  const it = world();
+  for (const [i, bad] of ['nonsense', '[{"type":"sheet"}]', '{}', JSON.stringify([{ ...lines[0], width: 9e9 }])].entries()) {
+    const form = new FormData();
+    for (const [key, value] of Object.entries({ kind: 'project', reference: `QC-261228-AAAA${i}`, subject: 'x', fields: '{"Name":"Ada"}', lines: bad })) form.set(key, value);
+    assert.equal((await handle(new Request('https://api.qutlas.com/api/forms', { method: 'POST', body: form }), it.env)).status, 200);
+    assert.equal(it.book.one(`QC-261228-AAAA${i}`).cost, '');
+  }
 });

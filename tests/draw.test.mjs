@@ -638,3 +638,13 @@ test('thousands of holes stay quick, and a tube shorter than it is wide is still
   near(volume(made), 500 * 500 * 5 - n * n * Math.PI * 9 * 5, 2e-3, 'volume');
   near(volume(carved({ label: 'x', material: 'steel', hollow: 2, at: [0, 0, 0], u: [50, 0, 0], v: [0, 20, 0], w: [0, 0, 50] })), (50 ** 2 - 46 ** 2) * 20, 1e-6, 'short tube');
 });
+
+test('a bracket or a stand asked to hold a weight is drawn holding it', () => {
+  for (const words of ['bracket for 20kg', 'Bracket 150mm for 50kg', 'bracket for 100kg', 'bracket 300mm for 80kg', 'stand for 100kg', 'steel stand 600x400x500 for 100kg', 'platform to hold 200kg']) {
+    const { kind, spec } = readRequest(words);
+    assert.equal(kind, 'drawn', words);
+    assert.ok(holds(findModel(spec.model), spec.sizes).kg >= spec.load, words);
+  }
+  assert.equal(readRequest('bracket 50mm wide for 80kg').spec.sizes.width, 50, 'a width that was asked for is kept');
+  assert.equal(readRequest('music stand').kind, 'unknown');
+});

@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { FormEvent, ReactNode, useRef, useState } from 'react';
 import { makeReference, maxAttachmentBytes, sendEmailForm } from '../lib/email-form';
+import type { CutLine } from '../lib/steel';
 import { Field } from './parts';
 
 export type RequestRoute = {
@@ -14,11 +15,12 @@ export type RequestRoute = {
 };
 
 // The last part of every request: who to reply to. Each page brings its own questions as children.
-export default function RequestForm({ route, problem, fields, files, company = false, place = 'Delivery address', children, aside, onSent }: {
+export default function RequestForm({ route, problem, fields, files, lines, company = false, place = 'Delivery address', children, aside, onSent }: {
   route: RequestRoute;
   problem: string;
   fields: Record<string, string>;
   files: File[];
+  lines?: CutLine[]; // steel in it that can be cut from a list
   company?: boolean;
   place?: string;
   children: ReactNode;
@@ -60,6 +62,7 @@ export default function RequestForm({ route, problem, fields, files, company = f
           [place]: person.place,
         },
         files: attach ? files : [],
+        lines,
       });
       onSent?.(reference);
       setSent({ reference, filesLeft: files.length > 0 && !attach });

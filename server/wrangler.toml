@@ -32,9 +32,18 @@ class_name = "Book"
 name = "PARCEL"
 class_name = "Parcel"
 
+# Which sheet each part came from, how it was made and how it measured.
+[[durable_objects.bindings]]
+name = "RECORD"
+class_name = "Record_"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Book", "Parcel"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Record_"]
 
 # From one internet connection, in a minute.
 [[ratelimits]]

@@ -1,6 +1,13 @@
 // Reads a request in plain words and turns it into a part and its sizes. No AI and no network, so it is instant and free.
+import { atCorners, bitsOf, newBit, sideSize } from './block.ts';
+import { newForm, newFree, settled } from './craft.ts';
+import type { Pull } from './pull.ts';
+import { coreFor } from './core.ts';
+import { sheetFor } from './flex.ts';
+import { bestWay, freeStarts, type FreeStart, type Rib } from './free.ts';
+import type { FormItem } from './job.ts';
 import type { Approval, Note } from './review.ts';
-import { choices, type Made, type Stuff } from './stuff.ts';
+import { choices, stuff, type Made, type Stuff } from './stuff.ts';
 import { kitEdits, kits, sayVar } from './kits.ts';
 import type { ShapeName } from './shapes.ts';
 import { holds, strongEnough } from './strength.ts';
@@ -286,13 +293,137 @@ function applyExtras(spec: Spec, extras: Extra[], drop: string | null): Spec {
   return hasEdits(edits) ? { ...spec, edits } : spec;
 }
 
+// "with a 20mm hole in the middle", "4 holes of 9mm at the corners", "a pocket 40 x 30, 10 deep"
+type Said = { kind: 'hole' | 'pocket' | 'slot'; many: number; w: number; h: number; d: number; corners: boolean };
+function takeHoles(text: string): [string, Said[]] {
+  const out: Said[] = [];
+  const size = '(\\d+(?:\\.\\d+)?)(mm|cm|in)?';
+  const deep = `(?:[ ,]+${size}\\s*deep)?`;
+  const place = '((?:[ ,]+(?:drilled )?(?:in|at|near|on) (?:the |each |every )?(?:four |4 )?(?:middle|centre|center|corners?))?)';
+  const mm = (n: string | undefined, unit: string | undefined) => (n ? Number(n) * (unit ? unitScale[unit] : 1) : 0);
+  const cut = (pattern: string, keep: (m: string[]) => Said) => { text = text.replace(new RegExp(pattern, 'g'), (...m) => { out.push(keep(m as string[])); return ' ; '; }); };
+  const many = (n: string | undefined) => Math.min(8, Number(n) || 1);
+  cut(`(?:with |and |, ?)*(?:(\\d+|an?) )?(pocket|slot)s?,? (?:of )?${size}x${size}${deep}${place}`, (m) => ({ kind: m[2] as Said['kind'], many: many(m[1]), w: mm(m[3], m[4] || m[6]), h: mm(m[5], m[6]), d: mm(m[7], m[8]), corners: /corner/.test(m[9]) }));
+  cut(`(?:with |and |, ?)*(\\d+|an?) (?:bolt )?holes?,? (?:of |at )?(?:m)?${size}${deep}${place}`, (m) => ({ kind: 'hole', many: many(m[1]), w: mm(m[2], m[3]), h: 0, d: mm(m[4], m[5]), corners: /corner/.test(m[6]) }));
+  // How many, with nothing said about how big: a usual one, to change after.
+  cut(`(?:with |and |, ?)*(?<![\\dm.x])(\\d+|an?) (?:bolt |fixing |screw |drilled )?holes?(?! ?(?:of|at|for)? ?m?\\d)(?: through)?${place}`, (m) => ({ kind: 'hole', many: many(m[1]), w: 10, h: 0, d: 0, corners: /corner/.test(m[2] ?? '') }));
+  cut(`(?:with |and |, ?)*(?:(\\d+|an?)(?: ?x ?| ))?(?:m)?${size} (?:bolt )?holes?(?: through)?${deep}${place}`, (m) => ({ kind: 'hole', many: many(m[1]), w: mm(m[2], m[3]), h: 0, d: mm(m[4], m[5]), corners: /corner/.test(m[6]) }));
+  return [text, out.filter((one) => one.w >= 1)];
+}
+function workedInto(edits: Edits, said: Said[]): Edits {
+  return { ...edits, items: edits.items?.map((item) => {
+    if (item.type !== 'form' || item.form !== 'block') return item;
+    let block: FormItem = item;
+    for (const one of said) {
+      const { w, h } = sideSize(block.p, 'top');
+      const bit = { ...newBit(block, 'top', one.kind), w: one.w, h: one.h || one.w, ...(one.kind === 'hole' || one.d ? { d: one.d } : {}) };
+      if (one.corners || one.many === 4) { const list = [...bitsOf(block), bit]; block = { ...block, cuts: atCorners({ ...block, cuts: list }, bit.id) }; continue; }
+      // More than one goes in a row along the longer way.
+      for (let i = 0; i < one.many; i += 1) { const off = ((i + 1) / (one.many + 1) - 0.5) * Math.max(w, h); block = { ...block, cuts: [...bitsOf(block), { ...bit, id: `c${bitsOf(block).length + 1}`, x: w >= h ? Math.round(off) : 0, y: w >= h ? 0 : Math.round(off) }] }; }
+    }
+    return block;
+  }) };
+}
+
+// A board that curves because of the cuts in it: "plywood that bends to 200mm", "living hinge in 3mm ply, 400 long".
+function flexFrom(text: string): Reading | null {
+  const clean = tidy(text);
+  const woods = '(?:plywood|ply|mdf|acrylic|board|wood|wooden|sheet|panel)';
+  if (!new RegExp(`\\bliving hinges?\\b|\\bkerf(?:ed)?\\b|\\b(?:bendy|flexible|bendable|curved|flexing) (?:\\d+(?:\\.\\d+)?mm )?${woods}\\b|\\b${woods}(?: \\w+)? (?:that|which|to) (?:can )?(?:bends?|curves?|flex(?:es)?)\\b`).test(clean)) return null;
+  if (/\b(table|desk|shelf|shelves|bench|chair|bed|gate|handrail)\b/.test(clean)) return null;
+  let rest = clean;
+  const take = (words: RegExp) => { const found = words.exec(rest); if (found) rest = rest.replace(found[0], ' ; '); return found; };
+  const mm = (n: string, unit?: string) => Number(n) * (unit ? unitScale[unit] : 1);
+  const named = /\b(plywood|ply|mdf|acrylic|stainless|aluminium|aluminum|brass|copper|steel)\b/.exec(clean)?.[1];
+  const m = (named === 'ply' || !named ? 'plywood' : named === 'aluminum' ? 'aluminium' : named) as Stuff;
+  const deg = take(/(\d+)\s*(?:degrees?|deg|°)/)?.[1] ?? (take(/\bhalf (?:a )?(?:circle|round)\b|\bu shape\b/) ? '180' : '90');
+  const round = take(new RegExp(`${NUM}${UNIT}\\s*(?:bend |inside )?radius|radius (?:of |to )?${NUM}${UNIT}`));
+  const across = round ? null : take(new RegExp(`(?:bends?|curves?|flex(?:es)?) (?:to|round|around) (?:a )?${NUM}${UNIT}|${NUM}${UNIT}\\s*(?:inside|across|diameter)`));
+  const thin = take(new RegExp(`${NUM}mm\\s*(?:thick|ply|plywood|mdf|acrylic|steel|board|sheet)\\b`)) ?? take(new RegExp(`(?<![\\dx.])(\\d(?:\\.\\d+)?|1[0-9])mm\\b`));
+  const long = take(new RegExp(`${NUM}${UNIT}\\s*(?:long|length|wide|width)`));
+  const pair = take(new RegExp(`(?<![\\dx.])${NUM}${UNIT}x${NUM}${UNIT}`));
+  const t = sheetFor(m, Math.min(18, Number(thin?.[1] ?? 6)));
+  const d = Math.min(6000, Math.max(5, round ? 2 * mm(round[1] ?? round[3], round[2] ?? round[4]) : across ? mm(across[1] ?? across[3], across[2] ?? across[4]) : 200));
+  const turn = Math.min(350, Math.max(5, Number(deg)));
+  const arc = ((d + t) * turn * Math.PI) / 360;
+  const whole = pair ? mm(pair[1], pair[2]) : arc + 200;
+  const flat = Math.max(0, Math.round((whole - arc) / 2));
+  const item = newForm('flex', 'front', 0, 0, 0, { m, p: { d, deg: turn, long: Math.min(3000, Math.max(20, pair ? mm(pair[3], pair[4]) : long ? mm(long[1], long[2]) : 300)), a: Math.min(3000, flat), b: Math.min(3000, flat), t } }) as Omit<FormItem, 'id'>;
+  const units = /\b(\d+)\s*(?:pieces|pcs|units|sets|of (?:them|these))\b/.exec(clean);
+  const own = { ...item, id: '+1', x: item.w / 2, y: item.h / 2, z: item.t / 2 } as Item;
+  return { kind: 'drawn', limited: [], notes: [], spec: { model: 'own', sizes: startSizes(findModel('own')!), units: Math.min(500, Math.max(1, Number(units?.[1] ?? 1))), name: 'Curved board', edits: { items: [own], more: { names: { '+1': 'Curved board' } } } } };
+}
+
+// "with a gyroid inside", "lattice core", "3D printed": what goes inside a solid piece, and what that means it is made of.
+function printed(item: Item, text: string): Item {
+  if (item.type !== 'form' || (item.form !== 'block' && item.form !== 'free') || item.p.t || item.p.layer) return item;
+  const inside = /\b(?:lattice|gyroid|struts?|honeycomb|infill)\b/.exec(text)?.[0];
+  if (!inside && !/\b3d ?print(?:ed)?\b/.test(text)) return item;
+  const metal = /\b(stainless|alumini?um|steel|titanium)\b/.exec(text)?.[1];
+  const m: Stuff = !metal || metal === 'titanium' ? 'printed' : metal === 'steel' || metal === 'stainless' ? metal : 'aluminium';
+  return { ...item, m, ...(inside ? { core: coreFor([item.w, item.h, item.t], m, /^strut/.test(inside) ? 'struts' : 'gyroid') } : {}) };
+}
+
+// Freeform things people ask for by name. The first thing named is what they want, so "gate with a handle" is still a gate.
+function freeFrom(text: string): Reading | null {
+  const clean = tidy(text);
+  const head = clean.split(/ with | and | for |,/)[0];
+  const start: FreeStart | null = /\b(lamp ?shades?|vases?|(?:flower|plant) ?pots?|(?:round|curved|freeform) planters?)\b/.test(head) ? 'planter' : /\b(?:curved|freeform|layered|drum|pedestal|solid) (?:\w+ )?stools?\b/.test(head) ? 'stool' : /\bducts?\b|\bsquare to round\b/.test(head) ? 'duct' : /\bknobs?\b/.test(head) ? 'knob' : /\b(?:handles?|hand ?grips?|(?:door|drawer|cabinet|cupboard) pulls?)\b/.test(head) && !/\b(?:hammer|tool|saw) /.test(head) ? 'handle' : /\b(?:table|chair|sofa|bed|desk|bench|furniture|cabinet|stool|curved|tapered|turned) legs?\b/.test(head) ? 'leg' : /\b(?:free ?form|organic|sculpted) (?:shape|part|piece|form|solid)s?\b|^free ?form\b/.test(head) ? 'plain' : null;
+  if (!start) return null;
+  let rest = clean;
+  const mm = (n: string, unit?: string) => Number(n) * (unit ? unitScale[unit] : 1);
+  const layer = new RegExp(`${NUM}mm (?:\\w+ ){0,2}layers?\\b|\\blayers?\\b(?:.*?${NUM}mm)?`).exec(rest);
+  if (layer) rest = rest.replace(layer[0], ' ; ');
+  const said = (words: string) => { const found = new RegExp(`${NUM}${UNIT}\\s*(?:${words})\\b|\\b(?:${words})\\s*(?:of|is|to|at)?\\s*${NUM}${UNIT}(?![\\dx])`).exec(rest); if (!found) return undefined; rest = rest.replace(found[0], ' ; '); return mm(found[1] ?? found[3], found[2] ?? found[4]); };
+  let long = said('long|length|high|height|tall');
+  const ends = start === 'duct' ? new RegExp(`${NUM}x${NUM}(?:mm)? to ${NUM}(?:x${NUM})?`).exec(rest) : null;
+  if (ends) rest = rest.replace(ends[0], ' ; ');
+  let across = said('across|diameter|dia|wide|width');
+  const spare = new RegExp(`(?<![\\dx.])${NUM}(mm|cm|m|ft|in)\\b`).exec(rest);
+  if (spare) { if (long === undefined && start !== 'knob') long = mm(spare[1], spare[2]); else if (across === undefined) across = mm(spare[1], spare[2]); }
+  if (/\b(vases?|pots?)\b/.test(head) && across === undefined && long !== undefined) across = long * 0.65;
+  const fit = (n: number | undefined, least: number, most: number) => (n === undefined ? undefined : Math.min(most, Math.max(least, n)));
+  const shaped = /\b(?:dished|scooped|hollowed|sculpted|comfortable|contoured) (?:seat|top)\b|\b(?:seat|top) (?:that is )?(?:dished|scooped)\b/.test(clean);
+  const grips = /\b(?:finger|ergonomic|contoured) ?(?:grips?|grooves?|handles?)?\b/.test(clean) && start === 'handle';
+  const flutes = start === 'knob' ? /\b(\d+) (?:flutes|grooves|dents|scallops)\b|\b(?:fluted|scalloped|grooved)\b/.exec(clean) : null;
+  if (flutes) rest = rest.replace(flutes[0], ' ; ');
+  const wood = /\b(granite|marble|hardwood|mahogany|iroko|teak|oak|walnut|ebony|pine|bamboo|plywood|ply|mdf|acrylic|copper|brass|stainless|aluminium|aluminum|steel)\b/.exec(clean)?.[1];
+  const m = (wood === 'ply' ? 'plywood' : wood === 'aluminum' ? 'aluminium' : wood ?? (/\b(wood|wooden|timber)\b/.test(clean) ? 'hardwood' : undefined)) as Stuff | undefined;
+  const item = newFree(start, 0, 0, { ...(across ? { across: fit(across, 10, 2000) } : {}), ...(long ? { long: fit(long, 15, 3000) } : {}) }, m) as FormItem;
+  let { ribs, p } = item as { ribs: Rib[]; p: FormItem['p'] };
+  if (ends) { const [, w, h, w2, h2] = ends; ribs = ribs.map((rib, i) => (i === 2 ? { ...rib, w: Number(w2), h: Number(h2 ?? w2), k: h2 ? 1 : 0 } : { ...rib, w: Number(w) * (i ? 0.92 : 1), h: Number(h) })); }
+  if (/\bshades?\b/.test(head)) p = { ...p, base: 0, t: 15 };
+  const sheet = stuff[item.m ?? 'steel'].sheet;
+  const nearest = (n: number) => (sheet.length ? sheet.reduce((a, b) => (Math.abs(b - n) < Math.abs(a - n) ? b : a)) : n);
+  if (layer) p = { ...p, layer: nearest(Number(layer[1] ?? layer[2]) || p.layer || 18) }; else if (p.layer) p = { ...p, layer: nearest(p.layer) };
+  if (p.layer && !(start === 'planter' || start === 'stool')) p = { ...p, way: bestWay(ribs, p, p.layer) };
+  const slim = Math.min(...ribs.map((rib) => Math.min(rib.w, rib.h)));
+  const last = ribs[ribs.length - 1];
+  const pulls: Pull[] = [
+    ...(shaped ? [{ id: 'p1', on: 'end' as const, at: [0, 0] as [number, number], d: -Math.min(14, Math.round(Math.min(last.w, last.h) * 0.05)), r: Math.round(Math.min(last.w, last.h) * 0.44) }] : []),
+    ...(grips ? [0.3, 0.43, 0.57, 0.7].map((s, i) => ({ id: `p${i + 1}`, on: 'side' as const, at: [s, 90] as [number, number], d: -Math.min(3, slim * 0.16), r: Math.round(ribs[last === ribs[0] ? 0 : ribs.length - 1].at[1] * 0.07) })) : []),
+    ...(flutes ? [{ id: 'p1', on: 'side' as const, at: [0.72, 0] as [number, number], d: -Math.round(last.w * 0.05 * 10) / 10, r: Math.round(last.w * 0.18 * 10) / 10, f: 0.2, n: Math.min(16, Math.max(3, Number(flutes[1] ?? 8))) }] : []),
+  ];
+  const done = settled({ ...item, ribs, ...(pulls.length ? { pulls } : {}), p });
+  const edits: Edits = { items: [printed({ ...done, id: '+1', x: done.w / 2, y: done.h / 2, z: done.t / 2 } as Item, clean)] };
+  const units = /\b(\d+)\s*(?:pieces|pcs|units|sets|of (?:them|these))\b|^\s*(\d+)\s+(?!mm)[a-z]/.exec(clean);
+  const name = /\bshades?\b/.test(head) ? 'Lampshade' : /\bvases?\b/.test(head) ? 'Vase' : freeStarts[start].name;
+  return { kind: 'drawn', limited: [], notes: [], spec: { model: 'own', sizes: startSizes(findModel('own')!), units: Math.min(500, Math.max(1, Number(units?.[1] ?? units?.[2] ?? 1))), name, edits: { ...edits, more: { names: { '+1': name } } } } };
+}
+
 // Something from the ready designs, with any of its named sizes that were said.
 function kitFrom(text: string): Reading | null {
   const clean = tidy(text);
   const kit = kits.find((one) => one.words.test(clean));
   if (!kit) return null;
   const got: Record<string, number> = {};
+  let holesSaid: Said[] = [];
   let rest = clean;
+  if (kit.id === 'block' || kit.id === 'shaft') [rest, holesSaid] = takeHoles(rest);
+  // A cube is said with one size. A round bar is said by how long it is, and by how far across even in the words "50mm round".
+  if (kit.id === 'block' && /\bcubes?\b/.test(rest)) rest = rest.replace(new RegExp(`(?<![\\dx.])${NUM}(mm|cm|m|in)?(?![\\d.x]| ?(?:pieces|pcs))`), '$1$2x$1$2x$1$2');
+  if (kit.id === 'block') rest = rest.replace(/\bthick(?:ness)?\b/g, 'high');
+  if (kit.id === 'shaft') rest = rest.replace(/\blength\b/g, 'height').replace(/\blong\b/g, 'high').replace(new RegExp(`${NUM}${UNIT} round\\b`), '$1$2 across');
   const size = (n: string, unit?: string) => (unit ? Number(n) * unitScale[unit] : Number(n) <= 12 && Number.isInteger(Number(n)) ? Number(n) : Number(n));
   for (const key of Object.keys(kit.vars).sort((a, b) => b.length - a.length)) {
     const said = { thickness: 'thick(?:ness)?', width: 'wide|width', depth: 'deep|depth', height: 'high|height|tall', across: 'across|diameter|dia' }[key] ?? sayVar(key).toLowerCase();
@@ -304,6 +435,8 @@ function kitFrom(text: string): Reading | null {
   if (run) { const unit = run[6] ?? run[4] ?? run[2]; [[run[1], run[2]], [run[3], run[4]], [run[5], run[6]]].forEach(([n, own], i) => { if (n && open[i]) got[open[i]] = size(n, own ?? unit); }); }
   else { const one = new RegExp(`(?<![\\dx.])${NUM}(mm|cm|m|ft|in)\\b`).exec(rest); if (one && open[0]) got[open[0]] = size(one[1], one[2]); }
   const made = kitEdits(kit, Object.fromEntries(Object.entries(got).filter(([, n]) => n > 0 && n <= 6000)));
+  if (kit.id === 'block' || kit.id === 'shaft') { made.edits = workedInto(made.edits, holesSaid); const m = /\b(granite|marble|hardwood|mahogany|iroko|teak|oak|walnut|ebony|pine|bamboo|copper|acrylic)\b/.exec(clean)?.[1] ?? (/\b(wood|wooden|timber)\b/.test(clean) ? 'hardwood' : null); if (m) made.edits = { ...made.edits, items: made.edits.items?.map((item) => ({ ...item, m: m as Stuff })) }; }
+  made.edits = { ...made.edits, items: made.edits.items?.map((item) => printed(item, clean)) };
   const metal = /\bstainless\b/.test(clean) ? 'stainless' : /\balumini?um\b/.test(clean) ? 'aluminium' : /\bbrass\b/.test(clean) ? 'brass' : /\b(mild )?steel\b/.test(clean) ? 'steel' : null;
   const units = /\b(\d+)\s*(?:pieces|pcs|units|sets|of (?:them|these))\b|^\s*(\d+)\s+(?!mm)[a-z]/.exec(clean);
   return { kind: 'drawn', limited: [], notes: [], spec: { model: 'own', sizes: made.sizes, units: Math.min(500, Math.max(1, Number(units?.[1] ?? units?.[2] ?? 1))), name: made.name, edits: { ...made.edits, ...(metal ? { made: metal === 'steel' ? {} : { steel: metal } } : {}) } } };
@@ -336,7 +469,7 @@ function lengthFrom(text: string): Reading | null {
 }
 
 export function readRequest(text: string, current: Spec | null = null): Reading {
-  if (!current) { const kit = kitFrom(text) ?? lengthFrom(text); if (kit) return kit; }
+  if (!current) { const kit = flexFrom(text) ?? freeFrom(text) ?? kitFrom(text) ?? lengthFrom(text); if (kit) return kit; }
   let { rest: clean } = takeExtras(tidy(text), current);
   const { extras, drop } = takeExtras(tidy(text), current);
   // A drawing made by hand has no sizes of its own to set, so width and height stretch it.
@@ -346,7 +479,10 @@ export function readRequest(text: string, current: Spec | null = null): Reading 
   }
   // Something to stand a machine or a pot on is a low table with a steel top.
   const plinth = !current && /\b(stands?|platform|pedestal|base)\b/.test(clean) && /\b(generator|gen|flower|pot|printer|fridge|freezer|washing machine|cooker|gas|ac|air ?condition\w*|speaker|microwave|dispenser|machine|inverter|battery|batteries|compressor|pump)\b/.exec(clean)?.[1];
-  const named = nameModel(clean) ?? (plinth ? findModel('table') : undefined);
+  // A stand with nothing said about what goes on it is a low table too. "Music stand" is something else, so it is left alone.
+  const bare = !current && !plinth && /\b(stands?|platform|pedestal)\b/.test(clean) && !/[a-z]/.test(clean.replace(/\b(a|an|the|small|big|low|tall|strong|heavy|duty|simple|metal|steel|stainless|wood|wooden|stands?|platform|pedestal|for|of|to|that|can|must|hold|holds|holding|carry|carries|carrying|take|takes|load|weight|weighing|about|up|by|and|with|x|kg|kgs|kilos?|tonnes?|tons?|mm|cm|m|ft|in|inch|inches|wide|width|long|length|high|height|deep|depth|across|square)\b|\d+(?:mm|cm|m|ft|in|kg|x)*/g, ' ')) ? 'plain' : undefined;
+  const plinth_ = plinth || bare;
+  const named = nameModel(clean) ?? (plinth_ ? findModel('table') : undefined);
   // A new thing we do not draw, or not in that material, is never forced into the drawing on screen.
   if (current && !named && (says.other.test(clean) || (findNamed(clean) && findNamed(clean)!.id !== current.model && !partOfDrawing[current.model]?.includes(findNamed(clean)!.id)))) return { kind: 'unknown' };
   const same = current && (!named || named.id === current.model || partOfDrawing[current.model]?.includes(named.id));
@@ -355,7 +491,7 @@ export function readRequest(text: string, current: Spec | null = null): Reading 
   const from = same ? current.sizes : startSizes(model);
   // Common furniture has its own usual sizes.
   if (!same && model.id === 'table') {
-    if (plinth) Object.assign(from, /flower|pot|speaker|dispenser/.test(plinth) ? { length: 350, width: 350, height: 600, tube: 25, top: 2 } : { length: 700, width: 550, height: 300, tube: 40, top: 2 });
+    if (plinth_) Object.assign(from, /flower|pot|speaker|dispenser/.test(plinth_) ? { length: 350, width: 350, height: 600, tube: 25, top: 2 } : { length: 700, width: 550, height: 300, tube: 40, top: 2 });
     else if (/\b(coffee|centre|center)\b/.test(clean)) Object.assign(from, { length: 1000, width: 500, height: 450 });
     else if (/\bstools?\b/.test(clean)) Object.assign(from, { length: 350, width: 350, height: 450, tube: 25 });
     else if (/\bbench(es)?\b/.test(clean) && !/work ?bench/.test(clean)) Object.assign(from, { length: 1500, width: 350, height: 450 });
@@ -397,7 +533,7 @@ export function readRequest(text: string, current: Spec | null = null): Reading 
   let sizes = settle(model, { ...from, ...got });
   // Asked to hold a weight, it picks the steel for it.
   const load = asked ?? (same ? current.load : undefined);
-  if (load && holds(model, sizes)) sizes = strongEnough(model.id, sizes, load);
+  if (load && holds(model, sizes)) sizes = strongEnough(model.id, sizes, load, !same && !('width' in got));
   const limited = Object.entries(got).filter(([key, value]) => Math.abs(sizes[key] - value) > 0.6).map(([key]) => model.params.find((item) => item.key === key)!.label);
   if (wanted !== null && wanted > 500) limited.push('How many');
   const before = same && current.edits ? stretch(current.edits, draw(model, current.sizes, 1), draw(model, sizes, 1)) : undefined;
@@ -405,6 +541,11 @@ export function readRequest(text: string, current: Spec | null = null): Reading 
   if (Object.keys(stuffed).length) spec.edits = { ...spec.edits, made: { ...spec.edits?.made, ...stuffed } };
   if (same && current.name) spec.name = current.name;
   if ((to.w || to.h) && spec.edits) spec.edits = resize(spec.edits, draw(model, spec.sizes, 1, undefined, spec.edits), (spec.edits.items ?? []).map((item) => item.id), 'front', to);
+  // "Table 120x60x75" with no unit is in centimetres: in millimetres it would be a toy.
+  if (!same && limited.length > 1) {
+    const asCm = tidy(text).replace(/(?<![\dx.])(\d+(?:\.\d+)?(?:x\d+(?:\.\d+)?){1,2})(?!\d|\.\d| ?(?:mm|cm|m|ft|in)\b)/, '$1cm');
+    if (asCm !== tidy(text)) { const again = readRequest(asCm, current); if (again.kind === 'drawn' && again.limited.length < limited.length) return again; }
+  }
   return { kind: 'drawn', spec: applyExtras(spec, extras, drop), limited, notes };
 }
 

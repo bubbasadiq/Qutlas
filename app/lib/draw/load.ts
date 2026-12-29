@@ -34,6 +34,8 @@ export type Result = {
   rings?: number; // how many times a second it shakes by itself, with the load on
   cracks?: boolean; // what stops it is cracking from being loaded again and again, not bending
   pulls?: Pulls[]; // what passes between each two pieces that touch
+  solid?: true; // worked out all through, as a block
+  notch?: true; // the hardest place is a sharp inside corner, which a little rounding would ease
   why?: string; // it could not be worked out, and why
 };
 type Shape = { A: number; Iy: number; Iz: number; J: number; cy: number; cz: number; U: Vec; V: Vec }; // Iy: bending that moves it along V. Iz: along U
@@ -162,6 +164,8 @@ export function loadOf(drawing: Drawing, load: Load): Result {
   const plates = drawing.parts.filter((part) => !named.has(part.id) && (sheet(part) || (part.kind === 'board' && (!members.length || (joining(part.id) && isMetal((drawing.solids.find((solid) => solid.part === part.id)?.material ?? 'panel') as Stuff))))));
   const whole_ = new Set((members.length && plates.length > 24 ? plates.filter(sheet).slice(0, 12) : plates).map((part) => part.id));
   const { patches, folds } = patchesOf(drawing, (part) => whole_.has(part.id));
+  const soft = drawing.parts.find((part) => part.item?.type === 'form' && part.item.form === 'flex' && ((!members.length && !patches.length) || load.ids.includes(part.id)));
+  if (soft) return none(`${soft.label} bends, so it cannot carry a load. Put a frame behind it and load that.`);
   if (!members.length && !patches.length) return none('A load works on bars, plates and folded sheet. There are none here.');
   const shelled = new Set(patches.map((one) => one.id));
   const lowest = Math.min(...drawing.solids.flatMap((solid) => reachOf(solid).lo[1]));
@@ -241,7 +245,7 @@ export function loadOf(drawing: Drawing, load: Load): Result {
     const facts = { m: (part.label === 'Slat' && mine[0].material === 'wood' ? 'pine' : mine[0].material) as Stuff, // slats are softwood, along the grain
       t: part.kind === 'board' ? part.t : 0 };
     const small = Math.max(...hi.map((n, k) => n - lo[k])) <= 420;
-    const stands = part.kind === 'form' && part.item?.type === 'form' && bought.includes(part.item.form);
+    const stands = part.kind === 'form' && part.item?.type === 'form' && (bought.includes(part.item.form) || part.item.form === 'flex'); // a board that bends carries nothing
     if (small || stands) {
       const mid = lo.map((n, k) => (n + hi[k]) / 2) as Vec;
       const near = segs.flatMap((seg) => { const inBox = (p: Vec) => p.map((n, k) => Math.max(lo[k], Math.min(hi[k], n))) as Vec; let best: { p: Vec; d: number } | null = null; for (let k = 0; k <= 24; k += 1) { const p = plus(seg.p, scaled(minus(seg.q, seg.p), k / 24)); const d = size(minus(p, inBox(p))); if (!best || d < best.d - 1e-6) best = { p, d }; } const way = minus(inBox(best!.p), best!.p); const d = size(way); return d <= (d > 1e-6 ? members[seg.n].reach(scaled(way, 1 / d)) : 0) + 4 ? [{ p: mark(seg, best!.p), id: members[seg.n].id }] : []; });

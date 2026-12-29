@@ -72,9 +72,10 @@ const facing = (solid: Solid): { t: number; o: Vec; U: Vec; V: Vec; loops: P2[][
 export function platesIn(drawing: Drawing): { sheet: boolean; holes: number; thin: 0 | 1 | 2 | null } {
   const sheets = drawing.parts.filter((part) => part.kind === 'board' || (part.kind === 'form' && part.item?.type === 'form' && (part.item.form === 'fold' || part.item.form === 'tray')));
   const ready = !drawing.parts.length && drawing.pieces.some((piece) => piece.flat);
-  const holes = drawing.pieces.reduce((sum, { flat }) => sum + (flat ? Math.max(flat.holes.length, (flat.loops?.length ?? 1) - 1) : 0), 0);
+  const blocks = drawing.parts.flatMap((part) => (part.kind === 'form' && part.item?.type === 'form' && part.item.form === 'block' ? [part.item] : []));
+  const holes = drawing.pieces.reduce((sum, { flat }) => sum + (flat ? Math.max(flat.holes.length, (flat.loops?.length ?? 1) - 1) : 0), 0) + blocks.reduce((sum, item) => sum + (item.cuts ?? []).filter((one) => one.shape === 'round' && one.kind !== 'boss').length, 0);
   const [only] = drawing.solids;
-  if (drawing.solids.length !== 1 || !only || !(ready || (sheets.length === 1 && sheets[0].kind === 'board'))) return { sheet: ready || sheets.length > 0, holes, thin: null };
+  if (drawing.solids.length !== 1 || !only || !(ready || (sheets.length === 1 && sheets[0].kind === 'board'))) return { sheet: ready || sheets.length > 0 || blocks.length > 0, holes, thin: null };
   const { N } = (({ U, V }) => ({ N: cross(U, V) }))(facing(only));
   return { sheet: true, holes, thin: ([0, 1, 2] as const).find((k) => Math.abs(N[k]) > 0.9) ?? null };
 }
