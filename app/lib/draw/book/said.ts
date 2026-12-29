@@ -1,5 +1,5 @@
 // What was said about something in the book: its sizes, how many teeth or shelves it has, and what comes with it.
-import type { Recipe } from './recipe.ts';
+import { fromRow, type Recipe } from './recipe.ts';
 import type { Sizes } from './tools.ts';
 
 const scale: Record<string, number> = { mm: 1, cm: 10, m: 1000, ft: 304.8, in: 25.4 };
@@ -17,6 +17,19 @@ export function sizesSaid(recipe: Recipe, clean: string): { said: Sizes; rest: s
   // With no unit, a number is read the way that makes something of this kind: "3 wide" for a gate is metres.
   const mm = (key: string, n: string, unit?: string) => { const { min, max } = recipe.sizes[key]; const value = Number(n); return unit ? value * scale[unit] : value >= min * 0.6 ? value : value * 1000 <= max * 1.5 && value * 1000 >= min * 0.6 ? value * 1000 : value * 10 >= min && value * 10 <= max && value > 12 ? value * 10 : value; };
   const take = (pattern: string, keep: (m: RegExpExecArray) => void) => { const found = new RegExp(pattern).exec(rest); if (!found) return false; keep(found); rest = rest.replace(found[0], ' ; '); return true; };
+  // A size it is sold in: "M12", "6205", "2 inch". A length said straight after goes with it: "M12 x 50".
+  if (recipe.series) for (const row of [...recipe.series.rows].sort((a, b) => b[0].length - a[0].length)) {
+    const inches = /^([\d/ ]+) in$/.exec(row[0]);
+    const name = inches ? `${inches[1].trim().split(' ').reduce((sum, part) => { const [a, b] = part.split('/').map(Number); return sum + (b ? a / b : a); }, 0)}in` : row[0].toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, ' ?');
+    const found = new RegExp(`(?<![a-z\\d.])${name}(?![\\d.]\\d|\\d)(?:\\s*x\\s*${NUM}${UNIT})?`).exec(rest);
+    if (!found) continue;
+    Object.assign(said, fromRow(recipe.series, row));
+    const long = found[1] && keys.find((key) => ['length', 'height'].includes(key));
+    if (long) said[long] = Number(found[1]) * (found[2] ? scale[found[2]] : 1);
+    rest = rest.replace(found[0], ' ; ');
+    break;
+  }
+  for (const key of keys) { const list = recipe.sizes[key].names; const at = list?.findIndex((name) => new RegExp(`\\b${name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ x /g, ' ?x ?')}\\b`).test(rest)) ?? -1; if (at >= 0) said[key] = at; }
   // Two gears at once: "20 and 60 teeth", "3 to 1".
   const teeth = keys.filter((key) => /_teeth$/.test(key));
   if (teeth.length > 1) {
@@ -29,7 +42,7 @@ export function sizesSaid(recipe: Recipe, clean: string): { said: Sizes; rest: s
   // "For 24 bottles"
   if (recipe.id === 'winerack') take('(\\d+) bottles?', (m) => { said.across = Math.max(2, Math.ceil(Math.sqrt(Number(m[1]) * 1.25))); said.up = Math.max(2, Math.ceil(Number(m[1]) / said.across)); });
   for (const key of [...keys].sort((a, b) => b.length - a.length)) {
-    if (key in said) continue;
+    if (key in said || recipe.sizes[key].names) continue;
     if (recipe.sizes[key].count) { const name = word(key.replace(/^(?:first|small)_/, '')); if (!take(`(?<![\\dx.])(\\d+)[ -]?(?:[a-z]+ )?(?:${name})\\b`, (m) => { said[key] = Number(m[1]); })) take(`\\b(?:${name})\\s*(?:of|is|to|=)?\\s*(\\d+)(?![\\dx.]|mm|cm|m\\b)`, (m) => { said[key] = Number(m[1]); }); continue; }
     take(`(?<![\\dx.])${NUM}${UNIT}\\s*(?:in )?(?:${word(key)})\\b|\\b(?:${word(key)})\\s*(?:of|is|to|at|=)?\\s*${NUM}${UNIT}(?![\\dx])`, (m) => { said[key] = mm(key, m[1] ?? m[3], m[2] ?? m[4]); });
   }
@@ -38,7 +51,7 @@ export function sizesSaid(recipe: Recipe, clean: string): { said: Sizes; rest: s
     const to = others.find((other) => keys.includes(other) && !(other in said));
     if (to) take(`(?<![\\dx.])${NUM}${UNIT}\\s*(?:in )?(?:${ways[key]})\\b`, (m) => { said[to] = mm(to, m[1], m[2]); });
   }
-  const open = () => keys.filter((key) => !recipe.sizes[key].count && !(key in said) && !['thickness', 'gap', 'rim', 'twist', 'tilt', 'pitch'].includes(key));
+  const open = () => keys.filter((key) => !recipe.sizes[key].count && !recipe.sizes[key].names && !(key in said) && !['thickness', 'gap', 'rim', 'twist', 'tilt', 'pitch'].includes(key));
   take(`(?<![\\dx.])${NUM}${UNIT}x${NUM}${UNIT}(?:x${NUM}${UNIT})?`, (m) => { const unit = m[6] ?? m[4] ?? m[2]; const list = open(); [[m[1], m[2]], [m[3], m[4]], [m[5], m[6]]].forEach(([n, mine], i) => { if (n && list[i]) said[list[i]] = mm(list[i], n, mine ?? unit ?? (feet.has(recipe.id) && [m[1], m[3]].every((one) => Number(one) <= 12) ? 'ft' : undefined)); }); });
   if (keys.includes('thickness') && !('thickness' in said)) take(`(?<![\\dx.])(\\d(?:\\.\\d+)?|1\\d|2[0-5])mm\\b`, (m) => { said.thickness = Number(m[1]); });
   const first = open()[0];
@@ -46,6 +59,8 @@ export function sizesSaid(recipe: Recipe, clean: string): { said: Sizes; rest: s
   // A tank said by what it holds keeps its shape.
   const litres = /(\d+(?:\.\d+)?)\s*(?:l|lt?rs?|litres?|liters?)\b/.exec(rest);
   if (litres && keys.includes('across') && keys.includes('height') && !('across' in said) && !('height' in said)) { const [d, h] = [recipe.sizes.across.start, recipe.sizes.height.start]; const k = Math.cbrt((Number(litres[1]) * 1e6) / ((Math.PI * d * d * h) / 4)); said.across = Math.round((d * k) / 10) * 10; said.height = Math.round((h * k) / 10) * 10; }
+  // One size said for something with a hole through it: the hole keeps its share.
+  for (const key of ['inside', 'bore', 'hole']) if (said.across && recipe.sizes[key] && !(key in said) && recipe.sizes[key].start >= said.across * 0.7) said[key] = Math.round((said.across * recipe.sizes[key].start) / recipe.sizes.across.start);
   return { said, rest };
 }
 

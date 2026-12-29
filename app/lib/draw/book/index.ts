@@ -5,15 +5,18 @@ import { living } from './living.ts';
 import { machines } from './machines.ts';
 import { names } from './names.ts';
 import { outside } from './outside.ts';
+import { plant } from './plant.ts';
 import type { Group, Recipe } from './recipe.ts';
 import { rooms } from './rooms.ts';
+import { basics } from './shapes.ts';
+import { stocked } from './stock.ts';
 import type { Sizes } from './tools.ts';
 import { turbines } from './turbines.ts';
 
-export const book: Recipe[] = [...living, ...outside, ...rooms, ...machines, ...drives, ...turbines, ...fittings];
+export const book: Recipe[] = [...living, ...outside, ...rooms, ...machines, ...drives, ...turbines, ...fittings, ...stocked, ...basics, ...plant];
 const byId = new Map(book.map((one) => [one.id, one]));
 export const recipeOf = (id = '') => byId.get(id);
-export const groups: Group[] = ['Furniture', 'Kitchen', 'Home', 'Shop and office', 'Buildings', 'Garden and farm', 'Wheels and transport', 'Sport and play', 'Gears and drives', 'Turbines and fans', 'Machines', 'Heat and water', 'Brackets and fixings', 'Electronics', 'Care'];
+export const groups: Group[] = ['Furniture', 'Kitchen', 'Home', 'Shop and office', 'Buildings', 'Garden and farm', 'Wheels and transport', 'Sport and play', 'Farm and food machines', 'Machines', 'Gears and drives', 'Bearings and seals', 'Nuts and bolts', 'Brackets and fixings', 'Hardware', 'Pipe and fittings', 'Heat and water', 'Lengths and sheet', 'Basic shapes', 'Hand tools', 'Turbines and fans', 'Electronics', 'Care'];
 
 // "Shelves" and "shelf" are one word here, and so are "wheel barrow" and "wheelbarrow".
 export const one = (word: string) => (/(ss|us|is)$/.test(word) || word.length < 4 ? word : /ves$/.test(word) ? `${word.slice(0, -3)}f` : /ies$/.test(word) && word.length > 4 ? `${word.slice(0, -3)}y` : /(ch|sh|x|ss|zz)es$/.test(word) ? word.slice(0, -2) : /s$/.test(word) ? word.slice(0, -1) : word);
@@ -66,9 +69,17 @@ const empty = /^(?:(?:please|can|could|you|need|want|would|like|make|build|desig
 // "A cage for my dog" is a dog cage, and "something to hold shoes" is a shoe rack, when there is one.
 const general = /\b(stand|holder|rack|cage|box|case|house|shed|shelter|table|cover|bench|stool|chair|trolley|shelf|cabinet|cupboard|frame|bracket|guard|hook|tank|mould|clamp|board|tray|pen|bed|lamp|gate|ramp|cart|kiosk|wheel|pulley|drawer|cooker|stove|oven|grill|feeder|roof|base|mount)s?\b/;
 const uses: [RegExp, string[], string][] = [[/\bhang/, ['rail', 'rack', 'hanger', 'hook'], 'coat rack'], [/\b(?:hold|support|stand|put|place|keep|store|carry|organi[sz]e|arrange|display|show)/, ['rack', 'stand', 'holder', 'shelf', 'box', 'case', 'cabinet', 'trolley', 'cage'], ''], [/\b(?:cook|roast|fry|bake|smoke|dry|grill)/, ['oven', 'grill', 'smoker', 'rack', 'dryer'], 'charcoal grill'], [/\b(?:cover|shade|protect|shelter)/, ['cover', 'shelter', 'cage', 'guard', 'house'], 'shelter'], [/\b(?:climb|reach|get up)/, ['ladder'], 'step ladder'], [/\b(?:move|push|pull|transport)/, ['trolley', 'cart'], 'platform trolley'], [/\bsit\b/, ['chair', 'stool'], 'garden bench'], [/\b(?:crush|grind|mill)/, ['mill'], 'grinding mill'], [/\b(?:press|squeeze)/, ['press'], 'press'], [/\b(?:mix|stir)/, ['mixer'], 'mixer'], [/\b(?:lift|hoist|raise)/, ['hoist', 'lift', 'crane'], 'gantry']];
+// A holder for a thing we have no name for is still a holder.
+const shapes: Record<string, string> = { stand: 'toolstand', holder: 'shelfwall', rack: 'yamstand', cage: 'cage', box: 'crate', case: 'case', house: 'shed', shed: 'shed', shelter: 'shelter', cover: 'shelter', trolley: 'platformtruck', cart: 'platformtruck', shelf: 'floatingshelf', cabinet: 'locker', cupboard: 'locker', bracket: 'zbracket', mount: 'zbracket', frame: 'skidbase', base: 'skidbase', guard: 'fanguard', hook: 'hook', tank: 'roundtank', mould: 'mouldtray', clamp: 'pipeclamp', tray: 'servingtray', ramp: 'ramp' };
+const looks = /^(?:wood(?:en)?|steel|metal|iron|stainless|aluminium|plastic|brass|big|small|large|long|short|heavy|light|simple|strong|good|nice|new|cheap|modern|black|white|custom|x|mm|cm|m|kg|inch|in)$/;
+function plainly(noun: string, words: string[]): Found | null {
+  const recipe = byId.get(shapes[noun]);
+  const said = words.filter((word) => !looks.test(word)); const name = [...said.slice(0, 3), noun].join(' ');
+  return recipe && said.length ? { recipe, said: {}, name, words: [noun], whole: false } : null;
+}
 export function forSomething(text: string): Found | null {
   const m = /^(.*?)\s*\b(?:for|to|that|which)\b\s*(.*)$/.exec(text.trim());
-  if (!m) return null;
+  if (!m) { const words = text.trim().split(/[^a-z]+/).filter((word) => word && !empty.test(word)); return words.length > 1 && words.length < 5 && !findRecipe(text) ? plainly(one(words[words.length - 1]), words.slice(0, -1)) : null; }
   const thing = m[2].replace(/\b(?:my|our|the|an?|some|all|can|will|i|we|you|up|in|on|\d+)\b/g, ' ');
   const words = thing.split(/[^a-z]+/).filter(Boolean).map(one);
   const noun = general.exec(m[1])?.[1];
@@ -76,7 +87,7 @@ export function forSomething(text: string): Found | null {
   const nouns = noun ? [noun] : use?.[1] ?? [];
   for (const each of nouns) for (let n = Math.min(3, words.length); n > 0; n -= 1) for (let from = 0; from + n <= words.length; from += 1) { const got = called.get(words.slice(from, from + n).join('') + each); if (got) return { ...got, whole: true }; }
   const plain = use?.[2] && called.get(use[2].split(' ').map(one).join(''));
-  return plain ? { ...plain, whole: true } : null;
+  return plain ? { ...plain, whole: true } : noun ? plainly(noun, words) : null;
 }
 
 // Real words that sit one letter from something in the book.

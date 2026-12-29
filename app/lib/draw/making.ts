@@ -93,7 +93,8 @@ function nudge(edits: Edits, item: ShapeItem, by: Vec, host?: Extract<Part, { ki
 
 export function snagsOf(drawing: Drawing, edits: Edits = {}): Snag[] {
   const out: Snag[] = [];
-  const add = (key: string, words: string, ids: string[], fix?: Snag['fix']) => { const same = out.find((one) => one.words === words && Boolean(one.fix) === Boolean(fix)); if (same) { if (!same.ids.includes(ids[0])) same.ids.push(...ids); if (fix && same.fix) { const before = same.fix.go; same.fix = { words: fix.words, go: (now) => fix.go(before(now)) }; } } else out.push({ key, words, ids: [...ids], ...(fix ? { fix } : {}) }); };
+  const std = edits.more?.std ?? {}; // bought in, so how it is made is not ours to check
+  const add = (key: string, words: string, ids: string[], fix?: Snag['fix']) => { if (ids.length && ids.every((id) => std[id])) return; const same = out.find((one) => one.words === words && Boolean(one.fix) === Boolean(fix)); if (same) { if (!same.ids.includes(ids[0])) same.ids.push(...ids); if (fix && same.fix) { const before = same.fix.go; same.fix = { words: fix.words, go: (now) => fix.go(before(now)) }; } } else out.push({ key, words, ids: [...ids], ...(fix ? { fix } : {}) }); };
   const cuts = (edits.items ?? []).filter((item): item is ShapeItem => item.type === 'shape' && Boolean(item.cut));
   const pieceOf = new Map(drawing.solids.flatMap((solid) => (solid.part && solid.piece ? [[solid.part, solid] as const] : [])));
 

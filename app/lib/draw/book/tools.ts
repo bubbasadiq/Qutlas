@@ -12,7 +12,7 @@ export type Spot = [number, number, number];
 export type Axis = 'x' | 'y' | 'z';
 export type P = [number, number];
 export type Loop = P[];
-export type Thing = NewItem & { as: string };
+export type Thing = NewItem & { as: string; std?: string }; // std: bought in, as this standard part
 type View = 'front' | 'side' | 'top';
 export type Sizes = Record<string, number>;
 
@@ -203,3 +203,5 @@ export const across = (things: Thing[]): Thing[] => things.map((one): Thing => {
   if (one.type === 'shape') return { ...swap, w: one.h, h: one.w, turn: -(one.turn ?? 0), ...(one.loops ? { loops: one.loops.map((loop) => loop.map(([x, y]): P => [y, x])) } : {}) } as Thing;
   return swap as Thing;
 });
+// Bought in rather than made. name: what to ask for.
+export const buy = (name: string, things: Thing | Thing[]): Thing[] => [things].flat().map((one) => ({ ...one, std: name }));

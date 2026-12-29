@@ -10,17 +10,19 @@ import { bar, castor, castorHigh, frame, shifted, type P, type Sizes, type Thing
 
 const own = () => findModel('own')!;
 // Each piece keeps its number when others come and go: it is made from what the piece is called, and which one of those it is.
-function numbered(things: Thing[]): { items: Item[]; names: Record<string, string> } {
+function numbered(things: Thing[]): { items: Item[]; names: Record<string, string>; std: Record<string, string> } {
+  const buys: Record<string, string> = {};
   const names: Record<string, string> = {};
   const starts = new Map<string, number>(); const taken = new Set<number>(); const used = new Map<string, number>();
-  const items = things.map(({ as, ...item }): Item => {
+  const items = things.map(({ as, std, ...item }): Item => {
     if (!starts.has(as)) { let n = 7; for (const letter of as) n = (n * 31 + letter.charCodeAt(0)) % 8999; while (taken.has(n)) n += 1; taken.add(n); starts.set(as, n); }
     const nth = (used.get(as) ?? 0) + 1; used.set(as, nth);
     const id = `+${(starts.get(as)! + 1) * 1000 + nth}`;
     if (as) names[id] = as;
+    if (std) buys[id] = std;
     return { ...item, id } as Item;
   });
-  return { items, names };
+  return { items, names, std: buys };
 }
 
 // Wheels under something that stands on the floor: a low frame the size of its feet, with a wheel at each corner.
@@ -45,8 +47,8 @@ const built = (recipe: Recipe, said: Sizes, extras: string[]): { things: Thing[]
 export function design(recipe: Recipe, said: Sizes = {}, extras: string[] = [], made?: Made): { sizes: Sizes; edits: Edits; name: string; without: string[] } {
   const sizes = settled(recipe, said);
   const { things, without } = built(recipe, sizes, extras);
-  const { items, names } = numbered(things);
-  const more: More = { names, vars: Object.fromEntries(Object.entries(sizes).map(([key, n]) => [key, String(Math.round(n * 100) / 100)])), from: { recipe: recipe.id, ...(extras.length ? { with: extras.join() } : {}) } };
+  const { items, names, std } = numbered(things);
+  const more: More = { names, ...(Object.keys(std).length ? { std } : {}), vars: Object.fromEntries(Object.entries(sizes).map(([key, n]) => [key, String(Math.round(n * 100) / 100)])), from: { recipe: recipe.id, ...(extras.length ? { with: extras.join() } : {}) } };
   const all = { ...recipe.made, ...made };
   return { sizes: startSizes(own()), edits: { items, more, ...(Object.keys(all).length ? { made: all } : {}) }, name: recipe.name, without };
 }
@@ -78,5 +80,5 @@ export function remade(before: Edits | undefined, after: Edits): Edits {
   const kept = forget({ ...after, items: [...items, ...added] }, gone);
   const names = { ...next.names, ...Object.fromEntries(Object.entries(kept.more?.names ?? {}).filter(([id, name]) => old.names[id] !== name)) };
   const vars = { ...kept.more?.vars, ...Object.fromEntries(Object.entries(now).map(([key, n]) => [key, /^[\d.]+$/.test(after.more?.vars?.[key] ?? '0') ? String(Math.round(n * 100) / 100) : after.more!.vars![key]])) };
-  return { ...kept, more: { ...kept.more, names, vars } };
+  return { ...kept, more: { ...kept.more, names, vars, ...(Object.keys(next.std).length ? { std: Object.fromEntries(Object.entries(next.std).filter(([id]) => !old.std[id] || kept.more?.std?.[id])) } : {}) } };
 }

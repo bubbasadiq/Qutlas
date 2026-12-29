@@ -424,6 +424,7 @@ input.ws-title:focus { border-color: var(--ws-pick); outline: 0; box-shadow: ins
 .draw-book-groups button { min-height: 2.5rem; padding: 0 1rem; border: 0; border-radius: 99px; background: none; color: var(--quiet); white-space: nowrap; }
 .draw-book-groups button:hover { color: inherit; }
 .draw-book-groups button[aria-pressed="true"] { background: var(--grey); color: inherit; }
+.draw-starts.is-four { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: clamp(2.4rem, 5vw, 4rem); }
 .draw-starts.is-six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .draw-book-else { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.8rem; margin-top: 2rem; }
 .draw-with { accent-color: var(--navy); display: flex; align-items: center; gap: .6rem; min-height: 2.2rem; }
@@ -602,7 +603,7 @@ input.ws-title:focus { border-color: var(--ws-pick); outline: 0; box-shadow: ins
   .draw-starts { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 620px) {
   .draw-starts { grid-template-columns: 1fr 1fr; gap: 1.5rem .9rem; }
-  .draw-starts.is-six { grid-template-columns: 1fr 1fr; }
+  .draw-starts.is-four, .draw-starts.is-six { grid-template-columns: 1fr 1fr; }
   .draw-book-groups { flex-wrap: nowrap; margin-inline: calc(50% - 50vw); padding-inline: calc(50vw - 50%); overflow-x: auto; scrollbar-width: none; }
   .draw-starts .is-blank { grid-area: auto / span 2; }
   .draw-starts .is-blank button { min-height: 13rem; }

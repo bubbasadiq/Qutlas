@@ -644,10 +644,26 @@ export class Job {
       this.solids = this.solids.map((solid) => { const joint = solid.part === undefined ? undefined : this.plan!.work.get(solid.part); return joint && (joint.less.length || joint.more.length) ? { ...solid, ...(joint.less.length ? { less: [...(solid.less ?? []), ...joint.less] } : {}), ...(joint.more.length ? { more: [...(solid.more ?? []), ...joint.more] } : {}) } : solid; });
       for (const { label, size, n, kg, extra } of this.plan.buy) this.pieces.set(`buy|${label}|${size}`, { key: `buy|${label}|${size}`, label, material: 'steel', size: `${size}, bought in`, quantity: n * this.units, kg, bought: true, ...(extra ? { extra } : {}) });
     }
+    this.standard();
     const pieces = [...this.pieces.values()].map((piece) => (piece.line ? { ...piece, line: { ...piece.line, quantity: piece.quantity } } : piece));
     const corners = this.solids.flatMap(cornersOf);
     const span = [0, 1, 2].map((i) => (corners.length ? round(Math.max(...corners.map((c) => c[i])) - Math.min(...corners.map((c) => c[i]))) : 0)) as Vec;
     return { solids: this.solids, pieces, checks: this.checks, engineer: this.engineer, span, parts, loose: items.length || gone.length || Object.keys(moved).length ? looseParts(this.solids) : [], missed: this.through.filter((item) => !this.struck.has(item.id)).map((item) => item.id), ...(this.plan ? { fixed: this.plan.fixed, joined: this.plan.joined, charge: { weld: this.plan.charge.weld * this.units, rivets: this.plan.charge.rivets * this.units, holes: this.plan.charge.holes * this.units, wood: this.plan.charge.wood * this.units, other: this.plan.charge.other } } : {}) };
+  }
+
+  // Whatever makes up one standard part, like the rings and balls of a bearing, is one line on the list, to buy.
+  private standard() {
+    const std = this.edits.more?.std;
+    if (!std) return;
+    const sets = new Map<string, Set<string>>();
+    for (const solid of this.solids) { const name = solid.part && std[solid.part]; if (name && solid.piece && this.pieces.has(solid.piece)) sets.set(name, (sets.get(name) ?? new Set()).add(solid.piece)); }
+    for (const [name, keys] of sets) {
+      const all = [...keys].map((key) => this.pieces.get(key)!);
+      const quantity = Math.min(...all.map((piece) => piece.quantity)); const key = `std|${name}`;
+      keys.forEach((one) => this.pieces.delete(one));
+      this.pieces.set(key, { key, label: name, material: all[0].material, size: 'Standard part', quantity, kg: all.reduce((sum, piece) => sum + piece.kg * piece.quantity, 0) / quantity, bought: true });
+      this.solids = this.solids.map((solid) => (solid.piece && keys.has(solid.piece) ? { ...solid, piece: key } : solid));
+    }
   }
 }
 

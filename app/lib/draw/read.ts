@@ -462,11 +462,11 @@ function bySense(clean: string) {
   const plain = findRecipe(clean);
   if (other && !plain?.whole && extrasSaid(other, clean).some((one) => one === 'wheels' || one === 'drawers')) return { recipe: other, said: {}, name: model!.id === 'table' ? 'table' : 'shelf', words: ['table'], whole: true };
   const meant = plain?.whole || (model && !['table', 'cabinet', 'frame', 'plate', 'box'].includes(model.id)) ? null : forSomething(clean);
-  if (meant) return meant;
+  if (meant?.whole) return meant;
   // A longer name once its spelling is put right: "chiken cage" is more than a cage.
   const right = respelt(clean, near);
   const better = right === clean ? null : findRecipe(right);
-  return better?.whole && better.words.length > (plain?.words.length ?? 1) ? better : plain;
+  return better?.whole && better.words.length > (plain?.words.length ?? 1) ? better : meant ?? plain;
 }
 
 // Something from the recipe book, by any of its names. whole: the name was all of what was asked for.
@@ -554,6 +554,8 @@ export function readRequest(text: string, current: Spec | null = null): Reading 
     const free = made?.whole && !smooth.has(made.recipe) ? null : freeFrom(text);
     if (free) return free;
     if (loadIn(tidy(text)) && !(made && !['worktable', 'lookout'].includes(made.recipe))) { const held = readPart(text, null); if (held.kind === 'drawn' && held.spec.load) return held; }
+    const cut = made && lengths.has(made.recipe) && /\d/.test(text) ? lengthFrom(text) : null; // "angle 50x50 3m" is that length of it
+    if (cut) return cut;
     const kit = kitFrom(text);
     if (kit && (!made?.whole || closer.test(tidy(text)))) return kit;
     if (made?.whole) return made.reading;
@@ -566,6 +568,7 @@ export function readRequest(text: string, current: Spec | null = null): Reading 
   }
   return bookChange(text, current) ?? readPart(text, current);
 }
+const lengths = new Set(['pipelength', 'stocktube', 'stockangle', 'stockflat', 'stockrod', 'stockbar', 'stockchannel', 'stockbeam']);
 const smooth = new Set(['doorhandle', 'cup', 'rollingpin', 'knob', 'ductpiece', 'tablelamp', 'stool', 'planter']);
 const closer = /\b(?:adapt[eo]r|exhaust (?!hood|fan|stack|cone|nozzle)|(?:engine|gear ?box|motor|alternator|pump|starter) (?:mount|bracket)|drip|iv stand|infusion)/; // one of our ready designs is made for just this
 function readPart(text: string, current: Spec | null): Reading {

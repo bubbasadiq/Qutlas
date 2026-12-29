@@ -25,6 +25,7 @@ export type More = {
   ops?: Record<string, Op>;
   rules?: Record<string, string>; // a size and the sum that sets it
   vars?: Record<string, string>; // sizes with names
+  std?: Record<string, string>; // pieces that are bought in as a standard part, and what to ask for
   from?: Record<string, string>; // the recipe it was drawn from, and what was added to it
   dims?: Record<string, Dim>;
   guides?: Record<string, Guide>;
@@ -60,7 +61,7 @@ const checks: { [K in MapName]-?: (one: never) => boolean } = {
   names: (one: unknown) => text(one, 60), notes: (one: unknown) => text(one, 400), groups: (one: unknown) => text(one, 12), called: (one: unknown) => text(one, 60), hidden: (one: unknown) => one === 1, order: (one: unknown) => num(one, 1e7),
   looks: (one: Look) => Object.keys(finishes).includes(one?.f) && (one.c === undefined || /^#[0-9a-f]{6}$/.test(one.c)) && (one.gloss === undefined || (num(one.gloss, 1) && one.gloss >= 0)),
   ops: (one: Op) => ['cut', 'keep', 'add'].includes(one?.op) && ids(one.with),
-  rules: (one: unknown) => text(one, 200), vars: (one: unknown) => text(one, 200), from: (one: unknown) => text(one, 60),
+  rules: (one: unknown) => text(one, 200), vars: (one: unknown) => text(one, 200), from: (one: unknown) => text(one, 60), std: (one: unknown) => text(one, 60),
   dims: (one: Dim) => view(one?.view) && spot(one.a) && spot(one.b) && num(one.off),
   guides: (one: Guide) => view(one?.view) && (one.way === 'x' || one.way === 'y') && num(one.at),
   welds: (one: Weld) => text(one?.a, 60) && text(one.b, 60) && ['fillet', 'butt', 'spot'].includes(one.kind) && num(one.size, 50) && one.size > 0,
@@ -103,7 +104,7 @@ export const newKeyIn = (map: Record<string, unknown> | undefined, start: string
 export function forget<E extends HasMore>(edits: E, gone: string[]): E {
   if (!edits.more || !gone.length) return edits;
   let next = edits;
-  for (const id of gone) for (const name of ['names', 'notes', 'groups', 'hidden', 'order', 'looks', 'ops'] as const) if (next.more?.[name]?.[id] !== undefined) next = put(next, name, id, undefined);
+  for (const id of gone) for (const name of ['names', 'notes', 'groups', 'hidden', 'order', 'looks', 'ops', 'std'] as const) if (next.more?.[name]?.[id] !== undefined) next = put(next, name, id, undefined);
   for (const [key, one] of Object.entries(next.more?.ops ?? {})) if (one.with.some((id) => gone.includes(id))) { const left = one.with.filter((id) => !gone.includes(id)); next = put(next, 'ops', key, left.length ? { ...one, with: left } : undefined); }
   for (const [key, one] of Object.entries(next.more?.joints ?? {})) if (gone.includes(one.a) || gone.includes(one.b)) next = put(next, 'joints', key, undefined);
   for (const name of ['swings', 'steps'] as const) for (const [key, one] of Object.entries(next.more?.[name] ?? {})) if ((one.ids as string[]).some((id) => gone.includes(id))) { const left = (one.ids as string[]).filter((id) => !gone.includes(id)); next = put(next, name, key, left.length ? ({ ...one, ids: left } as never) : undefined); }

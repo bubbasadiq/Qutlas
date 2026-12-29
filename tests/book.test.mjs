@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readRequest } from '../app/lib/draw/read.ts';
 import { book, findRecipe, groups } from '../app/lib/draw/book/index.ts';
+import { leadIds, leadsFor } from '../app/lib/draw/book/leads.ts';
 import { names } from '../app/lib/draw/book/names.ts';
 import { design, extrasIn, remade } from '../app/lib/draw/book/make.ts';
 import { draw, findModel, startSizes } from '../app/lib/draw/models.ts';
@@ -16,7 +17,7 @@ const shown = (edits) => draw(own, startSizes(own), 1, undefined, edits);
 const wrong = (edits) => { const drawing = shown(edits); const { clashes, apart, gone } = fitOf(drawing); return [...snagsOf(drawing, edits).map((one) => one.words), ...clashes.map((one) => `${one.labels.join(' in ')}`), ...[...apart, ...gone].map((one) => one.label)]; };
 
 test('everything in the book can be made as it comes', () => {
-  assert.ok(book.length >= 300);
+  assert.ok(book.length >= 540);
   assert.equal(new Set(book.map((one) => one.id)).size, book.length);
   for (const one of book) { assert.ok(groups.includes(one.group), one.group); const { edits } = design(one); assert.ok(edits.items.length <= 400, one.id); assert.equal(new Set(edits.items.map((item) => item.id)).size, edits.items.length, one.id); assert.deepEqual(wrong(edits), [], one.id); }
 });
@@ -49,7 +50,7 @@ test('each name opens what it is a name for, and no name is used twice', () => {
       for (const pair of sizes.split(' ').filter(Boolean)) assert.ok(pair.split('=')[0] in book.find((one) => one.id === id).sizes, `${name} ${pair}`);
     }
   }
-  assert.ok(seen.size > 4000);
+  assert.ok(seen.size > 6000);
 });
 test('a design from the book survives being shared', () => {
   for (const one of book) {
@@ -121,4 +122,21 @@ test('wheels go under anything that stands on the floor', () => {
   const bad = [];
   for (const one of book) { const { edits, without } = design(one, {}, ['wheels']); if (without.length || one.can?.includes('wheels')) continue; const words = wrong(edits); if (words.length) bad.push(`${one.id}: ${words[0]}`); }
   assert.deepEqual(bad, []);
+});
+
+test('standard parts are read by the sizes they are sold in, and are bought as one line each', () => {
+  for (const [text, id, want] of [['M12 x 50 bolt', 'hexbolt', { thread: '12', length: '50' }], ['6205 bearing', 'ballbearing', { bore: '25', across: '52', width: '15' }], ['2 inch elbow', 'elbow', { pipe: '60.3' }], ['m8 nut', 'hexnut', { thread: '8' }], ['plywood 600x400 18mm', 'boardstock', { length: '600', width: '400', thickness: '18' }]]) {
+    const { more } = readRequest(text).spec.edits;
+    assert.equal(more.from.recipe, id, text);
+    for (const [key, value] of Object.entries(want)) assert.equal(more.vars[key], value, `${text} ${key}`);
+  }
+  assert.equal(readRequest('angle iron 50x50 3m').spec.name, 'Angle');
+  for (const one of book.filter((each) => each.series)) for (const row of one.series.rows) { const { edits } = design(one, Object.fromEntries(one.series.keys.map((key, i) => [key, row[i + 1]]))); assert.deepEqual(wrong(edits), [], `${one.id} ${row[0]}`); }
+});
+test('a thing we do not draw whole still leads somewhere, and a holder for anything is a holder', () => {
+  for (const id of leadIds()) assert.ok(book.some((one) => one.id === id), id);
+  for (const text of ['car', 'phone', 'a motorcycle', 'fridge', 'generator', 'telescope', 'helicopter']) { assert.equal(readRequest(text).kind, 'unknown', text); assert.ok(leadsFor(text).length >= 5, text); }
+  assert.deepEqual(leadsFor('hello'), []);
+  assert.equal(readRequest('holder for my drill').spec.name, 'Drill holder');
+  assert.equal(readRequest('wooden bracket').kind, 'unknown');
 });
