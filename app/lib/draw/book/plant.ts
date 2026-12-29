@@ -1,6 +1,8 @@
 // Machines for food and the farm. The frame, the housing and the moving part are drawn. The engine is bought, and our team finishes the drive with the customer.
 import { bar, bent, block, buy, castor, castorHigh, circle, cone, cut, disc, even, frame, range, rect, rolled, round, sheet, solid, taper, tray, turnedPart, type P, type Thing } from './tools.ts';
 import { foot } from './machines.ts';
+import { vee } from './drives.ts';
+import { boltRing, engine, engineFits, hull } from './refined.ts';
 import { recipe, type Recipe, type Things } from './recipe.ts';
 
 const add = 'Farm and food machines' as const;
@@ -22,22 +24,25 @@ type Kind = { rotor: Rotor; fill?: number; hopper?: number; wheels?: boolean; ou
 // A drum in a housing on a stand: fed from above, let out below, with a shelf underneath for the engine.
 export function housed({ drum: D, width: L, height: h }: Record<string, number>, { rotor: kind, fill = 0.7, hopper = 1.1, wheels, out = 0.5, gap = 20 }: Kind): Thing[] {
   const s = T50; const H = D + 2 * gap; const w = L + 120; const d = Math.max(H + 120, 420); const up = wheels ? castorHigh(100) : 0;
-  const deck = Math.max(up + 420, h - H - 330); const c: [number, number] = [deck + 6 + H / 2 + 3, d / 2]; const x0 = 60; const top = c[0] + H / 2 + 3; const shaft = Math.max(20, Math.min(60, D * 0.1)); const mouth = Math.min(L, H * fill) * 0.98; const chute = Math.max(60, H * out);
+  const deck = Math.max(up + 420, h - H - 330); const c: [number, number] = [deck + 6 + H / 2 + 3, d / 2]; const x0 = 60; const top = c[0] + H / 2 + 3; const shaft = Math.max(20, Math.min(60, D * 0.1)); const mouth = Math.min(L, H * fill) * 0.98; const chute = Math.max(60, H * out); const tall = Math.max(120, h - top - 40); const big = Math.max(120, D * 0.6); const small = Math.max(80, D * 0.3); const motor = Math.min(L * 0.62, d * 0.42, (deck - up - 141 - 150) / 1.35); const [ey, ez] = [up + 141 + motor * 0.38, d / 2 - motor * 0.1]; const roomy = motor > 120 && kind !== 'none';
   return ([
-    frame({ w, d, h: deck, section: s, from: up, levels: [deck - 25, up + 110] }),
+    frame({ w, d, h: deck, section: s, from: up || 8, levels: [deck - 25, up + 110] }),
     sheet('Deck', [0, w], [deck, deck + 6], [0, d], { open: [[w / 2 - chute / 2, d / 2 - chute / 2, chute, chute]] }),
     sheet('Engine shelf', [50, w - 50], [up + 135, up + 141], [0, d]),
-    rolled('Housing', 'x', [w / 2, c[0], c[1]], H, L, 3), [x0 - 3, x0 + L + 3].map((x) => disc('Housing side', 'x', [x, c[0], c[1]], H + 6, 6, { bore: shaft })),
+    rolled('Housing', 'x', [w / 2, c[0], c[1]], H, L, 3), [x0 - 3, x0 + L + 3].map((x) => disc('Housing side', 'x', [x, c[0], c[1]], H + 34, 6, { bore: shaft })),
+    [[x0 - 6, -1], [x0 + L + 6, 1]].map(([x, k]) => [turnedPart('Flange bearing', 'x', [k > 0 ? x : x - 26, c[0], c[1]], k > 0 ? [[shaft * 1.5 + 10, 0], [shaft * 1.5 + 10, 10], [shaft * 0.9 + 6, 12], [shaft * 0.85 + 4, 26]] : [[shaft * 0.85 + 4, 0], [shaft * 0.9 + 6, 14], [shaft * 1.5 + 10, 16], [shaft * 1.5 + 10, 26]], { bore: shaft }), boltRing('x', [x + k * 2, c[0], c[1]], 4, shaft * 1.28 + 7, 8, 22, Math.PI / 4), boltRing('x', [x - k * 3, c[0], c[1]], 8, H / 2 + 10, 8, 14, Math.PI / 8)]),
+    [-1, 1].map((k) => sheet('Housing foot', [60, w - 60], [deck + 6, c[0] - Math.sqrt((H / 2 + 3.2) ** 2 - (H * 0.32 - 4) ** 2)], [c[1] + k * H * 0.32 - 4, c[1] + k * H * 0.32 + 4])),
     rotor(kind, x0 + 6, x0 + L - 6, c[0], c[1], D, shaft),
     solid('Shaft', 'x', [w / 2 + 40, c[0], c[1]], shaft, w + 140),
-    disc('Pulley', 'x', [w + 75, c[0], c[1]], Math.max(120, D * 0.6), 30, { bore: shaft }),
-    [-1, 1].map((k) => cut('Neck', 'x', [w / 2 + k * (L / 2 + 3), c[0], c[1]], [[[-mouth / 2, H / 2 + 3], [mouth / 2, H / 2 + 3], [mouth / 2, H / 2 + 43], [-mouth / 2, H / 2 + 43]]], 6)),
-    taper('Hopper', [w / 2, top + 40 + Math.max(120, h - top - 40) / 2, d / 2], L + 12, mouth, (L + 12) * hopper, Math.max(mouth, H) * hopper, Math.max(120, h - top - 40), 2),
+    vee('Pulley', 'x', [w + 75, c[0], c[1]], big, 2, shaft), ...(roomy ? [engine([w / 2 - 20, up + 141, d / 2 - motor * 0.1], motor), vee('Engine pulley', 'x', [w + 75, ey, ez], small, 2, Math.max(12, motor * 0.09)), solid('Engine shaft', 'x', [(w / 2 - 20 + motor * 0.6 + w + 92) / 2, ey, ez], Math.max(12, motor * 0.09), w + 92 - (w / 2 - 20 + motor * 0.6)), ...[-7.5, 7.5].map((q) => buy('V belt', cut('Belt', 'x', [w + 75 + q, c[0], c[1]], [hull([[0, 0, big / 2 + 1], [ez - c[1], ey - c[0], small / 2 + 1]]), hull([[0, 0, big / 2 - 9], [ez - c[1], ey - c[0], small / 2 - 9]])], 10, { m: 'printed' })))] : []),
+    [-1, 1].map((k) => cut('Neck', 'x', [w / 2 + k * (L / 2 + 3), c[0], c[1]], [[[-mouth / 2, H / 2 + 3], [mouth / 2, H / 2 + 3], [mouth / 2, H / 2 + 43], [-mouth / 2, H / 2 + 43]]], 6)), [-1, 1].map((k) => sheet('Neck side', [w / 2 - L / 2, w / 2 + L / 2], [c[0] + Math.sqrt(Math.max(1, (H / 2 + 2) ** 2 - (mouth / 2) ** 2)), top + 40], [c[1] + (k * mouth) / 2 - (k > 0 ? 3 : 0), c[1] + (k * mouth) / 2 + (k > 0 ? 0 : 3)])),
+    taper('Hopper', [w / 2, top + 40 + tall / 2, d / 2], L + 12, mouth, (L + 12) * hopper, Math.max(mouth, H) * hopper, tall, 2),
+    cut('Hopper rim', 'y', [w / 2, top + 40 + tall - 2, d / 2], [rect(-((L + 12) * hopper) / 2 - 22, -(Math.max(mouth, H) * hopper) / 2 - 22, (L + 12) * hopper + 44, Math.max(mouth, H) * hopper + 44), rect(-((L + 12) * hopper) / 2 + 1, -(Math.max(mouth, H) * hopper) / 2 + 1, (L + 12) * hopper - 2, Math.max(mouth, H) * hopper - 2)], 4),
     taper('Outlet', [w / 2, deck - 70, d / 2], chute * 0.8, chute * 0.8, chute, chute, 140, 2),
-    wheels ? [25, w - 25].flatMap((x) => [25, d - 25].map((z) => castor([x, 0, z], 100))) : [],
+    wheels ? [25, w - 25].flatMap((x) => [25, d - 25].map((z) => castor([x, 0, z], 100))) : [25, w - 25].flatMap((x) => [25, d - 25].map((z) => foot(x, z, 110, 8, 11))),
   ] as unknown[]).flat(9) as Thing[];
 }
-const drumLine = (id: string, name: string, sizes: string, kind: Kind, more: Partial<Recipe> = start) => recipe(add, id, name, sizes, (v) => [housed(v, kind)], more);
+const drumLine = (id: string, name: string, sizes: string, kind: Kind, more: Partial<Recipe> = start) => recipe(add, id, name, sizes, (v) => [housed(v, kind)], { ...more, fits: `${engineFits}; Housing side<Neck, Bolt, Shaft; Housing foot<Housing side, Flange bearing, Bolt; Hopper rim<Hopper; Neck side<Housing, Housing side, Bolt; Neck<Housing, Bolt; Flange bearing<Bolt; Pulley<Belt; Engine pulley<Belt; Deck<Bolt, Housing side; Housing<Bolt` });
 const legs4 = (w: number, d: number, h: number, extra: number[] = []) => frame({ w, d, h, section: T50, levels: [h - 25, ...extra] });
 
 export const plant: Recipe[] = [

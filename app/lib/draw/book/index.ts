@@ -7,13 +7,14 @@ import { names } from './names.ts';
 import { outside } from './outside.ts';
 import { plant } from './plant.ts';
 import type { Group, Recipe } from './recipe.ts';
+import { refined } from './refined.ts';
 import { rooms } from './rooms.ts';
 import { basics } from './shapes.ts';
 import { stocked } from './stock.ts';
 import type { Sizes } from './tools.ts';
 import { turbines } from './turbines.ts';
 
-export const book: Recipe[] = [...living, ...outside, ...rooms, ...machines, ...drives, ...turbines, ...fittings, ...stocked, ...basics, ...plant];
+export const book: Recipe[] = [...living, ...outside, ...rooms, ...machines, ...drives, ...turbines, ...fittings, ...stocked, ...basics, ...plant, ...refined];
 const byId = new Map(book.map((one) => [one.id, one]));
 export const recipeOf = (id = '') => byId.get(id);
 export const groups: Group[] = ['Furniture', 'Kitchen', 'Home', 'Shop and office', 'Buildings', 'Garden and farm', 'Wheels and transport', 'Sport and play', 'Farm and food machines', 'Machines', 'Gears and drives', 'Bearings and seals', 'Nuts and bolts', 'Brackets and fixings', 'Hardware', 'Pipe and fittings', 'Heat and water', 'Lengths and sheet', 'Basic shapes', 'Hand tools', 'Turbines and fans', 'Electronics', 'Care'];

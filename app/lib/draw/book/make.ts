@@ -49,6 +49,15 @@ export function design(recipe: Recipe, said: Sizes = {}, extras: string[] = [], 
   const { things, without } = built(recipe, sizes, extras);
   const { items, names, std } = numbered(things);
   const more: More = { names, ...(Object.keys(std).length ? { std } : {}), vars: Object.fromEntries(Object.entries(sizes).map(([key, n]) => [key, String(Math.round(n * 100) / 100)])), from: { recipe: recipe.id, ...(extras.length ? { with: extras.join() } : {}) } };
+  if (recipe.fits) { // each piece named on the left makes room for those on the right that reach it
+    const boxes = new Map<string, { lo: number[]; hi: number[] }[]>();
+    for (const solid of draw(own(), startSizes(own()), 1, undefined, { items }).solids) if (solid.part) boxes.set(solid.part, [...(boxes.get(solid.part) ?? []), reachOf(solid)]);
+    const called = new Map<string, string[]>(); for (const [id, name] of Object.entries(names)) called.set(name, [...(called.get(name) ?? []), id]);
+    const fits: Record<string, string[]> = {};
+    for (const line of recipe.fits.split(';')) { const [left, right] = line.split('<').map((one) => one.trim());
+      for (const id of called.get(left) ?? []) { const others = right.split(',').flatMap((one) => called.get(one.trim()) ?? []).filter((one) => one !== id && boxes.get(id)?.some((a) => boxes.get(one)?.some((b) => [0, 1, 2].every((k) => a.lo[k] < b.hi[k] - 0.1 && b.lo[k] < a.hi[k] - 0.1)))); if (others.length) fits[id] = [...(fits[id] ?? []), ...others]; } }
+    if (Object.keys(fits).length) more.fits = fits;
+  }
   const all = { ...recipe.made, ...made };
   return { sizes: startSizes(own()), edits: { items, more, ...(Object.keys(all).length ? { made: all } : {}) }, name: recipe.name, without };
 }

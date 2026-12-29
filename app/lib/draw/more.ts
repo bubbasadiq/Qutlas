@@ -27,6 +27,7 @@ export type More = {
   told?: Record<string, Told>; // steel that is treated to do something
   rules?: Record<string, string>; // a size and the sum that sets it
   vars?: Record<string, string>; // sizes with names
+  fits?: Record<string, string[]>; // pieces cut to suit others that stay where they are: a plate drilled for its bolts, a hub bored for its shaft
   std?: Record<string, string>; // pieces that are bought in as a standard part, and what to ask for
   from?: Record<string, string>; // the recipe it was drawn from, and what was added to it
   dims?: Record<string, Dim>;
@@ -62,6 +63,7 @@ const spot = (p: unknown) => Array.isArray(p) && p.length === 2 && p.every((n) =
 const checks: { [K in MapName]-?: (one: never) => boolean } = {
   names: (one: unknown) => text(one, 60), notes: (one: unknown) => text(one, 400), groups: (one: unknown) => text(one, 12), called: (one: unknown) => text(one, 60), hidden: (one: unknown) => one === 1, order: (one: unknown) => num(one, 1e7),
   looks: (one: Look) => Object.keys(finishes).includes(one?.f) && (one.c === undefined || /^#[0-9a-f]{6}$/.test(one.c)) && (one.gloss === undefined || (num(one.gloss, 1) && one.gloss >= 0)),
+  fits: (one: unknown) => ids(one as string[]),
   ops: (one: Op) => ['cut', 'keep', 'add'].includes(one?.op) && ids(one.with),
   rules: (one: unknown) => text(one, 200), vars: (one: unknown) => text(one, 200), from: (one: unknown) => text(one, 60), std: (one: unknown) => text(one, 60),
   told: (one: Told) => isTold(one),
@@ -107,7 +109,8 @@ export const newKeyIn = (map: Record<string, unknown> | undefined, start: string
 export function forget<E extends HasMore>(edits: E, gone: string[]): E {
   if (!edits.more || !gone.length) return edits;
   let next = edits;
-  for (const id of gone) for (const name of ['names', 'notes', 'groups', 'hidden', 'order', 'looks', 'ops', 'std', 'told'] as const) if (next.more?.[name]?.[id] !== undefined) next = put(next, name, id, undefined);
+  for (const id of gone) for (const name of ['names', 'notes', 'groups', 'hidden', 'order', 'looks', 'ops', 'std', 'fits', 'told'] as const) if (next.more?.[name]?.[id] !== undefined) next = put(next, name, id, undefined);
+  for (const [key, one] of Object.entries(next.more?.fits ?? {})) if (one.some((id) => gone.includes(id))) { const left = one.filter((id) => !gone.includes(id)); next = put(next, 'fits', key, left.length ? left : undefined); }
   for (const [key, one] of Object.entries(next.more?.ops ?? {})) if (one.with.some((id) => gone.includes(id))) { const left = one.with.filter((id) => !gone.includes(id)); next = put(next, 'ops', key, left.length ? { ...one, with: left } : undefined); }
   for (const [key, one] of Object.entries(next.more?.joints ?? {})) if (gone.includes(one.a) || gone.includes(one.b)) next = put(next, 'joints', key, undefined);
   for (const name of ['swings', 'steps'] as const) for (const [key, one] of Object.entries(next.more?.[name] ?? {})) if ((one.ids as string[]).some((id) => gone.includes(id))) { const left = (one.ids as string[]).filter((id) => !gone.includes(id)); next = put(next, name, key, left.length ? ({ ...one, ids: left } as never) : undefined); }

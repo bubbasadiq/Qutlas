@@ -10,7 +10,7 @@ export const series = (label: string, keys: string, rows: [string, ...number[]][
 export const rowOf = (one: Recipe, said: Sizes) => one.series?.rows.find((row) => one.series!.keys.every((key, i) => Math.abs(said[key] - (row[i + 1] as number)) < 0.02));
 export const fromRow = (list: Series, row: [string, ...number[]]): Sizes => Object.fromEntries(list.keys.map((key, i) => [key, row[i + 1] as number]));
 export type Things = Thing | Things[];
-export type Recipe = { id: string; name: string; group: Group; sizes: Record<string, Size>; made?: { steel?: Stuff; wood?: Stuff }; series?: Series; can?: string[]; start?: true; build: (v: Sizes, has: (extra: string) => boolean) => Things[] }; // can: what may be asked for with it. start: a first shape, which our team finishes with the customer
+export type Recipe = { id: string; name: string; group: Group; sizes: Record<string, Size>; made?: { steel?: Stuff; wood?: Stuff }; series?: Series; can?: string[]; start?: true; fits?: string; build: (v: Sizes, has: (extra: string) => boolean) => Things[] }; // can: what may be asked for with it. fits: which pieces are cut to suit which, as 'Hub<Shaft, Bolt; Post<Bolt'. start: a first shape, which our team finishes with the customer
 // Sizes are written "width 900 300-3000, teeth #24 8-120". A # is a count.
 export function sizesIn(words: string): Record<string, Size> {
   return Object.fromEntries(words.split(',').map((one) => { const [key, start, range] = one.trim().split(/\s+/); const [min, max] = range.split('-').map(Number); return [key, { start: Number(start.replace('#', '')), min, max, ...(start.startsWith('#') ? { count: true as const } : {}) }]; }));
