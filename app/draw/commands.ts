@@ -26,7 +26,7 @@ export type Kit = {
   unit: Unit; can: 'change' | 'note' | 'look'; can_undo: boolean; can_redo: boolean; tool: ToolName; full: boolean; apart: boolean; slicing: boolean; hiding: boolean; locked: string[]; clip: boolean; mine: { name: string; items: NewItem[] }[]; tube: number;
   change: (edits: Edits, did?: string) => void; choose: (ids: string[]) => void; go: (tab: '3D' | 'Edit' | 'Drawing' | 'Cut list') => void;
   setView: (view: View) => void; setTool: (tool: ToolName) => void; shape: (id: string | null) => void; setNode: (node: Spot | null) => void; setUnit: (unit: Unit) => void; lock: (ids: string[]) => void;
-  act: (what: 'load' | 'fixAll' | 'pack' | '3mf' | 'glb' | 'obj' | 'undo' | 'redo' | 'copy' | 'cut' | 'paste' | 'fit' | 'fitChosen' | 'zoomIn' | 'zoomOut' | 'full' | 'apart' | 'slice' | 'keys' | 'say' | 'shapes' | 'letters' | 'pdf' | 'dxf' | 'step' | 'stl' | 'png' | 'csv' | 'file' | 'picture' | 'templates' | 'open' | 'share' | 'versions' | 'history' | 'order' | 'names' | 'rules' | 'sheet' | 'steps' | 'swing' | 'joints' | 'fix' | 'numbers' | 'pieces' | 'search' | 'comment' | 'stuff' | 'move3' | 'turn3' | 'stretch3' | 'dim' | 'keep' | 'about' | 'look' | 'grid' | 'round' | 'pull') => void;
+  act: (what: 'load' | 'fixAll' | 'pack' | '3mf' | 'glb' | 'obj' | 'undo' | 'redo' | 'copy' | 'cut' | 'paste' | 'fit' | 'fitChosen' | 'zoomIn' | 'zoomOut' | 'full' | 'apart' | 'slice' | 'keys' | 'say' | 'shapes' | 'letters' | 'pdf' | 'dxf' | 'step' | 'stl' | 'png' | 'csv' | 'file' | 'picture' | 'templates' | 'open' | 'share' | 'versions' | 'history' | 'order' | 'names' | 'rules' | 'sheet' | 'steps' | 'swing' | 'joints' | 'fix' | 'numbers' | 'pieces' | 'search' | 'comment' | 'stuff' | 'move3' | 'turn3' | 'stretch3' | 'dim' | 'keep' | 'about' | 'program' | 'look' | 'grid' | 'round' | 'pull') => void;
   say: (words: string) => void;
 };
 export type Command = {
@@ -281,6 +281,7 @@ export function commands(kit: Kit): Command[] {
   }
   if (drawing.solids.length) {
     add('Sizes', 'load', 'Put a load on it', 'M S', { also: 'strength stress fea simulate hold weight strong', run: () => kit.act('load') });
+    if (drawing.solids.some((one) => one.material === 'steel')) add('Do', 'program', 'Program the steel', 'H P', { also: 'harden temper heat treat wear resistant hard tough strength hardness', run: () => kit.act('program') });
     add('Do', 'fix-all', 'Make it easy to make', 'H F', { also: 'dfm manufacturable check fix sort out', run: () => kit.act('fixAll') });
   }
   add('Sizes', 'measure', 'Measure', 'M', { run: () => { kit.go('Edit'); kit.setTool('measure'); } });

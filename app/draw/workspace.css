@@ -823,3 +823,15 @@ input.is-ruled { color: #2563b8; font-weight: var(--ws-w-bold); }
 .draw-bits > li > button[aria-pressed="true"] { background: var(--ws-chosen); }
 .draw-bits small { color: var(--ws-text-quiet); font-size: var(--ws-type-s); }
 .draw-bits .draw-rows { padding: 8px 0 12px; }
+
+/* What a steel piece is told to do. */
+.draw-does { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; padding: 3px; border-radius: 12px; background: var(--grey); }
+.draw-does button { min-height: 2.5rem; padding: 0 .4rem; border: 0; border-radius: 9px; background: none; color: var(--ws-text-quiet); }
+.draw-does button[aria-pressed="true"] { background: var(--ws-surface); box-shadow: 0 1px 2px #1d1d1f29; color: var(--ws-text); }
+.draw-does-said { display: grid; gap: .15rem; }
+.draw-does-said strong { font-size: 1.7rem; font-weight: var(--ws-w); letter-spacing: -.02em; }
+.draw-heat { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .9rem; }
+.draw-heat input { width: 100%; accent-color: var(--ws-pick); }
+.draw-does-link { color: var(--link); font-size: var(--small); text-align: center; text-decoration: none; }
+.draw-told { justify-self: start; }
+@media (max-width: 480px) { .draw-does { grid-template-columns: 1fr 1fr; } }

@@ -1,6 +1,7 @@
 // What goes with a drawing besides its pieces: names, groups, finishes, rules, measurements and notes for the workshop.
 // Each is a list of named values, so two people's changes meet one by one.
 import { isFixing, type FixingId, type Run } from './fixings.ts';
+import { isTold, type Told } from './program.ts';
 import type { Vec } from './vec.ts';
 import type { View } from './solid.ts';
 
@@ -23,6 +24,7 @@ export type More = {
   order?: Record<string, number>;
   looks?: Record<string, Look>; // all: the whole design
   ops?: Record<string, Op>;
+  told?: Record<string, Told>; // steel that is treated to do something
   rules?: Record<string, string>; // a size and the sum that sets it
   vars?: Record<string, string>; // sizes with names
   std?: Record<string, string>; // pieces that are bought in as a standard part, and what to ask for
@@ -62,6 +64,7 @@ const checks: { [K in MapName]-?: (one: never) => boolean } = {
   looks: (one: Look) => Object.keys(finishes).includes(one?.f) && (one.c === undefined || /^#[0-9a-f]{6}$/.test(one.c)) && (one.gloss === undefined || (num(one.gloss, 1) && one.gloss >= 0)),
   ops: (one: Op) => ['cut', 'keep', 'add'].includes(one?.op) && ids(one.with),
   rules: (one: unknown) => text(one, 200), vars: (one: unknown) => text(one, 200), from: (one: unknown) => text(one, 60), std: (one: unknown) => text(one, 60),
+  told: (one: Told) => isTold(one),
   dims: (one: Dim) => view(one?.view) && spot(one.a) && spot(one.b) && num(one.off),
   guides: (one: Guide) => view(one?.view) && (one.way === 'x' || one.way === 'y') && num(one.at),
   welds: (one: Weld) => text(one?.a, 60) && text(one.b, 60) && ['fillet', 'butt', 'spot'].includes(one.kind) && num(one.size, 50) && one.size > 0,
@@ -104,7 +107,7 @@ export const newKeyIn = (map: Record<string, unknown> | undefined, start: string
 export function forget<E extends HasMore>(edits: E, gone: string[]): E {
   if (!edits.more || !gone.length) return edits;
   let next = edits;
-  for (const id of gone) for (const name of ['names', 'notes', 'groups', 'hidden', 'order', 'looks', 'ops', 'std'] as const) if (next.more?.[name]?.[id] !== undefined) next = put(next, name, id, undefined);
+  for (const id of gone) for (const name of ['names', 'notes', 'groups', 'hidden', 'order', 'looks', 'ops', 'std', 'told'] as const) if (next.more?.[name]?.[id] !== undefined) next = put(next, name, id, undefined);
   for (const [key, one] of Object.entries(next.more?.ops ?? {})) if (one.with.some((id) => gone.includes(id))) { const left = one.with.filter((id) => !gone.includes(id)); next = put(next, 'ops', key, left.length ? { ...one, with: left } : undefined); }
   for (const [key, one] of Object.entries(next.more?.joints ?? {})) if (gone.includes(one.a) || gone.includes(one.b)) next = put(next, 'joints', key, undefined);
   for (const name of ['swings', 'steps'] as const) for (const [key, one] of Object.entries(next.more?.[name] ?? {})) if ((one.ids as string[]).some((id) => gone.includes(id))) { const left = (one.ids as string[]).filter((id) => !gone.includes(id)); next = put(next, name, key, left.length ? ({ ...one, ids: left } as never) : undefined); }

@@ -47,6 +47,8 @@ import HoleEditor from './HoleEditor';
 import Icon from './Icon';
 import Inspect, { Finishing } from './Inspect';
 import { Live } from './live';
+import Program from './Program';
+import { canProgram } from '../lib/draw/program';
 import Materials, { weightOf } from './Materials';
 import Menu from './Menu';
 import Model3D, { type HandMode, type Mark, type Moved, type Side3, type Slice, type Touch, type View3 } from './Model3D';
@@ -422,7 +424,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   const [side, setSide] = useState<Side>(can === 'note' ? 'comments' : 'sizes');
   const [pin, setPin] = useState<Pin | null>(null);
   const [openNote, setOpenNote] = useState<string | null>(null);
-  const [window_, setWindow] = useState<'' | 'share' | 'versions' | 'keys' | 'order' | 'stuff' | 'history' | 'names' | 'rules' | 'sheet' | 'steps' | 'joints' | 'fix' | 'about'>('');
+  const [window_, setWindow] = useState<'' | 'share' | 'versions' | 'keys' | 'order' | 'stuff' | 'history' | 'names' | 'rules' | 'sheet' | 'steps' | 'joints' | 'fix' | 'about' | 'program'>('');
   const [joint, setJoint] = useState<string | undefined>(); // the one being changed
   const openJoint = (key?: string) => { setJoint(key); setWindow('fix'); };
   const [slice, setSlice] = useState<Slice | null>(null);
@@ -730,7 +732,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
       search: () => { if (narrow) setSheet('left'); else { setFull(false); setLayout({ showLeft: true }); } window.setTimeout(() => find_.current?.focus(), 60); }, comment: () => { if (touch?.spot) { setPin({ view: touch.view ?? view, x: touch.spot[0], y: touch.spot[1] }); setOpenNote(null); talk(); } else { setTab('Edit'); setTool('comment'); } }, stuff: () => setWindow('stuff'),
       pull: () => place(), grid: () => setLayout({ grid: !layout.grid }), round: () => (in3d ? view3.current?.face('corner') : turnRound()),
       move3: () => setHand('move'), turn3: () => setHand('turn'), stretch3: () => setHand('stretch'), dim: () => setTool('size'),
-      about: () => setWindow('about'), look: () => { if (tab === 'Edit') window.setTimeout(() => pad.current?.show(), 40); }, keep: () => { const items = lift(spec.edits ?? {}, drawing, here); if (!items.length) return; const words = (here.length === 1 ? drawing.parts.find((part) => part.id === here[0])?.label : spec.edits?.more?.called?.[groupOf({ edits: spec.edits ?? {}, ids: here }) ?? '']) ?? `${here.length} pieces`; const list = [{ name: words, items }, ...mine.filter((one) => one.name !== words)].slice(0, 40); setMine(list); try { window.localStorage.setItem(MINE, JSON.stringify(list)); tell(`${words} is kept. Add it to any drawing with N M.`); } catch { tell('This device has no room to keep it.'); } },
+      about: () => setWindow('about'), program: () => setWindow('program'), look: () => { if (tab === 'Edit') window.setTimeout(() => pad.current?.show(), 40); }, keep: () => { const items = lift(spec.edits ?? {}, drawing, here); if (!items.length) return; const words = (here.length === 1 ? drawing.parts.find((part) => part.id === here[0])?.label : spec.edits?.more?.called?.[groupOf({ edits: spec.edits ?? {}, ids: here }) ?? '']) ?? `${here.length} pieces`; const list = [{ name: words, items }, ...mine.filter((one) => one.name !== words)].slice(0, 40); setMine(list); try { window.localStorage.setItem(MINE, JSON.stringify(list)); tell(`${words} is kept. Add it to any drawing with N M.`); } catch { tell('This device has no room to keep it.'); } },
     } as Record<typeof what, () => void>)[what]?.();
   };
   // A box or channel with sizes of its own, turned into sheet whose sides can each be changed.
@@ -960,7 +962,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
             {!nothing && <Size param={{ key: 'units', label: 'How many', min: 1, max: 500, step: 1, start: 1 }} value={spec.units} onChange={(value) => setSpec({ ...spec, units: Math.min(500, Math.max(1, Math.round(value))) })} />}
             {strength && <Size param={{ key: 'load', label: 'Must hold', min: 0, max: 100000, step: 10, start: 0 }} unit="kg" value={spec.load ?? 0} blank onChange={(value) => mustHold(Math.min(100000, Math.max(0, Math.round(value))))} />}
               </div>
-              {!nothing && <p className="draw-more">{groups.length > 0 && <button type="button" className="text-button" onClick={() => setWindow('stuff')}>Compare materials</button>}<button type="button" className="text-button" onClick={() => act('load')}>Put a load on it</button>{can === 'change' && freed && <button type="button" className="text-button" onClick={freed}>Shape every side</button>}</p>}
+              {!nothing && <p className="draw-more">{groups.length > 0 && <button type="button" className="text-button" onClick={() => setWindow('stuff')}>Compare materials</button>}<button type="button" className="text-button" onClick={() => act('load')}>Put a load on it</button>{can === 'change' && used.includes('steel') && <button type="button" className="text-button" onClick={() => setWindow('program')}>{Object.keys(spec.edits?.more?.told ?? {}).length ? 'Programmed steel' : 'Program the steel'}</button>}{can === 'change' && freed && <button type="button" className="text-button" onClick={freed}>Shape every side</button>}</p>}
             </>}</fieldset>}
             {side !== 'tools' && !nothing && <ToFix alerts={alerts} checked={Boolean(snags) && (!handmade || Boolean(fit))} onShow={folded ? undefined : showIds} onAll={can === 'change' ? fixAll : undefined} />}
             {side !== 'tools' && facts.length > 0 && <ul className="draw-notes">{[...new Set(facts)].map((note) => <li key={note}>{note}</li>)}</ul>}
@@ -976,6 +978,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
       {window_ === 'share' && <Share live={live} room={room} title={title} back={can === 'note'} linkFor={(allow, from) => linkOf(spec, { can: allow === 'change' ? '' : allow, from })} onSent={() => keepVersion(spec.id!, 'Shared', toQuery(spec))} onFile={saveFile} onClose={() => setWindow('')} />}
       {window_ === 'versions' && <Versions live={live} id={spec.id!} now={toQuery(spec)} can={can === 'change'} onUse={(link) => { const got = fromQuery(new URLSearchParams(link)); if (!got) return; keepVersion(spec.id!, 'Before going back', toQuery(spec)); setPicked([]); setSpec({ ...got, id: spec.id, notes: spec.notes, locked: spec.locked, ok: got.ok ?? spec.ok }); setWindow(''); }} onClose={() => setWindow('')} />}
       {window_ === 'stuff' && <Materials model={model} sizes={spec.sizes} edits={spec.edits ?? {}} groups={groups} onUse={use} onClose={() => setWindow('')} />}
+      {window_ === 'program' && spec && <Program drawing={drawing} edits={spec.edits ?? {}} title={title} ids={here.length ? here : canProgram(drawing, spec.edits?.more)} change={(edits, did) => setEdits(edits, true, did)} onClose={() => setWindow('')} />}
       {window_ === 'keys' && <Shortcuts all={every} onClose={() => setWindow('')} />}
       {team && <Dialog wide title="Send for price" onClose={() => setTeam(false)}><TeamForm link={linkOf({ ...spec, locked: undefined })} said={written.map((note) => `${note.done ? 'Settled. ' : ''}${note.who}: ${note.text}${(note.re ?? []).map((re) => ` / ${re.who}: ${re.text}`).join('')}`).join('\n')} signed={signed ? `${spec.ok!.who}, ${whenWas(spec.ok!.at)}` : ''} onSent={(reference) => keepVersion(spec.id!, `Sent ${reference}`, toQuery(spec), `Sent, ${reference}`)} model={model} name={name} drawing={drawing} load={spec.load} checks={checks} makeFiles={() => [new File([makePdf() as BlobPart], `${file}.pdf`, { type: 'application/pdf' })]} asked={asked} /></Dialog>}
       {window_ === 'history' && <History steps={history} now={step} onGo={(to) => { setWindow(''); setShaping(null); jump(to); }} onClose={() => setWindow('')} />}

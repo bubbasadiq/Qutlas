@@ -16,6 +16,7 @@ import { kitEdits, kits, sayVar } from './kits.ts';
 import type { ShapeName } from './shapes.ts';
 import { holds, strongEnough } from './strength.ts';
 import { addThing, hasEdits, remove, resize, setItem, stretch, wholeRect } from './edit.ts';
+import { canProgram, saidDoes, tellAll } from './program.ts';
 import { kinds, profileOf } from './section.ts';
 import { draw, findModel, models, settle, startSizes, type Item, type Model, type Edits, type Hole, type Param, type Sizes } from './models.ts';
 
@@ -546,6 +547,17 @@ function lengthFrom(text: string): Reading | null {
 }
 
 export function readRequest(text: string, current: Spec | null = null): Reading {
+  const what = saidDoes(text);
+  const reading = read(what && current ? '' : text, current);
+  if (!what) return reading;
+  // "A mill beater that resists wear" is the beater, in steel treated to do that.
+  const spec = reading.kind === 'drawn' ? reading.spec : current;
+  if (!spec) return reading;
+  const drawing = draw(findModel(spec.model)!, spec.sizes, 1, spec.holes, spec.edits);
+  const ids = canProgram(drawing, spec.edits?.more);
+  return ids.length ? { kind: 'drawn', spec: { ...spec, edits: tellAll(spec.edits ?? {}, drawing, ids, what, spec.name) }, limited: [], notes: [], ...(reading.kind === 'drawn' ? { limited: reading.limited, notes: reading.notes } : {}) } : reading;
+}
+function read(text: string, current: Spec | null): Reading {
   if (!current) {
     const curved = flexFrom(text);
     if (curved) return curved;

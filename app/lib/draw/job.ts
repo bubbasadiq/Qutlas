@@ -14,6 +14,7 @@ import type { Fix } from './more.ts';
 import { fromEnds, partLines, solveJoints, type Joint } from './joints.ts';
 import type { Charge, Joined, Plan, Work } from './joinery.ts';
 import { sayLook, type More } from './more.ts';
+import { sayTold } from './program.ts';
 import { loopsOf, offset, type Node } from './outline.ts';
 import { kinds, plainTube, profileOf, reachIn, spun } from './section.ts';
 import { isMetal, isTimber, stuff, thickOf, type Group, type Made, type Stuff } from './stuff.ts';
@@ -618,8 +619,8 @@ export class Job {
       const op = work.find(([id]) => id === part.id)?.[1];
       const joint = this.plan?.work.get(part.id);
       const with_ = op ? op.with.map((id) => parts.find((one) => one.id === id)?.label.toLowerCase()).filter(Boolean).join(' and ') : '';
-      const said = [op && with_ ? { cut: `cut to the shape of ${with_}`, keep: `only what it shares with ${with_}`, add: `made as one with ${with_}` }[op.op] : '', sayLook(look), ...(joint ? [...tally(joint.words), joint.grown && part.kind !== 'board' && part.kind !== 'form' ? `cut ${Math.round((part.kind === 'tube' ? part.length : longOf(minus(part.to, part.from))) + joint.grown)}mm long to allow for the joints` : ''] : []), more.notes?.[part.id] ?? ''].filter(Boolean);
-      this.with = said.length ? { key: `|${op ? part.id : ''}${said.join('|')}`, words: said.map((one) => `, ${one}`).join(''), unpriced: Boolean(op || joint?.own || (look && look.f !== 'raw')) } : { key: '', words: '', unpriced: false };
+      const said = [op && with_ ? { cut: `cut to the shape of ${with_}`, keep: `only what it shares with ${with_}`, add: `made as one with ${with_}` }[op.op] : '', sayTold(more.told?.[part.id] ?? more.told?.[own]), sayLook(look), ...(joint ? [...tally(joint.words), joint.grown && part.kind !== 'board' && part.kind !== 'form' ? `cut ${Math.round((part.kind === 'tube' ? part.length : longOf(minus(part.to, part.from))) + joint.grown)}mm long to allow for the joints` : ''] : []), more.notes?.[part.id] ?? ''].filter(Boolean);
+      this.with = said.length ? { key: `|${op ? part.id : ''}${said.join('|')}`, words: said.map((one) => `, ${one}`).join(''), unpriced: Boolean(op || joint?.own || more.told?.[part.id] || more.told?.[own] || (look && look.f !== 'raw')) } : { key: '', words: '', unpriced: false };
       if (part.kind === 'tube') this.showTube(part);
       else if (part.kind === 'slant') this.showSlant(part);
       else if (part.kind === 'form') this.showForm(part);

@@ -15,6 +15,8 @@ It is a Next.js site exported as plain files. There is no database and no server
 | Draw it | `app/draw/` for the screen, `app/lib/draw/` for the sums |
 | Recipe book | `app/lib/draw/book/`: a chapter for each kind of thing, `names.ts` for what people call them. A new design needs a `recipe(...)` in a chapter and a line of names, and `tests/book.test.mjs` checks that it can be made |
 
+Programmed steel (`app/lib/draw/program.ts`): what a steel piece must do, the steel and heat that do it, and the hardness that should come out. The sum is published and used unchanged. `/materials/programmed` shows it beside published tests, and the part record keeps what the workshop measures.
+
 ## How Draw it works
 
 Everything runs on the visitor's device. Nothing is sent anywhere until they ask for a price or order.

@@ -12,6 +12,7 @@ import { bodyOf } from '../lib/draw/body';
 import { flexible, madeFrom, sheetFor, sheetsFor } from '../lib/draw/flex';
 import { formNames, type Params } from '../lib/draw/forms';
 import { finishes, colours, put, type Finish, type Look } from '../lib/draw/more';
+import { does } from '../lib/draw/program';
 import { sectionOf } from '../lib/draw/craft';
 import { fieldName, splitKey, type Field as RuleField } from '../lib/draw/rules';
 import { kinds, profileOf } from '../lib/draw/section';
@@ -131,6 +132,7 @@ export default function Inspect({ block, model, drawing, edits, ids, view, deep,
         </div>
       )}
 
+      {!shape?.cut && ids.some((one) => drawing.solids.find((each) => each.part === one)?.material === 'steel') && <button type="button" className="text-button draw-told" onClick={() => onAsk('program')}>{edits.more?.told?.[ids[0]] ? does[edits.more.told[ids[0]].does].name : 'Program the steel'}</button>}
       {!shape?.cut && <div className="draw-rows"><Finishing look={look} metal={isMetal(madeOf)} onPick={finish} /></div>}
 
       {fill && (

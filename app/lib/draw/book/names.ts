@@ -549,4 +549,7 @@ mouldtray | mould tray, mold tray, mould, mold, soap mould, soap mold, candle mo
 bagstand | bag filling stand, bagging stand, bag holder stand, sack holder, sack stand, bagging machine, bag filler, sack filling stand, bag stand, packaging machine, filling machine, pure water machine, garbage bag stand, bin bag holder, packing machine, weighing stand
 eggtray | egg rack trolley, tray rack, bakery tray rack, oven rack, cooling rack, bread trolley, bread rack trolley, bun rack, tray trolley, pan rack trolley, tray stand, lunch tray rack, gastronorm rack, canteen tray rack, baker rack
 feedscreen | rotary sifter, trommel, trommel screen, drum screen, rotary screen, rotary sieve, garri sifter, flour sifter, compost screen, gold trommel, sand washer, bingo cage, raffle drum, rotary cage, grain sifter, sifting machine, gravel washer
+beater | mill beater, beater, hammer mill beater, hammermill beater, mill hammer, swing hammer, crusher hammer, beater blade, hammer mill hammer
+wearplate | wear plate, wear liner, liner plate, chute liner, crusher liner, hopper liner, wear strip, bucket liner, jaw plate
+cuttingedge | cutting edge, bucket edge, bucket cutting edge, grader blade, dozer blade edge, loader edge, scraper edge, blade edge, plough edge
 `;
