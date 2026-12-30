@@ -1,7 +1,7 @@
 // Changing a drawing by hand. Every function takes the changes so far and gives back new ones, so undo is just going back.
 import { cornersOf, nameOf, tubes, ways, worldAt, type BarItem, type Drawing, type Edits, type FormItem, type Item, type Move, type Part, type ShapeItem, type Vec, type View } from './models.ts';
 import { grown } from './craft.ts';
-import { forget } from './more.ts';
+import { forget, put } from './more.ts';
 import { carried, endsOf, fromEnds } from './joints.ts';
 import { boxOf, lines, stripOf, turned, type Loop, type ShapeName } from './shapes.ts';
 import { profileOf, reachIn } from './section.ts';
@@ -111,6 +111,11 @@ export function asItem(part: Part): NewItem | null {
 }
 
 // Copies of the chosen pieces, `count` of them, each a step further on.
+// A copy goes by the name of what it was copied from.
+const called = (edits: Edits, part: Part | undefined, id: string, made: string[]): Edits => {
+  const name = edits.more?.names?.[id] ?? (itemOf(edits, id) ? undefined : part?.label);
+  return name ? made.reduce((next, one) => put(next, 'names', one, name), edits) : edits;
+};
 export function repeat(edits: Edits, drawing: Drawing, ids: string[], view: View, count: number, dx: number, dy: number) {
   const made: string[] = [];
   let next = edits;
@@ -119,7 +124,7 @@ export function repeat(edits: Edits, drawing: Drawing, ids: string[], view: View
     const from = itemOf(edits, id) ?? (part && asItem(part));
     if (!from) continue;
     const result = add(next, from);
-    next = shift(result.edits, result.ids, view, dx * n, dy * n);
+    next = called(shift(result.edits, result.ids, view, dx * n, dy * n), part, id, result.ids);
     made.push(...result.ids);
   }
   return { edits: next, ids: made };
@@ -141,7 +146,7 @@ export function mirror(edits: Edits, drawing: Drawing, ids: string[], view: View
     const turn = key === 'z' ? from.turn : -(from.turn ?? 0);
     const flipped = from.type === 'shape' && key !== 'z' ? { flip: !(from as ShapeItem).flip, ...(key === 'y' ? { turn: 180 - (from.turn ?? 0) } : {}) } : {};
     const result = add(next, { ...from, turn, [key]: r1(2 * line - from[key]), ...flipped } as NewItem);
-    next = result.edits;
+    next = called(result.edits, part, id, result.ids);
     made.push(...result.ids);
   }
   return { edits: next, ids: made };

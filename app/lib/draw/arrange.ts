@@ -55,6 +55,23 @@ export function bring(edits: Edits, drawing: Drawing, ids: string[], view: View,
     return Math.abs(dx) + Math.abs(dy) + Math.abs(dz) < 0.05 ? next : shift(next, [id], view, dx, dy, dz);
   }, edits);
 }
+// To the front or the back of whatever it lies over, seen from here, or one step at a time. It ends up touching, not buried in anything.
+export function layer(edits: Edits, drawing: Drawing, ids: string[], view: View, to: 'front' | 'back', step = false): Edits {
+  const some = ids.filter((id) => { const item = itemOf(edits, id); return !(item?.type === 'shape' && item.cut); });
+  const mine = rectsOf(edits, drawing, some, view);
+  if (!mine.length) return edits;
+  const up = (view === 'front') === (to === 'back'); // whether that way is the higher number
+  const span = (rect: Rect) => (up ? [rect.near, rect.far] : [-rect.far, -rect.near]);
+  const over = (a: Rect, b: Rect) => a.x < b.x + b.w - 0.5 && a.x + a.w > b.x + 0.5 && a.y < b.y + b.h - 0.5 && a.y + a.h > b.y + 0.5;
+  const met = [...partRects(drawing, view)].filter(([id, rect]) => !ids.includes(id) && mine.some((one) => over(one.rect, rect))).map(([, rect]) => span(rect)).sort((a, b) => a[1] - b[1]);
+  const [low, high] = [Math.min(...mine.map(({ rect }) => span(rect)[0])), Math.max(...mine.map(({ rect }) => span(rect)[1]))];
+  const past = met.filter((one) => one[1] > low + 0.05);
+  if (!past.length) return edits;
+  let at = past[past.length - 1][1];
+  if (step) { at = past[0][1]; for (const one of past) if (one[0] < at + high - low - 0.05 && one[1] > at) at = one[1]; }
+  const by = at - low;
+  return shift(edits, some, view, 0, 0, up ? by : -by);
+}
 // Down onto the floor, or the lowest thing chosen onto it and the rest with it.
 export function toFloor(edits: Edits, drawing: Drawing, ids: string[]): Edits {
   const all = rectsOf(edits, drawing, ids, 'front');

@@ -1,6 +1,6 @@
 // The heavier tools: drawing point by point, cutting back, what goes between and across bars, folded edges, lining up in depth, and copies in rows or turned over.
 import { barOf, arched, boxFrame, brace, edgeFold, edgeHoles, gusset, infill, knife, lattice, onEnds, roundCorner, windowIn } from '../lib/draw/frames';
-import { bring, flipOver, grid, scaleAll, spaced, toFloor, touchingAll, turnAll, type Place } from '../lib/draw/arrange';
+import { bring, flipOver, grid, layer, scaleAll, spaced, toFloor, touchingAll, turnAll, type Place } from '../lib/draw/arrange';
 import { partRects, itemOf, putDown, setItem } from '../lib/draw/edit';
 import { newForm, sectionOf } from '../lib/draw/craft';
 import type { Drawing, Edits, ShapeItem } from '../lib/draw/models';
@@ -44,6 +44,9 @@ export function crafts(kit: Kit, add: Add, take: Take) {
   add('Add', 'box-frame', 'Box frame', 'N X', { also: 'cube weldment structure', text: { label: 'Wide, tall, deep', start: `${mm(800)} x ${mm(600)} x ${mm(400)}`, go: (words) => { const [w, h, d] = numbers(words).map((n) => n * size); if (!(Math.min(w, h, d) >= 100)) { kit.say('Give it three sizes, each 100mm or more.'); return; } const all = [...partRects(drawing, 'front').values()]; const x = spot && view === 'front' ? rx : all.length ? Math.max(...all.map((r) => r.x + r.w)) + 200 : 0; take(boxFrame(edits, { x, y: spot && view === 'front' ? ry : 0, z: 0 }, w, h, d, sectionOf({ size: kit.tube })), 'Added a box frame'); } } });
 
   if (some) {
+    const from = kit.tab === '3D' ? 'front' : view;
+    for (const [id, words, key, to, step, also] of [['to-front', 'Bring to front', ']', 'front', false, 'layer above forward'], ['to-back', 'Send to back', '[', 'back', false, 'layer below backward'], ['forward', 'One step forward', 'Ctrl ]', 'front', true, 'layer'], ['backward', 'One step back', 'Ctrl [', 'back', true, 'layer']] as const)
+      add('Line up', id, words, key, { also, run: () => { const next = layer(edits, drawing, ids, from, to, step); if (next === edits) kit.say(to === 'front' ? 'Nothing is in front of it.' : 'Nothing is behind it.'); else kit.change(next, to === 'front' ? 'Brought it forward' : 'Sent it back'); } });
     add('Do', 'touching', 'Choose everything joined to it', 'H J', { also: 'select chain connected', run: () => kit.choose(touchingAll(drawing, ids).filter((id) => !kit.locked.includes(id))) });
     add('Do', 'grid', 'Rows and columns', 'D G', { also: 'array pattern linear', text: { label: 'Across x up, every', start: `3 x 2, ${mm(200)} x ${mm(200)}`, go: (words) => { const [nx = 0, ny = 1, dx = 0, dy = dx] = numbers(words); if (nx * ny < 2 || nx * ny * ids.length > 400) { kit.say('Between 2 and 400 pieces, please.'); return; } const made = grid(edits, drawing, ids, view, Math.round(nx), Math.round(ny), dx * size, dy * size); if (made.ids.length) { kit.change(made.edits, 'Made rows'); kit.choose([...ids, ...made.ids]); } } } });
     add('Do', 'mirror-up', 'Mirror, top to bottom', 'D V', { run: () => { const all = [...partRects(drawing, view).values()]; const [low, high] = [Math.min(...all.map((r) => r.y)), Math.max(...all.map((r) => r.y + r.h))]; take(flipOver(edits, drawing, ids, view, 'up', (low + high) / 2, true), 'Mirrored it'); } });

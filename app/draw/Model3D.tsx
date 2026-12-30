@@ -8,7 +8,7 @@ import type { Result } from '../lib/draw/load';
 import type { Loop } from '../lib/draw/shapes';
 import { standing, type Solid } from '../lib/draw/solid';
 import type { Vec } from '../lib/draw/vec';
-import { along, caught, clear as wellSeen, stepFor, type Box } from '../lib/draw/magnet';
+import { along, caught, clear as wellSeen, spots, stepFor, type Box } from '../lib/draw/magnet';
 import { twoFingers } from './fingers';
 import { groundFor } from './ground';
 import { dress, looksFor, smooth, warmed } from './looks';
@@ -161,7 +161,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
   const seeHand = (event: PointerEvent) => { hand.x = event.clientX; hand.y = event.clientY; hand.free = event.ctrlKey || event.metaKey; };
   window.addEventListener('pointerdown', seeHand, true);
   window.addEventListener('pointermove', seeHand, true);
-  let held_: { from: [number, number]; start: Three.Vector3; ways: number[]; box: Box; others: Box[]; full: number; true_: boolean; turned: number; last: number | null } | null = null;
+  let held_: { from: [number, number]; start: Three.Vector3; ways: number[]; box: Box; others: Box[]; full: number; true_: boolean; turned: number; last: number | null; places: Three.Vector3[] } | null = null;
   const tag = document.createElement('div');
   tag.className = 'draw-by';
   tag.hidden = true;
@@ -170,6 +170,12 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
   lineUp.renderOrder = 5;
   lineUp.raycast = () => {};
   scene.add(lineUp);
+  // Where the piece in hand would match its twin.
+  const ghost = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1)), new THREE.LineBasicMaterial({ color: '#3c45c4', depthTest: false, transparent: true }));
+  ghost.renderOrder = 6;
+  ghost.raycast = () => {};
+  ghost.visible = false;
+  scene.add(ghost);
   const asBox = (one: Three.Box3): Box => ({ lo: one.min.toArray() as Vec, hi: one.max.toArray() as Vec });
   const towards = (point: Three.Vector3) => camera.position.clone().sub(point).normalize();
   // The two directions you see best, for a piece dragged by itself.
@@ -186,7 +192,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
     const others: Box[] = [];
     for (const [id, one] of boxes) if (last?.picked.includes(id)) mine.union(one); else if (others.length < 400) others.push(asBox(one));
     const full = element.clientHeight / 2 / Math.tan((camera.fov * Math.PI) / 360) / Math.max(1e-6, grip.position.distanceTo(camera.position));
-    held_ = { from: [hand.x, hand.y], start: grip.position.clone(), ways, box: asBox(mine), others, full, true_: ways.length > 0 && wellSeen(seenAs(grip.position, ways), full * 0.35), turned: 0, last: null };
+    held_ = { from: [hand.x, hand.y], start: grip.position.clone(), ways, box: asBox(mine), others, full, true_: ways.length > 0 && wellSeen(seenAs(grip.position, ways), full * 0.35), turned: 0, last: null, places: (gizmo.mode === 'translate' ? spots(asBox(mine), others) : []).map((one) => new THREE.Vector3(...one)).filter((one) => ways.length > 1 || one.toArray().every((n, k) => ways.includes(k) || Math.abs(n) < 0.5)) };
   };
   const follow = () => {
     if (!held_) return;
@@ -197,6 +203,13 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
     const at = (n: number[]) => ways.reduce((p, k, i) => p.addScaledVector(axes[k], n[i]), start.clone());
     // Things further away look smaller, so it is put right twice and ends up under the hand.
     if (true_) for (let i = 0; i < 2; i += 1) { const [o, p] = [onScreen(start.clone()), onScreen(at(far))]; const more = along(seenAs(at(far), ways), [o[0] + by[0] - p[0], o[1] + by[1] - p[1]], full * 0.35); far = far.map((n, k) => n + more[k]); }
+    // Close on screen to where its twin says it belongs, it goes right in, whichever way that is.
+    const o = onScreen(start.clone());
+    const near_ = hand.free ? undefined : held_.places.map((one) => { const p = onScreen(start.clone().add(one)); return { one, off: Math.hypot(p[0] - o[0] - by[0], p[1] - o[1] - by[1]) }; }).sort((a, b) => a.off - b.off)[0];
+    const home = near_ && near_.off < 28 ? near_.one : null;
+    ghost.visible = Boolean(near_);
+    if (near_) { ghost.scale.set(...(mine.hi.map((n, k) => n - mine.lo[k]) as Vec)); ghost.position.set(...(mine.lo.map((n, k) => (n + mine.hi[k]) / 2) as Vec)).add(near_.one).add(model.position); ghost.material.opacity = home ? 1 : 0.4; }
+    if (home) { lineUp.visible = false; grip.position.copy(start).add(home); tell(''); return; }
     const most = radius * 8;
     const lines: number[] = [];
     far = far.map((n, i) => {
@@ -252,6 +265,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
   const drop = () => {
     tag.hidden = true;
     lineUp.visible = false;
+    ghost.visible = false;
     held_ = null;
     grip.updateMatrix();
     const by = grip.matrix.clone().multiply(rest.clone().invert());
@@ -405,6 +419,8 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
   // A chosen piece can be dragged by itself, as well as by its arrows. Shift and drag, or the middle button, slides the whole view.
   let dragging: { id: number; on: boolean } | null = null;
   let sliding: { id: number; x: number; y: number; slid: [number, number] } | null = null;
+  // Thin boards are hard to land on, so a near miss counts.
+  const holds = ({ clientX: x, clientY: y, pointerType }: PointerEvent) => { const r = pointerType === 'mouse' ? 6 : 12; return [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]].some(([a, b]) => last?.picked.includes(hitAt({ clientX: x + a, clientY: y + b })?.object.userData.piece as string)); };
   const press = (event: PointerEvent) => {
     down = [event.clientX, event.clientY];
     window.clearTimeout(hold);
@@ -412,7 +428,7 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
     if (gizmo.dragging) return;
     if (dragging) { if (dragging.on) { grip.position.setFromMatrixPosition(rest); drop(); } dragging = null; } // a second finger: put back, and go closer instead
     if (event.pointerType === 'mouse' && (event.button === 1 || (event.button === 0 && event.shiftKey))) { event.preventDefault(); sliding = { id: event.pointerId, x: event.clientX, y: event.clientY, slid: [slidX, slidY] }; controls.enabled = false; return; }
-    if (event.button === 0 && !fingers.size && last?.hand === 'move' && grip.parent && !gizmo.axis && !event.ctrlKey && !event.metaKey && last.picked.includes(hitAt(event)?.object.userData.piece as string)) { dragging = { id: event.pointerId, on: false }; controls.enabled = false; }
+    if (event.button === 0 && !fingers.size && last?.hand === 'move' && grip.parent && !gizmo.axis && !event.ctrlKey && !event.metaKey && holds(event)) { dragging = { id: event.pointerId, on: false }; controls.enabled = false; }
     if (event.pointerType !== 'mouse') {
       fingers.set(event.pointerId, down as [number, number]);
       if (fingers.size === 2) { const [a, b] = [...fingers.values()]; pinch = { gap: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, near, x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, slid: [slidX, slidY] }; controls.enabled = false; } else hold = window.setTimeout(() => { hold = -1; menuAt(event); }, 520); // a finger held still is a right click
@@ -440,13 +456,20 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
     const hit = hitAt(event);
     const out = hit?.face?.normal.clone().transformDirection(hit.object.matrixWorld);
     const p = hit?.point.clone().sub(model.position);
-    const id = (hit?.object.userData.piece as string | undefined) ?? null;
+    let id = (hit?.object.userData.piece as string | undefined) ?? null;
+    // Tapped again on the same spot, it takes the piece behind.
+    const again = tapped && Math.hypot(tapped.x - event.clientX, tapped.y - event.clientY) < 8 && event.timeStamp - tapped.t > 380;
+    tapped = { x: event.clientX, y: event.clientY, t: event.timeStamp };
+    const now = last?.picked.length === 1 ? last.picked[0] : null;
+    if (again && now && id && !event.shiftKey) { const under = [...new Set(hitsAt(event).map((one) => one.object.userData.piece as string))]; const i = under.indexOf(now); if (i >= 0 && under.length > 1) { id = under[(i + 1) % under.length]; told.current.onPick(id, false, { id, x: event.clientX, y: event.clientY }); return; } }
     told.current.onPick(id, event.shiftKey || event.ctrlKey || event.metaKey, { id, x: event.clientX, y: event.clientY, ...(p && out && spread < 0.01 ? { at: flip(p), out: flip(out) } : {}) });
   };
-  const hitAt = (event: { clientX: number; clientY: number }) => {
+  let tapped: { x: number; y: number; t: number } | null = null;
+  const hitAt = (event: { clientX: number; clientY: number }) => hitsAt(event)[0];
+  const hitsAt = (event: { clientX: number; clientY: number }) => {
     const area = element.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2(((event.clientX - area.left) / area.width) * 2 - 1, 1 - ((event.clientY - area.top) / area.height) * 2), camera);
-    return ray.intersectObjects(model.children.filter((child) => child instanceof THREE.Mesh && !child.userData.inside), false).find((one) => !last?.slice || knife.distanceToPoint(one.point) >= 0);
+    return ray.intersectObjects(model.children.filter((child) => child instanceof THREE.Mesh && !child.userData.inside), false).filter((one) => !last?.slice || knife.distanceToPoint(one.point) >= 0);
   };
   renderer.domElement.addEventListener('pointerdown', press);
   renderer.domElement.addEventListener('pointerup', tap);
@@ -697,6 +720,8 @@ function setUp(THREE: typeof Three, OrbitControls: typeof import('three/examples
       tag.remove();
       lineUp.geometry.dispose();
       lineUp.material.dispose();
+      ghost.geometry.dispose();
+      ghost.material.dispose();
       lines.geometry.dispose();
       lines.material.dispose();
       ground.stop();

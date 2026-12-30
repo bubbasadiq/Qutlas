@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bring, flipOver, grid, lassoed, rectsOf, scaleAll, spaced, toFloor, touchingAll, turnAll } from '../app/lib/draw/arrange.ts';
+import { bring, flipOver, grid, lassoed, layer, rectsOf, scaleAll, spaced, toFloor, touchingAll, turnAll } from '../app/lib/draw/arrange.ts';
 import { bodyOf } from '../app/lib/draw/body.ts';
 import { arcBar, arcPoints, arcThrough, curveBar, evenSided, smoothThrough } from '../app/lib/draw/curves.ts';
 import { lineOf, newForm } from '../app/lib/draw/craft.ts';
-import { itemOf, partRects } from '../app/lib/draw/edit.ts';
+import { itemOf, partRects, repeat } from '../app/lib/draw/edit.ts';
 import { arched, boxFrame, brace, edgeFold, edgeHoles, gusset, infill, knife, lattice, onEnds, roundCorner, trimAt, windowIn } from '../app/lib/draw/frames.ts';
 import { carved, fitOf, loadKernel } from '../app/lib/draw/kernel.ts';
 import { fromQuery, toQuery } from '../app/lib/draw/link.ts';
-import { draw, findModel, startSizes } from '../app/lib/draw/models.ts';
+import { draw, findModel, models, startSizes } from '../app/lib/draw/models.ts';
 import { stepFile } from '../app/lib/draw/step.ts';
 
 const own = findModel('own');
@@ -173,4 +173,24 @@ test('what we check goes to the workshop, not to the customer', async () => {
     if (drawing.engineer) assert.ok(sent.includes(drawing.engineer));
     for (const check of drawing.checks) assert.ok(told.includes(check.replace(/ Check yours\.$/, '')) || sent.includes(check), check);
   }
+});
+
+test('a piece goes to the front or the back of what it lies over, or one step, and ends up touching', () => {
+  const edits = { items: [flat('+1', 0, 0, 100, 100, { z: 0 }), flat('+2', 20, 0, 100, 100, { z: 30 }), flat('+3', 40, 0, 100, 100, { z: 60 }), flat('+4', 900, 0, 50, 50, { z: -200 })] };
+  const z = (next, id) => itemOf(next, id).z;
+  const drawing = make(edits);
+  assert.equal(z(layer(edits, drawing, ['+3'], 'front', 'front'), '+3'), -5); // what it does not lie over is left out of it
+  assert.equal(z(layer(edits, drawing, ['+1'], 'front', 'back'), '+1'), 65);
+  assert.equal(z(layer(edits, drawing, ['+3'], 'front', 'front', true), '+3'), 25);
+  assert.equal(z(layer(edits, drawing, ['+1'], 'front', 'back', true), '+1'), 35);
+  assert.equal(layer(edits, drawing, ['+1'], 'front', 'front'), edits);
+  const above = { items: [flat('+1', 0, 100, 100, 100, { view: 'top', z: 0 }), flat('+2', 0, 100, 100, 100, { view: 'top', z: 40 })] };
+  assert.equal(z(layer(above, make(above), ['+1'], 'top', 'front'), '+1'), 45); // from above, higher is nearer
+});
+test('a copy keeps the name of what it was copied from', () => {
+  const model = models.find((one) => draw(one, startSizes(one), 1).parts.length);
+  const drawing = draw(model, startSizes(model), 1);
+  const { id, label } = drawing.parts[0];
+  const made = repeat({}, drawing, [id], 'front', 1, 40, 0);
+  assert.equal(made.edits.more.names[made.ids[0]], label);
 });
