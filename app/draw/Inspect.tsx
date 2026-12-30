@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { layer } from '../lib/draw/arrange';
 import { align, even, gapsOf, itemOf, itemRect, joinRects, mirror, partRects, remove, repeat, resize, setItem, setMove, shift, tubeSizes, wholeRect, type Side } from '../lib/draw/edit';
 import { choices, isMetal, stuff, thickOf, type Group, type Stuff } from '../lib/draw/stuff';
 import { mostHoles, nameOf, ways, type BarItem, type Fill, type Drawing, type FormItem, type Edits, type Item, type ShapeItem, type View } from '../lib/draw/models';
@@ -85,8 +86,10 @@ export default function Inspect({ block, model, drawing, edits, ids, view, deep,
 
       <div className="draw-acts">
         {ids.length > 1 && <Act main icon="join" words="Join" onClick={() => onAsk('fix')} />}
-        <Act icon="copy" words="Copy" onClick={() => take(repeat(edits, drawing, ids, view, 1, 40, view === 'top' ? 40 : 0))} />
+        <Act icon="copy" words="Copy" onClick={() => onAsk('double')} />
         <Act icon="mirror" words="Mirror" onClick={() => take(mirror(edits, drawing, ids, view))} />
+        <Act icon="toFront" words="Bring to front" onClick={() => onAsk('to-front')} />
+        <Act icon="toBack" words="Send to back" onClick={() => onAsk('to-back')} />
         <Act icon="repeat" words="Repeat" on={repeating} onClick={() => setRepeating(!repeating)} />
         {ids.length > 2 && <Act icon="even" words="Space evenly" onClick={() => onChange(even(edits, drawing, ids, view))} />}
         {part?.kind === 'board' && madeOf !== 'granite' && <Act icon="pattern" words="Pattern" on={Boolean(fill)} onClick={() => keep({ fill: fill ? undefined : { shape: 'circle', size: Math.max(least, 12), gap: Math.max(least, 12), edge: 15 } })} />}
@@ -199,6 +202,8 @@ export function Quick({ drawing, edits, ids, view, onChange, setChosen, onJoin }
       {ids.length > 1 && <button type="button" aria-label="Join them" onClick={onJoin}><Icon name="join" /></button>}
       <button type="button" aria-label="Copy it" onClick={() => take(repeat(edits, drawing, ids, view, 1, 40, view === 'top' ? 40 : 0))}><Icon name="copy" /></button>
       <button type="button" aria-label="Mirror it" onClick={() => take(mirror(edits, drawing, ids, view))}><Icon name="mirror" /></button>
+      <button type="button" aria-label="Bring to front" onClick={() => onChange(layer(edits, drawing, ids, view, 'front'))}><Icon name="toFront" /></button>
+      <button type="button" aria-label="Send to back" onClick={() => onChange(layer(edits, drawing, ids, view, 'back'))}><Icon name="toBack" /></button>
       <button type="button" className="is-bad" aria-label="Remove it" onClick={() => { onChange(remove(edits, ids)); setChosen([]); }}><Icon name="remove" /></button>
     </div>
   );

@@ -26,7 +26,7 @@ import { lassoed } from '../lib/draw/arrange';
 import { arcBar, arcThrough, curveBar } from '../lib/draw/curves';
 import { knife, trimAt } from '../lib/draw/frames';
 import Icon, { type IconName } from './Icon';
-import { gridStep } from '../lib/draw/magnet';
+import { gridStep, spots as twinSpots } from '../lib/draw/magnet';
 import type { Pin } from './Comments';
 import { Quick } from './Inspect';
 import type { Can } from './Share';
@@ -40,7 +40,7 @@ type Look = { x: number; y: number; k: number }; // the middle of the screen in 
 export type Underlay = { url: string; x: number; y: number; w: number; h: number; turn: number; sized: boolean }; // a picture to draw over: its middle, size and lean, in mm
 type Guide = { x?: number; y?: number };
 type Drag =
-  | { kind: 'move'; from: [number, number]; base: Edits; rect: Rect; others: Rect[]; ids: string[]; started: boolean; copy?: boolean }
+  | { kind: 'move'; from: [number, number]; base: Edits; rect: Rect; others: Rect[]; ids: string[]; started: boolean; copy?: boolean; places: Vec[] }
   | { kind: 'size'; from: [number, number]; base: Edits; id: string; sx: number; sy: number; rect: Rect; others: Rect[]; started: boolean }
   | { kind: 'turn'; base: Edits; id: string; started: boolean }
   | { kind: 'box'; from: [number, number]; to: [number, number]; keep: string[] }
@@ -61,6 +61,7 @@ let clip: NewItem[] = [];
 const clipped = (): NewItem[] => { try { const kept = JSON.parse(window.localStorage.getItem(CLIP) ?? 'null'); return Array.isArray(kept) ? kept : clip; } catch { return clip; } };
 const clipIn = (things: NewItem[]) => { clip = things; try { window.localStorage.setItem(CLIP, JSON.stringify(things)); } catch { /* this tab still has it */ } };
 
+const boxIn = (rect: Rect) => ({ lo: [rect.x, rect.y, rect.near] as Vec, hi: [rect.x + rect.w, rect.y + rect.h, rect.far] as Vec });
 const viewNames: Record<View, string> = { front: 'Front', side: 'Side', top: 'Above' };
 const pathOf = (loops: Loop[]) => loops.map((loop) => `M${loop.map(([x, y]) => `${x.toFixed(1)} ${(-y).toFixed(1)}`).join('L')}Z`).join('');
 
@@ -88,6 +89,8 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
   const [area, setArea] = useState<[number, number]>([0, 0]);
   const [look, setLook] = useState<Look | null>(null);
   const [guides, setGuides] = useState<Guide[]>([]);
+  const [twin, setTwin] = useState<{ x: number; y: number; w: number; h: number; on: boolean } | null>(null); // where it would match its twin
+  const tapped = useRef<{ x: number; y: number; t: number } | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [open, setOpen] = useState<'' | 'shapes' | 'letters'>('');
   const [notice, setNotice] = useState('');
@@ -120,6 +123,7 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
     const depth = (solid: Solid) => { const all = cornersOf(solid).map((p) => p[into]); return view === 'front' ? -Math.min(...all) : Math.max(...all); };
     return drawing.solids.filter((solid) => solid.part).map((solid) => { const loops = shadow(solid, view); return { id: solid.part!, loops, d: pathOf(loops), depth: depth(solid), size: Math.abs(areaOf(loops[0])) }; }).sort((a, b) => a.depth - b.depth || b.size - a.size);
   }, [drawing, view]);
+  const reach = useMemo(() => [...shadows.filter(({ id }) => !chosen.includes(id)), ...shadows.filter(({ id }) => chosen.includes(id))], [shadows, chosen]); // what is chosen can always be taken hold of, even behind something
   const rectFor = useCallback((id: string): Rect | null => { const item = itemOf(edits, id); return rects.get(id) ?? (item ? itemRect(item, view) : null); }, [edits, rects, view]);
 
   const fit = useCallback((size = area, whole_ = whole) => {
@@ -370,10 +374,11 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
       if (!list.length) return;
       const x = Math.min(...list.map((rect) => rect.x));
       const y = Math.min(...list.map((rect) => rect.y));
-      const rect = { x, y, w: Math.max(...list.map((item) => item.x + item.w)) - x, h: Math.max(...list.map((item) => item.y + item.h)) - y, near: 0, far: 0 };
+      const rect = { x, y, w: Math.max(...list.map((item) => item.x + item.w)) - x, h: Math.max(...list.map((item) => item.y + item.h)) - y, near: Math.min(...list.map((item) => item.near)), far: Math.max(...list.map((item) => item.far)) };
       // Alt leaves the first one where it is and drags out a copy.
       const made = event.altKey ? repeat(edits, drawing, ids, view, 1, 0, 0) : null;
-      setDrag({ kind: 'move', from, base: made?.edits ?? edits, rect, others: others(made ? [] : ids), ids: made?.ids ?? ids, started: false, copy: Boolean(made) });
+      const rest = others(made ? [] : ids);
+      setDrag({ kind: 'move', from, base: made?.edits ?? edits, rect, others: rest, places: twinSpots(boxIn(rect), rest.map(boxIn), [0, 1]).filter(([a, b]) => Math.hypot(a, b) > 0.5), ids: made?.ids ?? ids, started: false, copy: Boolean(made) });
     } else if (event.pointerType === 'mouse') setDrag({ kind: 'box', from, to: from, keep: event.shiftKey ? chosen : [] });
     else setDrag({ kind: 'pan', at: [event.clientX, event.clientY], look, moved: false });
   };
@@ -435,9 +440,14 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
     if (drag.kind === 'move') {
       if (event.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
       const r = drag.rect;
+      // Close to where its twin says it belongs, it goes right in, in depth too.
+      const place = free ? undefined : drag.places.map((one) => ({ one, off: Math.hypot(one[0] - dx, one[1] - dy) })).sort((a, b) => a.off - b.off)[0];
+      const home = place && place.off < 28 * k ? place.one : null;
+      setTwin(place ? { x: r.x + place.one[0], y: r.y + place.one[1], w: r.w, h: r.h, on: Boolean(home) } : null);
+      if (home) { setGuides([]); onChange(shift(drag.base, drag.ids, view, ...home), false); return; }
       // Going straight across or up is what people mean most of the time, so a small drift the other way is ignored.
-      const sx = !free && Math.abs(dx) < 6 * k && Math.abs(dy) > Math.abs(dx) ? { by: -dx, to: undefined } : snap([r.x + dx, r.x + r.w + dx, r.x + r.w / 2 + dx], stopsX, free);
-      const sy = !free && Math.abs(dy) < 6 * k && Math.abs(dx) > Math.abs(dy) ? { by: -dy, to: undefined } : snap([r.y + dy, r.y + r.h + dy, r.y + r.h / 2 + dy], stopsY, free);
+      const sx = !free && Math.abs(dx) < Math.max(6 * k, Math.abs(dy) * 0.08) && Math.abs(dy) > Math.abs(dx) ? { by: -dx, to: undefined } : snap([r.x + dx, r.x + r.w + dx, r.x + r.w / 2 + dx], stopsX, free);
+      const sy = !free && Math.abs(dy) < Math.max(6 * k, Math.abs(dx) * 0.08) && Math.abs(dx) > Math.abs(dy) ? { by: -dy, to: undefined } : snap([r.y + dy, r.y + r.h + dy, r.y + r.h / 2 + dy], stopsY, free);
       const still = event.shiftKey;
       setGuides([...(sx.to !== undefined && !(still && dx === 0) ? [{ x: sx.to }] : []), ...(sy.to !== undefined && !(still && dy === 0) ? [{ y: sy.to }] : [])]);
       onChange(shift(drag.base, drag.ids, view, still && dx === 0 ? 0 : dx + sx.by, still && dy === 0 ? 0 : dy + sy.by), false);
@@ -529,8 +539,18 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
       const small = Math.hypot(x1 - x0, y1 - y0) < 4 * k;
       setChosen(small ? drag.keep : [...new Set([...drag.keep, ...[...rects, ...cuts.map((item): [string, Rect] => [item.id, itemRect(item, view)])].filter(([, r]) => (drag.to[0] < drag.from[0] ? r.x <= x1 && r.x + r.w >= x0 && r.y <= y1 && r.y + r.h >= y0 : r.x >= x0 && r.x + r.w <= x1 && r.y >= y0 && r.y + r.h <= y1)).map(([id]) => id).filter((id) => !locked.includes(id))])]);
     }
+    // Tapped again on the same spot, it lets go of this piece and takes the one behind it.
+    if (drag?.kind === 'move' && !drag.started && event.type === 'pointerup' && !event.shiftKey && chosen.length === 1) {
+      const under = new Set(document.elementsFromPoint(event.clientX, event.clientY).map((one) => one.getAttribute('data-part')));
+      const stack = [...new Set([...cuts.map((item) => item.id), ...shadows.map(({ id }) => id).reverse()])].filter((id) => under.has(id) && !locked.includes(id));
+      const now = event.timeStamp;
+      const again = tapped.current && Math.hypot(tapped.current.x - event.clientX, tapped.current.y - event.clientY) < 8;
+      if (!again && stack.length) { if (stack[0] !== chosen[0]) setChosen([stack[0]]); } else if (again && now - tapped.current!.t > 380 && stack.length > 1) setChosen([stack[(stack.indexOf(chosen[0]) + 1) % stack.length]]);
+      tapped.current = { x: event.clientX, y: event.clientY, t: now };
+    }
     setDrag(null);
     setGuides([]);
+    setTwin(null);
   };
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- another tool or side starts clean
@@ -612,12 +632,13 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
             <g transform={`translate(${area[0] / 2 - look.x / k} ${area[1] / 2 + look.y / k}) scale(${1 / k})`}>
               {art.map((item, index) => (item.k === 'poly' ? <path key={index} d={`M${item.pts.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L')}${item.open ? '' : 'Z'}`} fill={item.fill ?? 'none'} stroke={item.stroke} strokeWidth="1.1" vectorEffect="non-scaling-stroke" strokeLinejoin="round" /> : null))}
               {cuts.map((item) => <path key={item.id} d={outlineIn(item, view)} className="draw-cut" vectorEffect="non-scaling-stroke" />)}
-              {shadows.map(({ id, d }, index) => <path key={index} d={d} data-part={id} fillRule="evenodd" className={chosen.includes(id) ? 'draw-hit is-chosen' : pointed === id ? 'draw-hit is-pointed' : 'draw-hit'} vectorEffect="non-scaling-stroke" />)}
+              {reach.map(({ id, d }, index) => <path key={index} d={d} data-part={id} fillRule="evenodd" className={chosen.includes(id) ? 'draw-hit is-chosen' : pointed === id ? 'draw-hit is-pointed' : 'draw-hit'} vectorEffect="non-scaling-stroke" />)}
               {cuts.map((item) => <path key={item.id} d={outlineIn(item, view)} data-part={item.id} className={chosen.includes(item.id) ? 'draw-hit is-chosen' : pointed === item.id ? 'draw-hit is-pointed' : 'draw-hit'} vectorEffect="non-scaling-stroke" />)}
             </g>
             {lines_.map(([id, one]) => <line key={id} className="draw-ruler" {...(one.way === 'x' ? { x1: X(one.at), x2: X(one.at), y1: 0, y2: area[1] } : { x1: 0, x2: area[0], y1: Y(one.at), y2: Y(one.at) })} />)}
             {Object.entries(edits.more?.dims ?? {}).filter(([, one]) => one.view === view).map(([id, one]) => <g key={id} className="draw-dim">{dimArt(one, ([x, y]) => [X(x), Y(y)], 13, say).map((part_, i) => (part_.k === 'poly' ? <path key={i} data-dim={id} d={`M${part_.pts.map((p) => p.join(' ')).join('L')}`} /> : part_.k === 'text' ? <text key={i} data-dim={id} x={part_.x} y={part_.y} transform={part_.turn ? `rotate(-90 ${part_.x} ${part_.y})` : undefined}>{part_.s}</text> : null))}</g>)}
             {working && working.view === view && canShape(working) && can === 'change' && <Nodes item={working} node={node} X={X} Y={Y} />}
+            {twin && <rect className={twin.on ? 'draw-ghost is-on' : 'draw-ghost'} x={X(twin.x)} y={Y(twin.y + twin.h)} width={twin.w / k} height={twin.h / k} />}
             {guides.map((guide, index) => <line key={index} className="draw-guide" {...(guide.x !== undefined ? { x1: X(guide.x), x2: X(guide.x), y1: 0, y2: area[1] } : { x1: 0, x2: area[0], y1: Y(guide.y!), y2: Y(guide.y!) })} />)}
             {widest && view === 'front' && !chosen.length && <g className="draw-widest"><circle cx={X(widest.x)} cy={Y(widest.y)} r={widest.d / 2 / k} /><text x={X(widest.x)} y={Y(widest.y) + 5}>{widest.d}</text></g>}
             {gaps && oneRect && (

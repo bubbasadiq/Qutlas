@@ -170,7 +170,7 @@ export function commands(kit: Kit): Command[] {
       if (!kit.shaping && one && (flat || bars.length === 1 || forms[0]?.form === 'path')) add('Do', 'shape', flat ? 'Work on its edge' : 'Bend it by hand', 'E E', { run: () => { kit.go('Edit'); if (item) { kit.setView(item.view); kit.shape(one); } else { const made = flat ? ownShape(edits, drawing, one) : (() => { const bar = asItem(part!); return bar ? swap(edits, one, bar) : { edits, ids: [] }; })(); if (made.ids[0]) { kit.change(made.edits, 'Opened its edge'); kit.choose(made.ids); const now = itemOf(made.edits, made.ids[0])!; kit.setView(now.view); kit.shape(made.ids[0]); } } } });
       add('Do', 'copy', 'Copy', 'Ctrl C', { run: () => kit.act('copy') });
       add('Do', 'cut', 'Cut', 'Ctrl X', { run: () => kit.act('cut') });
-      add('Do', 'double', 'Copy beside it', 'Ctrl D', { run: () => take(repeat(edits, drawing, ids, view, 1, 40, view === 'top' ? 40 : 0), 'Copied it') });
+      add('Do', 'double', 'Copy beside it', 'Ctrl D', { run: () => { take(repeat(edits, drawing, ids, view, 1, 40, view === 'top' ? 40 : 0), 'Copied it'); if (kit.tab === '3D') kit.act('move3'); } });
       add('Do', 'mirror', 'Mirror', 'D M', { run: () => take(mirror(edits, drawing, ids, view), 'Mirrored it') });
       add('Do', 'repeat', 'Repeat in a row', 'D R', { also: 'array pattern', text: { label: 'How many, and how far apart', start: '4 every 100', go: (words) => { const [, n, every] = /(\d+)\D+([\d.]+)/.exec(words) ?? []; if (n) carryOut(kit, { do: 'copy', count: Math.min(100, Number(n)), every: Number(every) * units[unit].mm, way: 'across' }); } } });
       add('Do', 'repeat-up', 'Repeat going up', 'D U', { text: { label: 'How many, and how far apart', start: '4 every 100', go: (words) => { const [, n, every] = /(\d+)\D+([\d.]+)/.exec(words) ?? []; if (n) carryOut(kit, { do: 'copy', count: Math.min(100, Number(n)), every: Number(every) * units[unit].mm, way: 'up' }); } } });
@@ -378,11 +378,11 @@ function plateAt(kit: Kit, w: number, h: number) {
 const shortLists = {
   node: ['node-round', 'node-cut', 'node-sharp', 'node-drop', 'line-drop', 'smooth', 'straight', 'shape-done'],
   edge: ['edge-curve', 'edge-straight', 'edge-flip', 'edge-point', 'edge-tabs', 'smooth', 'straight', 'shape-done'],
-  bar: ['rename', 'shape', 'bend', 'arch', 'split', 'extend', 'section', 'cap', 'plate', 'hole', 'sleeve', 'finish', 'made', 'double', 'group', 'hide', 'remove'],
-  flat: ['rename', 'shape', 'round-all', 'hole', 'slot', 'edge-holes', 'fold', 'edge-up', 'solid', 'finish', 'made', 'double', 'mirror', 'hide', 'remove'],
+  bar: ['rename', 'shape', 'bend', 'arch', 'split', 'extend', 'section', 'cap', 'plate', 'hole', 'sleeve', 'finish', 'made', 'double', 'to-front', 'to-back', 'group', 'hide', 'remove'],
+  flat: ['rename', 'shape', 'round-all', 'hole', 'slot', 'edge-holes', 'fold', 'edge-up', 'solid', 'finish', 'made', 'double', 'mirror', 'to-front', 'to-back', 'hide', 'remove'],
   hole: ['rename', 'hole-kind', 'double', 'around', 'repeat', 'mirror', 'remove'],
-  form: ['rename', 'shape', 'section', 'finish', 'made', 'double', 'mirror', 'hide', 'remove'],
-  many: ['fix', 'gusset', 'brace', 'infill', 'round-corner', 'group', 'ungroup', 'rename', 'op-cut', 'op-add', 'op-keep', 'tie', 'join', 'even', 'mirror', 'finish', 'made', 'hide', 'only', 'remove'],
+  form: ['rename', 'shape', 'section', 'finish', 'made', 'double', 'mirror', 'to-front', 'to-back', 'hide', 'remove'],
+  many: ['fix', 'gusset', 'brace', 'infill', 'round-corner', 'group', 'ungroup', 'rename', 'op-cut', 'op-add', 'op-keep', 'tie', 'join', 'even', 'mirror', 'to-front', 'to-back', 'finish', 'made', 'hide', 'only', 'remove'],
   none: ['paste', 'bar', 'plate', 'hole', 'mine', 'finish', 'colour', 'all', 'show', 'unlock', 'guide-x', 'guide-y', 'comment', 'fit'],
 };
 export function shortList(kit: Kit, all: Command[]): Command[] {
