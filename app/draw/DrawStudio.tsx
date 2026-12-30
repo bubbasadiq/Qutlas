@@ -45,7 +45,7 @@ import { kitEdits, kits, sayVar, type Kit as Ready } from '../lib/draw/kits';
 import { packOf } from '../lib/draw/pack';
 import HoleEditor from './HoleEditor';
 import Icon from './Icon';
-import Inspect, { Finishing } from './Inspect';
+import Inspect, { Finishing, Quick } from './Inspect';
 import { Live } from './live';
 import Program from './Program';
 import { canProgram } from '../lib/draw/program';
@@ -920,6 +920,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
               {in3d && <div className="draw-dock">
                 {free && can === 'change' && !load && !slice && !apart && !hand && <FreeBar item={free} rib={rib} pull={pull} placing={placing} sizes={narrow || !right} onRib={holdRib} onChange={changeRibs} onPull={holdPull} onPulls={changePulls} onPlacing={place} />}
                 {block && can === 'change' && !load && !slice && !apart && !hand && <BlockBar sizes={narrow || !right} item={block} spot={spot6?.id === block.id ? spot6 : null} bit={bit} onBit={(to) => setBitId(to)} onChange={changeBlock} />}
+                {narrow && here.length > 0 && can === 'change' && !free && !block && !load && !slice && !apart && <div className="draw-options is-quick"><Quick drawing={drawing} edits={spec.edits ?? {}} ids={here} view={turned ? view : 'front'} onChange={(edits) => setEdits(edits)} setChosen={pick} onJoin={() => openJoint()} onAsk={(id) => { const one = commands(kit).find((each) => each.id === id); if (one) run(one); }} /></div>}
                 {slice && <div className="draw-options"><div className="draw-knife"><div className="draw-switch" role="group" aria-label="Cut from">{(['Side', 'Top', 'Front'] as const).map((words, axis) => <button key={words} type="button" aria-pressed={slice.axis === axis} onClick={() => setSlice({ ...slice, axis: axis as Slice['axis'] })}>{words}</button>)}</div><input type="range" min="2" max="100" value={Math.round(slice.at * 100)} aria-label="How far through" onChange={(event) => setSlice({ ...slice, at: Number(event.target.value) / 100 })} /></div></div>}
                 <div className="draw-tools" role="toolbar" aria-label="Tools">
                   {can === 'change' && !folded && <>{([['move', 'Move', 'T M'], ['turn', 'Turn', 'T R'], ['stretch', 'Stretch', 'T S']] as [HandMode, string, string][]).map(([how, words, key]) => <button key={how} type="button" disabled={!here.length} aria-pressed={here.length > 0 && how3 === how} aria-label={words} data-tip={here.length ? `${words}, ${key}` : `Choose a piece to ${words.toLowerCase()} it`} onClick={() => setHand(hand === how ? null : how)}><Icon name={how} /><span>{words}</span></button>)}<i aria-hidden="true" /></>}
