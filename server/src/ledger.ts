@@ -9,7 +9,7 @@ type Value = string | number | null;
 type Row = Record<string, Value>;
 export type Store = { all: (query: string, ...values: Value[]) => Row[]; atomic: <T>(work: () => T) => T; wake: (at: number) => void };
 export type NewOrder = { customer: Customer; delivery: string; total: number; summary: string; cost: string; paying: boolean; print: string; lines: string }; // lines: the cut list itself, for the part record
-export type Request_ = { reference: string; kind: string; subject: string; replyTo: string; name: string; text: string; files: string[]; parcel: string; lines?: string; cost?: string }; // cost: our guide price, for us only
+export type Request_ = { reference: string; kind: string; subject: string; replyTo: string; name: string; text: string; files: string[]; parcel: string; lines?: string; cost?: string; about?: string; hello?: string }; // cost: our guide price, for us only. about, hello: what the customer's email says
 export type Listed = { ref: string; at: number; kind: 'order' | 'request'; state: string; name: string; phone: string; email: string; total: number; subject: string; done: number };
 export type Whole = Listed & { address: string; notes: string; summary: string; cost: string; paid: number; files: string[]; parcel: string; lines?: string };
 
@@ -22,10 +22,10 @@ const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const whatsapp = (env: Env) => `Questions? Reply to this email${env.WHATSAPP_NUMBER ? ` or message us on WhatsApp at +${env.WHATSAPP_NUMBER.replace(/\D/g, '')}` : ''}.`;
 const hash = async (text: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 
-const receipts: Record<string, (reference: string, name: string) => { subject: string; text: string }> = {
-  project: (reference, name) => ({
+const receipts: Record<string, (reference: string, name: string, about: string) => { subject: string; text: string }> = {
+  project: (reference, name, about) => ({
     subject: `We have your request ${reference}`,
-    text: `Hello${name ? ` ${name}` : ''},\n\nWe have your request ${reference}. We will review it and reply with a price and delivery date within one working day. If we need anything else, we will ask.`,
+    text: `Hello${name ? ` ${name}` : ''},\n\nYour request has reached us and we are working on it.\n\n${about ? `${about}\n` : ''}Reference: ${reference}\n\nWe will reply with a price and delivery date within one working day. If we need anything else, we will ask.`,
   }),
   lab: (reference, name) => ({
     subject: `Qutters Lab: we have your details (${reference})`,
@@ -119,7 +119,7 @@ export class Ledger {
       if (this.store.all('SELECT 1 FROM requests WHERE ref = ?', one.reference).length) return;
       this.store.all('INSERT INTO requests VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)', one.reference, this.clock(), one.kind, one.subject, one.replyTo, one.name, one.text, JSON.stringify(one.files), one.parcel, one.lines ?? '', one.cost ?? '');
       this.queue(1, `ask-${one.reference}`, { to: this.ops, replyTo: one.replyTo || undefined, subject: one.subject, text: one.text }, one.files.length ? one.parcel : '');
-      if (one.replyTo) { const { subject, text } = receipts[one.kind](one.reference, one.name); this.queue(2, `had-${one.reference}`, { to: one.replyTo, replyTo: this.ops, subject, text: `${text}\n\n${whatsapp(this.env)}\n\nQutlas` }); }
+      if (one.replyTo) { const { subject, text } = receipts[one.kind](one.reference, one.hello ?? '', one.about ?? ''); this.queue(2, `had-${one.reference}`, { to: one.replyTo, replyTo: this.ops, subject, text: `${text}\n\n${whatsapp(this.env)}\n\nQutlas` }); }
     });
   }
 
