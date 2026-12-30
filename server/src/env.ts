@@ -1,4 +1,5 @@
 import type { Ledger } from './ledger.ts';
+import { dressed, fromWords, type Look } from './letter.ts';
 import type { Parts } from './parts.ts';
 
 type Limit = { limit: (options: { key: string }) => Promise<{ success: boolean }> };
@@ -35,12 +36,14 @@ export type Answer = { done: unknown } | { no: string; status: number };
 export async function answer(work: () => unknown): Promise<Answer> { try { return { done: await work() }; } catch (error) { if (error instanceof Problem) return { no: error.message, status: error.status }; throw error; } }
 export const recordOf = (env: Env) => new Proxy({}, { get: (_, name) => async (...args: unknown[]) => { const said = await env.RECORD.get(env.RECORD.idFromName('parts')).call(String(name), args); if ('no' in said) throw new Problem(said.status, said.no); return said.done; } }) as Record_;
 
-export type Mail = { to: string; subject: string; text: string; replyTo?: string };
+export type Mail = { to: string; subject: string; text: string; replyTo?: string; look?: Look }; // look: the same words, laid out
 export type Sent = { status: number; name: string; used: number | null }; // used: emails sent today, when the mail service says
 
 export async function sendMail(env: Env, key: string, mail: Mail, attachments: { filename: string; content: string }[] = []): Promise<Sent> {
   if (!env.RESEND_API_KEY || !env.FROM_EMAIL) return { status: 0, name: 'not set up', used: null };
-  const head = JSON.stringify({ from: env.FROM_EMAIL, to: [mail.to], subject: mail.subject, text: mail.text, reply_to: mail.replyTo });
+  const html = dressed(mail.look ?? fromWords(mail.subject, mail.text));
+  // Mail apps cut a very long one short, so that one goes as plain text.
+  const head = JSON.stringify({ from: env.FROM_EMAIL, to: [mail.to], subject: mail.subject, text: mail.text, html: html.length < 95000 ? html : undefined, reply_to: mail.replyTo });
   // Files are joined on in pieces, because turning 20MB into JSON in one go is slow.
   const body = attachments.length ? new Blob([head.slice(0, -1), ',"attachments":[', ...attachments.flatMap((one, i) => [`${i ? ',' : ''}{"filename":${JSON.stringify(one.filename)},"content":"`, one.content, '"}']), ']}']) : head;
   // The key stops a retry after a dropped line from sending the same email twice.

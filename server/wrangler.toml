@@ -5,6 +5,10 @@ compatibility_flags = ["nodejs_compat"]
 workers_dev = false
 routes = [{ pattern = "api.qutlas.com", custom_domain = true }]
 
+# The pictures in our emails, at api.qutlas.com/mail/
+[assets]
+directory = "./mail"
+
 [vars]
 OPS_EMAIL = "hello@qutlas.com"
 FROM_EMAIL = "Qutlas <orders@qutlas.com>"

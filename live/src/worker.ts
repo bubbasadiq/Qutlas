@@ -1,5 +1,6 @@
 // Accounts, saved drawings and drawing together. Each person and each drawing has a small store of its own,
 // so a busy drawing never slows another, and there is no one database for everything to wait on.
+import { dressed, inWords } from '../../server/src/letter.ts';
 import type { Patch } from '../../app/lib/draw/flat.ts';
 import { words, type Env } from './shared.ts';
 
@@ -18,7 +19,8 @@ async function mail(env: Env, to: string, code: string) {
   // The mail service takes a few a second. A class signing in together waits its turn.
   for (let turn = 0; turn < 16; turn += 1) {
     if (turn) await new Promise((done) => setTimeout(done, Math.min(4000, 400 * 1.6 ** turn) * (0.6 + Math.random() * 0.8)));
-    const sent = await fetch(env.MAIL_URL || 'https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: env.FROM_EMAIL, to: [to], subject: `${code} is your Qutlas code`, text: `${code}\n\nType it on the Qutlas page to sign in. It works once, for 10 minutes.\n\nIf you did not ask for it, ignore this email.` }) }).catch(() => null);
+    const look = { title: 'Your sign-in code.', code, say: ['Type it on the Qutlas page to sign in. It works once, for 10 minutes.', 'If you did not ask for it, ignore this email.'] };
+    const sent = await fetch(env.MAIL_URL || 'https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: env.FROM_EMAIL, to: [to], subject: `${code} is your Qutlas code`, text: inWords(look), html: dressed(look) }) }).catch(() => null);
     if (sent?.ok) return;
     if (sent && sent.status !== 429 && sent.status < 500) break;
   }

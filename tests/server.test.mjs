@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -232,20 +232,30 @@ test('forms arrive with their files attached and the customer gets a receipt', a
 
 test('the customer is told their request arrived, and what it was', async () => {
   const it = world();
-  const fields = { Request: 'Workbench to make', Name: 'Ada Obi', Notes: 'secret note', 'Open the drawing': 'https://qutlas.com/draw/#m=own&w=1200' };
+  const fields = { Request: 'Own design to make', Drawing: 'Workbench', Name: 'Ada Obi', Notes: 'secret note', 'Open the drawing': 'https://qutlas.com/draw/#m=own&w=1200' };
   assert.equal((await form(it, [new File(['%PDF'], 'bench.pdf')], { fields: JSON.stringify(fields) })).status, 200);
   await it.settle();
   const mail = it.mails.find((one) => one.to[0] === 'ada@example.com');
   assert.equal(mail.subject, 'We have your request QT-261215-WXYZ');
-  for (const words of ['Hello Ada Obi,', 'has reached us and we are working on it', 'Request: Workbench to make', 'Files received: 1', 'Your drawing: https://qutlas.com/draw/#m=own&w=1200']) assert.ok(mail.text.includes(words), words);
-  assert.ok(!mail.text.includes('secret note'));
+  for (const words of ['Hello Ada Obi,', 'has reached us and we are working on it', 'Request: Workbench', 'Files: 1', 'Open your drawing:\nhttps://qutlas.com/draw/#m=own&w=1200']) assert.ok(mail.text.includes(words), words);
+  assert.ok(!mail.text.includes('secret note') && !mail.html.includes('secret note'));
+  for (const words of ['mail/header-1.jpg', 'mail/footer-1.jpg', 'We have your request.', 'href="https://qutlas.com/draw/#m=own&amp;w=1200"']) assert.ok(mail.html.includes(words), words);
+  for (const name of mail.html.match(/mail\/[\w-]+\.jpg/g)) assert.ok(existsSync(new URL(`../server/mail/${name}`, import.meta.url)), name);
+  const ours = it.mails.find((one) => one.to[0] === 'ops@qutlas.com');
+  assert.ok(ours.html.includes('secret note') && ours.html.includes('header-1.jpg'));
+});
+test('what a customer types cannot change how an email is built', async () => {
+  const it = world();
+  await form(it, [], { fields: JSON.stringify({ Name: 'Ada', Notes: '<img src=x onerror=alert(1)></td>' }) });
+  await it.settle();
+  for (const mail of it.mails) assert.ok(!mail.html.includes('<img src=x') && !mail.html.includes('undefined'));
 });
 test('the confirmation cannot be used to send somebody else a message', async () => {
   const it = world();
   const bad = { Request: 'Win now at www.evil.example', Name: 'Click https://evil.example', 'Open the drawing': 'https://evil.example/draw/' };
   await form(it, [], { fields: JSON.stringify(bad) });
   await it.settle();
-  assert.doesNotMatch(it.mails.find((one) => one.to[0] === 'ada@example.com').text, /evil|Click|Win/);
+  assert.doesNotMatch(it.mails.find((one) => one.to[0] === 'ada@example.com').html, /evil|Click|Win/);
   assert.equal(it.book.one('QT-261215-WXYZ').name, bad.Name, 'the team still sees what was typed');
 });
 test('our test address gets its answer, and a page we do not know is not taken in', async () => {

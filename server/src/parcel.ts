@@ -53,13 +53,13 @@ export async function takeIn(shelf: Shelf, env: Env, request: Request): Promise<
   // The customer's email goes to whatever address was typed, so nothing written freely in the form is repeated in it.
   const said = (key: string) => fields.find(([one]) => one === key)?.[1] ?? '';
   const plain = (words: string) => (/^[\p{L}\p{M}\d ,.'’()&-]{1,80}$/u.test(words.trim()) && !/\.\p{L}/u.test(words) ? words.trim() : '');
-  const link = said('Open the drawing');
-  const about = [
-    plain(said('Request')) && `Request: ${plain(said('Request'))}`,
-    files.length && `Files received: ${files.length}`,
-    /^https:\/\/qutlas\.com\/draw\/[^\s]{0,1500}$/.test(link) && `Your drawing: ${link}`,
-  ].filter(Boolean).join('\n');
-  await bookOf(env).addRequest({ reference, kind, subject, replyTo, about, hello: plain(said('Name')), name: said('Name'), text, files: files.map((file) => file.name.slice(0, 120)), parcel: files.length ? shelf.id : '', lines: lines ? JSON.stringify(lines) : '', cost: lines ? guideFor(lines) : '' });
+  const open = said('Open the drawing');
+  const link = /^https:\/\/qutlas\.(com|bubbasadiq\.workers\.dev)\/draw\/[^\s]{0,1500}$/.test(open) ? open : '';
+  const what = plain(said('Drawing')) || plain(said('Request'));
+  const about: [string, string][] = [];
+  if (what) about.push(['Request', what]);
+  if (files.length) about.push(['Files', String(files.length)]);
+  await bookOf(env).addRequest({ reference, kind, subject, replyTo, about, link, hello: plain(said('Name')), name: said('Name'), text, files: files.map((file) => file.name.slice(0, 120)), parcel: files.length ? shelf.id : '', lines: lines ? JSON.stringify(lines) : '', cost: lines ? guideFor(lines) : '' });
   return json({ ok: true, reference });
 }
 
