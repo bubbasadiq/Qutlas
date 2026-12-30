@@ -160,6 +160,8 @@ export async function handle(request: Request, env: Env): Promise<Response> {
     if (request.method === 'POST' && url.pathname === '/api/steel/orders') return withCors(await createSteelOrder(request, env), cors);
     const status = url.pathname.match(/^\/api\/steel\/orders\/([^/]+)\/payment$/);
     if (request.method === 'GET' && status) return withCors(await paymentStatus(env, decodeURIComponent(status[1])), cors);
+    // A page we do not know could never read our answer, so its request is not taken in and then called a failure.
+    if (request.method === 'POST' && url.pathname === '/api/forms' && request.headers.get('Origin') && !Object.keys(cors).length) throw new Problem(403, 'Please send this from qutlas.com.');
     if (request.method === 'POST' && url.pathname === '/api/forms') return withCors(await submitForm(request, env), cors);
     const recorded = await recordRoute(request, env, url, Object.keys(cors).length > 0);
     if (recorded) return withCors(recorded, cors);

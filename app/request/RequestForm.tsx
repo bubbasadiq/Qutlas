@@ -31,6 +31,7 @@ export default function RequestForm({ route, problem, fields, files, lines, comp
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<{ reference: string; filesLeft: boolean } | null>(null);
+  const last = useRef({ same: '', reference: '' });
   const top = useRef<HTMLDivElement>(null);
   const set = (key: keyof typeof person) => (event: { target: { value: string } }) => setPerson({ ...person, [key]: event.target.value });
 
@@ -42,7 +43,10 @@ export default function RequestForm({ route, problem, fields, files, lines, comp
     if (person.phone.replace(/\D/g, '').length < 10) return setError('Check your phone number.');
     setError('');
     setBusy(true);
-    const reference = makeReference(route.prefix);
+    // Pressing again with nothing changed is the same request, not a second one.
+    const same = JSON.stringify([person, fields, files.map((file) => [file.name, file.size])]);
+    if (last.current.same !== same) last.current = { same, reference: makeReference(route.prefix) };
+    const { reference } = last.current;
     const attach = files.reduce((sum, file) => sum + file.size, 0) <= maxAttachmentBytes;
     try {
       await sendEmailForm({
@@ -79,6 +83,7 @@ export default function RequestForm({ route, problem, fields, files, lines, comp
       <div className="ask-done" ref={top} role="status">
         <h2>{route.done}</h2>
         <p>{route.next}</p>
+        <p>We are emailing a confirmation to {person.email.trim()}.</p>
         {sent.filesLeft && <p><strong>Your files were too large to send here.</strong> Reply to our email with them attached.</p>}
         <p>Reference {sent.reference}</p>
         <Link className="secondary-button" href="/">Back to the homepage</Link>

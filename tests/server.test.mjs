@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -227,6 +228,35 @@ test('forms arrive with their files attached and the customer gets a receipt', a
   assert.equal(Buffer.from(it.mails[0].attachments[0].content, 'base64').toString(), '%PDF-1.4 gate');
   assert.ok(Buffer.from(it.mails[0].attachments[1].content, 'base64').equals(Buffer.from(big)));
   assert.match(it.mails[1].text, /within one working day/);
+});
+
+test('the customer is told their request arrived, and what it was', async () => {
+  const it = world();
+  const fields = { Request: 'Workbench to make', Name: 'Ada Obi', Notes: 'secret note', 'Open the drawing': 'https://qutlas.com/draw/#m=own&w=1200' };
+  assert.equal((await form(it, [new File(['%PDF'], 'bench.pdf')], { fields: JSON.stringify(fields) })).status, 200);
+  await it.settle();
+  const mail = it.mails.find((one) => one.to[0] === 'ada@example.com');
+  assert.equal(mail.subject, 'We have your request QT-261215-WXYZ');
+  for (const words of ['Hello Ada Obi,', 'has reached us and we are working on it', 'Request: Workbench to make', 'Files received: 1', 'Your drawing: https://qutlas.com/draw/#m=own&w=1200']) assert.ok(mail.text.includes(words), words);
+  assert.ok(!mail.text.includes('secret note'));
+});
+test('the confirmation cannot be used to send somebody else a message', async () => {
+  const it = world();
+  const bad = { Request: 'Win now at www.evil.example', Name: 'Click https://evil.example', 'Open the drawing': 'https://evil.example/draw/' };
+  await form(it, [], { fields: JSON.stringify(bad) });
+  await it.settle();
+  assert.doesNotMatch(it.mails.find((one) => one.to[0] === 'ada@example.com').text, /evil|Click|Win/);
+  assert.equal(it.book.one('QT-261215-WXYZ').name, bad.Name, 'the team still sees what was typed');
+});
+test('our test address gets its answer, and a page we do not know is not taken in', async () => {
+  const ours = 'https://qutlas.bubbasadiq.workers.dev';
+  const it = world({ ALLOWED_ORIGINS: readFileSync(new URL('../server/wrangler.toml', import.meta.url), 'utf8').match(/ALLOWED_ORIGINS = "(.+)"/)[1] });
+  const from = (Origin, reference) => { const body = new FormData(); for (const [key, value] of Object.entries({ kind: 'project', reference, subject: 'x', replyTo: 'ada@example.com', fields: '{"Name":"Ada"}' })) body.set(key, value); return handle(new Request('https://api.qutlas.com/api/forms', { method: 'POST', headers: { Origin }, body }), it.env); };
+  const good = await from(ours, 'QD-261230-AAAAAA');
+  assert.equal(good.status, 200);
+  assert.equal(good.headers.get('Access-Control-Allow-Origin'), ours);
+  assert.equal((await from('https://evil.example', 'QD-261230-BBBBBB')).status, 403);
+  assert.equal(it.book.one('QD-261230-BBBBBB'), null);
 });
 
 test('what never became an order is deleted after two years, and paid orders stay', async () => {

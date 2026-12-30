@@ -11,7 +11,8 @@ FROM_EMAIL = "Qutlas <orders@qutlas.com>"
 # What the email plan allows in a day. Resend free is 100. On a paid plan make it "0", no limit.
 MAIL_A_DAY = "100"
 SITE_URL = "https://qutlas.com"
-ALLOWED_ORIGINS = "https://qutlas.com,https://www.qutlas.com"
+# The last one is our own test address.
+ALLOWED_ORIGINS = "https://qutlas.com,https://www.qutlas.com,https://qutlas.bubbasadiq.workers.dev"
 ANTHROPIC_MODEL = "claude-sonnet-5-5"
 
 # Secrets, set by the deploy workflow from GitHub secrets (never written here):

@@ -23,7 +23,9 @@ export async function sendEmailForm({ kind, reference, subject, replyTo, fields,
     body.set('fields', JSON.stringify(Object.fromEntries(Object.entries(fields).filter(([, value]) => value.trim()))));
     if (lines.length) body.set('lines', JSON.stringify(lines)); // the same list the team reads, as numbers
     files.forEach((file) => body.append('file', file, file.name));
-    const response = await fetch(`${apiUrl}/api/forms`, { method: 'POST', body }).catch(() => null);
+    // A line that drops may have dropped after it arrived. The same reference sent again is taken once, so it is safe to ask twice.
+    const post = () => fetch(`${apiUrl}/api/forms`, { method: 'POST', body }).catch(() => null);
+    const response = (await post()) ?? (await new Promise((done) => setTimeout(done, 1500)).then(post));
     const result = (await response?.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
     if (!response?.ok || !result?.ok) throw result?.error ? new Error(result.error) : failure();
     return;
