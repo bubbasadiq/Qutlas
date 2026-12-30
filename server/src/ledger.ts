@@ -3,13 +3,14 @@
 import { formatNaira } from '../../app/lib/steel-price.ts';
 import type { Customer } from '../../app/lib/steel-order.ts';
 import { makeReference } from '../../app/lib/reference.ts';
+import { inWords, type Look } from './letter.ts';
 import { sendMail, verifyPayment, type Env, type Mail, type Sent, type Verified } from './env.ts';
 
 type Value = string | number | null;
 type Row = Record<string, Value>;
 export type Store = { all: (query: string, ...values: Value[]) => Row[]; atomic: <T>(work: () => T) => T; wake: (at: number) => void };
 export type NewOrder = { customer: Customer; delivery: string; total: number; summary: string; cost: string; paying: boolean; print: string; lines: string }; // lines: the cut list itself, for the part record
-export type Request_ = { reference: string; kind: string; subject: string; replyTo: string; name: string; text: string; files: string[]; parcel: string; lines?: string; cost?: string; about?: string; hello?: string }; // cost: our guide price, for us only. about, hello: what the customer's email says
+export type Request_ = { reference: string; kind: string; subject: string; replyTo: string; name: string; text: string; files: string[]; parcel: string; lines?: string; cost?: string; about?: [string, string][]; hello?: string; link?: string }; // cost: our guide price, for us only. about, hello, link: what the customer's email says
 export type Listed = { ref: string; at: number; kind: 'order' | 'request'; state: string; name: string; phone: string; email: string; total: number; subject: string; done: number };
 export type Whole = Listed & { address: string; notes: string; summary: string; cost: string; paid: number; files: string[]; parcel: string; lines?: string };
 
@@ -22,14 +23,21 @@ const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const whatsapp = (env: Env) => `Questions? Reply to this email${env.WHATSAPP_NUMBER ? ` or message us on WhatsApp at +${env.WHATSAPP_NUMBER.replace(/\D/g, '')}` : ''}.`;
 const hash = async (text: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 
-const receipts: Record<string, (reference: string, name: string, about: string) => { subject: string; text: string }> = {
-  project: (reference, name, about) => ({
+const receipts: Record<string, (one: Request_) => { subject: string } & Look> = {
+  project: ({ reference, hello, about = [], link }) => ({
     subject: `We have your request ${reference}`,
-    text: `Hello${name ? ` ${name}` : ''},\n\nYour request has reached us and we are working on it.\n\n${about ? `${about}\n` : ''}Reference: ${reference}\n\nWe will reply with a price and delivery date within one working day. If we need anything else, we will ask.`,
+    title: 'We have your request.',
+    hello,
+    say: ['Your request has reached us and we are working on it.', 'We will reply with a price and delivery date within one working day. If we need anything else, we will ask.'],
+    rows: [...about, ['Reference', reference]],
+    button: link ? { words: 'Open your drawing', link } : undefined,
   }),
-  lab: (reference, name) => ({
+  lab: ({ reference, hello }) => ({
     subject: `Qutters Lab: we have your details (${reference})`,
-    text: `Hello${name ? ` ${name}` : ''},\n\nThank you for your interest in Qutters Lab. We have your details, reference ${reference}, and will be in touch.`,
+    title: 'We have your details.',
+    hello,
+    say: ['Thank you for your interest in Qutters Lab. We will be in touch.'],
+    rows: [['Reference', reference]],
   }),
 };
 export const kinds = Object.keys(receipts);
@@ -62,6 +70,9 @@ export class Ledger {
   // rank 0: about money. 1: a request to answer. 2: a receipt. key: the same email is never queued twice
   private queue(rank: number, key: string, mail: Mail, parcel = '') { this.store.all('INSERT OR IGNORE INTO mail VALUES (?, ?, ?, 0, ?, ?, NULL)', key, rank, this.clock(), JSON.stringify(mail), parcel); this.store.wake(this.clock()); }
 
+  // An email to a customer.
+  private write(rank: number, key: string, to: string, subject: string, look: Look) { const whole = { ...look, contact: whatsapp(this.env) }; this.queue(rank, key, { to, replyTo: this.ops, subject, text: inWords(whole), look: whole }); }
+
   addOrder(order: NewOrder): { reference: string; access: string } {
     const now = this.clock();
     // The same order sent again, by a double press or a dropped line, is the same order.
@@ -75,7 +86,7 @@ export class Ledger {
       this.store.all('INSERT INTO orders VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, \'\', 0, ?, 0, ?)', reference, now, order.paying ? 'waiting' : 'unpaid', customer.name, customer.phone, customer.email, order.delivery === 'abuja' ? customer.address : 'Collecting from the workshop', customer.notes, order.delivery, Math.round(order.total * 100), summary, order.cost, order.print, order.paying ? now + asks[0] : null, order.lines);
       if (!order.paying) {
         this.queue(0, `new-${reference}`, { to: this.ops, replyTo: customer.email, subject: `Not paid: steel order ${reference}, ${formatNaira(order.total)}`, text: this.tell(reference, 'Not paid. Confirm with the customer and send a payment link.') });
-        this.queue(2, `got-${reference}`, { to: customer.email, replyTo: this.ops, subject: `Your Qutlas steel order ${reference}`, text: `Hello ${customer.name},\n\nWe have your order ${reference}. We will call you on ${customer.phone} to confirm it and send you a payment link.\n\n${summary}\n\n${whatsapp(this.env)}\n\nQutlas` });
+        this.write(2, `got-${reference}`, customer.email, `Your Qutlas steel order ${reference}`, { title: 'We have your order.', hello: customer.name, say: [`We have your order ${reference}. We will call you on ${customer.phone} to confirm it and send you a payment link.`], more: summary });
       }
     });
     this.wake();
@@ -108,7 +119,7 @@ export class Ledger {
         return false;
       }
       this.queue(0, `paid-${reference}`, { to: this.ops, replyTo: String(row.email), subject: `PAID: steel order ${reference}, ${amount}`, text: this.tell(reference, 'Paystack has confirmed the full amount. You can buy the steel and book the machines.') });
-      if (emailPattern.test(String(row.email))) this.queue(1, `receipt-${reference}`, { to: String(row.email), replyTo: this.ops, subject: `Payment received for your Qutlas steel order ${reference}`, text: `Hello ${row.name},\n\nThank you. Your payment of ${amount} has cleared and your order is in the queue.\n\n${row.summary}\n\nWe will message you when it is ${row.delivery === 'abuja' ? 'on its way' : 'ready to collect'}.\n\n${whatsapp(this.env)}\n\nQutlas` });
+      if (emailPattern.test(String(row.email))) this.write(1, `receipt-${reference}`, String(row.email), `Payment received for your Qutlas steel order ${reference}`, { title: 'Payment received.', hello: String(row.name), say: [`Thank you. Your payment of ${amount} has cleared and your order is in the queue.`], more: String(row.summary), then: [`We will message you when it is ${row.delivery === 'abuja' ? 'on its way' : 'ready to collect'}.`] });
       return true;
     });
   }
@@ -119,7 +130,7 @@ export class Ledger {
       if (this.store.all('SELECT 1 FROM requests WHERE ref = ?', one.reference).length) return;
       this.store.all('INSERT INTO requests VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)', one.reference, this.clock(), one.kind, one.subject, one.replyTo, one.name, one.text, JSON.stringify(one.files), one.parcel, one.lines ?? '', one.cost ?? '');
       this.queue(1, `ask-${one.reference}`, { to: this.ops, replyTo: one.replyTo || undefined, subject: one.subject, text: one.text }, one.files.length ? one.parcel : '');
-      if (one.replyTo) { const { subject, text } = receipts[one.kind](one.reference, one.hello ?? '', one.about ?? ''); this.queue(2, `had-${one.reference}`, { to: one.replyTo, replyTo: this.ops, subject, text: `${text}\n\n${whatsapp(this.env)}\n\nQutlas` }); }
+      if (one.replyTo) { const { subject, ...look } = receipts[one.kind](one); this.write(2, `had-${one.reference}`, one.replyTo, subject, look); }
     });
   }
 
@@ -173,7 +184,7 @@ export class Ledger {
     const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, '0');
     this.set('codes', JSON.stringify([...recent, this.clock()]));
     this.set('code', JSON.stringify({ hash: await hash(code), at: this.clock(), tries: 0 }));
-    this.queue(0, `code-${this.clock()}`, { to: this.ops, subject: `${code} opens the Qutlas orders`, text: `${code}\n\nIt works once, for 10 minutes. If you did not ask for it, ignore this email and share it with no one.` });
+    this.queue(0, `code-${this.clock()}`, { to: this.ops, subject: `${code} opens the Qutlas orders`, text: `${code}\n\nIt works once, for 10 minutes. If you did not ask for it, ignore this email and share it with no one.`, look: { title: 'Open the orders.', code, say: ['It works once, for 10 minutes. If you did not ask for it, ignore this email and share it with no one.'] } });
     return true;
   }
   async ownerIn(code: string): Promise<string | null> {
@@ -210,9 +221,10 @@ export class Ledger {
   tellCustomer(what: 'begun' | 'made', reference: string, name: string, email: string, link: string) {
     if (!emailPattern.test(email)) return;
     const said = what === 'begun'
-      ? { subject: `We are making your parts (${reference})`, text: `Hello ${name},\n\nYour order ${reference} is with the workshop. You can follow each part here:\n${link}` }
-      : { subject: `Your parts are made and checked (${reference})`, text: `Hello ${name},\n\nEvery part of your order ${reference} has been measured and has passed. See what was checked, and keep the link for as long as you have the parts:\n${link}` };
-    this.queue(what === 'made' ? 1 : 2, `${what}-${reference}`, { to: email, replyTo: this.ops, subject: said.subject, text: `${said.text}\n\n${whatsapp(this.env)}\n\nQutlas` });
+      ? { subject: `We are making your parts (${reference})`, title: 'We are making your parts.', say: [`Your order ${reference} is with the workshop. You can follow each part as it is made.`], button: { words: 'Follow your parts', link } }
+      : { subject: `Your parts are made and checked (${reference})`, title: 'Your parts are made and checked.', say: [`Every part of your order ${reference} has been measured and has passed.`, 'Keep the link for as long as you have the parts.'], button: { words: 'See what was checked', link } };
+    const { subject, ...look } = said;
+    this.write(what === 'made' ? 1 : 2, `${what}-${reference}`, email, subject, { ...look, hello: name });
   }
   done(reference: string, yes: boolean) { for (const table of ['orders', 'requests']) this.store.all(`UPDATE ${table} SET done = ? WHERE ref = ?`, yes ? 1 : 0, reference); }
   state() {

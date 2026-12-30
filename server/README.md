@@ -39,6 +39,11 @@ Orders nobody has paid for send no email. They are on the orders page under Wait
 `MAIL_A_DAY` in `wrangler.toml` is what the Resend plan allows: 100 on the free one. The last 20 are held for payments, and whatever does
 not fit goes out after midnight UTC, which is 1am in Nigeria. On a paid plan make it `"0"`.
 
+## How emails look
+
+`src/letter.ts` dresses every email, to customers and to us, with one header and footer. The pictures are in `mail/mail/` and are served
+from `api.qutlas.com/mail/`. To change one, save it under a new name (`header-2.jpg`), since mail apps keep the old one.
+
 ## Set up (once)
 
 1. Cloudflare (free): create an account, then an API token from the "Edit Cloudflare Workers" template.
