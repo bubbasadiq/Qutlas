@@ -48,7 +48,7 @@ test('a change edits the drawing on screen', () => {
 });
 
 test('what we cannot draw goes to a person, and what was left out is said', () => {
-  for (const text of ['a goat feeder', 'marble table', 'wooden bracket', 'steel cabinet', '']) assert.equal(readRequest(text).kind, 'unknown', text);
+  for (const text of ['a helicopter', 'wooden bracket', 'hello', '']) assert.equal(readRequest(text).kind, 'unknown', text);
   assert.match(read('galvanised box 300x200x100').notes[0], /not galvanised/);
   assert.equal(read('stainless box 300x200x100').spec.edits.made.steel, 'stainless');
 });
@@ -313,7 +313,7 @@ test('sizes said in odd ways are read right', () => {
   has('square plate 150mm 10mm thick', 'plate', { length: 150, width: 150, thickness: 10 });
   has('bracket 100mm', 'bracket', { wall: 100 });
   has('sliding gate 5m', 'gate', { width: 5000, leaves: 1 });
-  has('window 1200 by 1200', 'guard', { width: 1200, height: 1200 });
+  has('window guard 1200 by 1200', 'guard', { width: 1200, height: 1200 });
 });
 
 test('bars that cross are cut, never put through each other', () => {
@@ -340,11 +340,11 @@ test('reads the ways people really say sizes', () => {
   assert.equal(sizes('table half a metre high').sizes.height, 500);
   assert.equal(sizes('table to hold two hundred kilos').load, 200);
   assert.equal(sizes('gate 3500').sizes.width, 3500);
-  assert.equal(sizes('window 4 by 4').sizes.width, 1219);
+  assert.equal(sizes('window guard 4 by 4').sizes.width, 1219);
   assert.equal(sizes('1/2 inch plate 300x200').sizes.thickness, 12);
   assert.equal(sizes('guard 1200 by 1200').model, 'guard');
   assert.equal(sizes('guard rail 3m').model, 'railing');
-  assert.equal(sizes('bed side table').model, 'table');
+  assert.equal(sizes('bed side table').name, 'Bedside table');
   assert.equal(sizes('pedestrian gate 1m').sizes.leaves, 1);
   assert.equal(sizes('dining table for 6').sizes.length, 1800);
   assert.ok(readRequest('500000 tables').limited.includes('How many'));
@@ -646,5 +646,4 @@ test('a bracket or a stand asked to hold a weight is drawn holding it', () => {
     assert.ok(holds(findModel(spec.model), spec.sizes).kg >= spec.load, words);
   }
   assert.equal(readRequest('bracket 50mm wide for 80kg').spec.sizes.width, 50, 'a width that was asked for is kept');
-  assert.equal(readRequest('music stand').kind, 'unknown');
 });

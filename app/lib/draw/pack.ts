@@ -4,6 +4,7 @@ import { bodyOf } from './body.ts';
 import { along, handlePath } from './forms.ts';
 import { cuttingFile, flatPieces } from './files.ts';
 import { coreOf, type Drawing, type FormItem, type Piece } from './job.ts';
+import { treatment } from './program.ts';
 import { profileOf } from './section.ts';
 import { cutBy } from './shop.ts';
 import { isMetal, isTimber, nameOfStuff, type Stuff } from './stuff.ts';
@@ -35,6 +36,8 @@ export function stepsFor(piece: Piece, item?: FormItem): string[] {
   if (item?.form === 'ring' || item?.form === 'spiral' || item?.form === 'roll') out.push('Roll');
   if (item?.form === 'flex') out.push(`Bend round a ${Math.round(item.p.d * 10) / 10}mm former`, ...(bodyOf(item).flex?.sets ? [] : ['Fix both ends while it is bent']));
   if (/weld|fillet|butt/i.test(piece.size)) out.push('Weld');
+  const steps = treatment(piece.size)?.steps;
+  if (steps) out.push(...steps, ...(/beater|hammer|blade|cutter/i.test(piece.label) ? ['Knock test one before the rest'] : [])); // too hard, and it shatters as it spins
   const finish = /, (painted[^,]*(?:, (?:gloss|matt|satin))?|galvanised|polished|brushed|anodised[^,]*|varnished|stained[^,]*|left to rust)/.exec(piece.size);
   if (finish) out.push(capital(finish[1])); else if (m === 'steel' || m === 'chequer') out.push('Clean and prime');
   return out;

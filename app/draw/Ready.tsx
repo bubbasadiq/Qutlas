@@ -10,9 +10,11 @@ import { Field } from '../request/parts';
 import Icon from './Icon';
 import Num, { useUnit } from './Num';
 import { sayVar } from '../lib/draw/kits';
-import { put } from '../lib/draw/more';
+import { put, putAll } from '../lib/draw/more';
+import { fromRow, rowOf } from '../lib/draw/book/recipe';
 import type { Edits } from '../lib/draw/models';
 import { valueOf } from '../lib/draw/rules';
+import { extrasIn, recipeIn } from '../lib/draw/book/make';
 import { shownIn } from '../lib/draw/sums';
 
 export type Alert = { words: string; ids?: string[]; fix?: { words: string; go: () => void } };
@@ -37,8 +39,12 @@ export function Sizes({ edits, sizes, onChange }: { edits: Edits; sizes: Record<
   const vars = edits.more?.vars ?? {};
   const unit = useUnit();
   const made = edits.made?.steel ?? 'steel';
-  return <>{Object.keys(vars).map((key) => { const value = valueOf(vars, key, sizes); if (key === 'thickness' && value !== null) return <Field key={key} label="Thickness"><select value={value} onChange={(event) => onChange(put(edits, 'vars', key, event.target.value), 'Changed thickness')}>{[...new Set([value, ...stuff[made].sheet])].sort((a, b) => a - b).map((t) => <option key={t} value={t}>{shownIn(t, unit)} {unit}</option>)}</select></Field>; return value === null ? null : <Num key={key} label={sayVar(key)} value={value} least={value > 0 ? 0.5 : -6000} most={12000} onChange={(to) => onChange(put(edits, 'vars', key, String(to)), `Changed ${sayVar(key).toLowerCase()}`)} />; })}</>;
+  const recipe = recipeIn(edits);
+  const [mine, setMine] = useState(false); // sizes of its own, not one it is sold in
+  const now = !mine && recipe?.series && rowOf(recipe, Object.fromEntries(recipe.series.keys.map((key) => [key, valueOf(vars, key, sizes) ?? 0])));
+  return <>{recipe?.series && <Field label={recipe.series.label}><select value={now ? now[0] : ''} onChange={(event) => { setMine(!event.target.value); const row = recipe.series!.rows.find((one) => one[0] === event.target.value); if (row) onChange(putAll(edits, 'vars', Object.entries(fromRow(recipe.series!, row)).map(([key, n]) => [key, String(n)])), `Changed to ${row[0]}`); }}>{recipe.series.rows.map(([name]) => <option key={name}>{name}</option>)}<option value="">Your own</option></select></Field>}{Object.keys(vars).filter((key) => !now || !recipe!.series!.keys.includes(key)).map((key) => { const value = valueOf(vars, key, sizes); if (key === 'thickness' && value !== null) return <Field key={key} label="Thickness"><select value={value} onChange={(event) => onChange(put(edits, 'vars', key, event.target.value), 'Changed thickness')}>{[...new Set([value, ...stuff[made].sheet])].sort((a, b) => a - b).map((t) => <option key={t} value={t}>{shownIn(t, unit)} {unit}</option>)}</select></Field>; const size = recipe?.sizes[key]; if (value !== null && size?.names) return <Field key={key} label={sayVar(key)}><select value={value} onChange={(event) => onChange(put(edits, 'vars', key, event.target.value), `Changed ${sayVar(key).toLowerCase()}`)}>{size.names.map((name, i) => <option key={name} value={i}>{name}</option>)}</select></Field>; if (value !== null && size) return <Num key={key} label={sayVar(key)} value={value} least={size.min} most={size.max} whole={size.count} unit={size.count ? '' : undefined} onChange={(to) => onChange(put(edits, 'vars', key, String(to)), `Changed ${sayVar(key).toLowerCase()}`)} />; return value === null ? null : <Num key={key} label={sayVar(key)} value={value} least={value > 0 ? 0.5 : -6000} most={12000} onChange={(to) => onChange(put(edits, 'vars', key, String(to)), `Changed ${sayVar(key).toLowerCase()}`)} />; })}{recipe?.can?.map((one) => { const have = extrasIn(edits); const on = have.includes(one); return <label key={one} className="draw-with"><input type="checkbox" checked={on} onChange={() => onChange(put(edits, 'from', 'with', (on ? have.filter((each) => each !== one) : [...have, one]).join()), `${on ? 'Took off' : 'Added'} ${extraWords[one].toLowerCase()}`)} />{extraWords[one]}</label>; })}</>;
 }
+const extraWords: Record<string, string> = { wheels: 'Wheels', shelf: 'Lower shelf', drawers: 'Drawers', doors: 'Doors', back: 'Tool board', vice: 'Vice', steeltop: 'Steel top', sink: 'Sink cut-out', norail: 'No rails' };
 
 // What to look for in the shop: "Butt hinge" finds more than "Butt hinge 2".
 const shopWord = (label: string) => /\b(hinge|castor|bolt|padlock|lock|foot|handle|screw|rivet|nut|washer)s?\b/i.exec(label)?.[1].toLowerCase() ?? label.replace(/\s*\d+$/, '');

@@ -507,3 +507,32 @@ button.record-line:hover { background: linear-gradient(90deg, transparent, var(-
 .record-facts dt { color: var(--quiet); }
 .record-facts dd { font-size: var(--lead); }
 @media (max-width: 40rem) { .record-top { grid-template-columns: 1fr; } .record-plans li { grid-template-columns: 1fr; } .record-acts .secondary-button, .record-acts .primary-button { flex: 1 1 100%; } }
+
+/* Programmed steel: what we predict beside what was measured. */
+.hard-chart { display: block; width: 100%; height: auto; }
+.hard-chart text { fill: var(--quiet, #6e6e73); font-size: 11px; }
+.hard-chart .is-grid { stroke: var(--line, #e3e3e6); }
+.hard-chart .is-plain { stroke: var(--quiet, #6e6e73); stroke-dasharray: 2 4; }
+.hard-chart .is-range { fill: #3c45c4; opacity: .11; }
+.hard-chart .is-said { fill: none; stroke: #3c45c4; stroke-width: 2; }
+.hard-chart circle { fill: #1d1d1f; }
+.hard-chart line.is-at { stroke: #3c45c4; opacity: .4; }
+.hard-chart circle.is-at { fill: #3c45c4; stroke: #fff; stroke-width: 2; }
+.hard-key { display: flex; gap: 1.4rem; font-size: var(--small); }
+.hard-key span { display: inline-flex; align-items: center; gap: .5rem; }
+.hard-key span::before { width: 1.1rem; height: 2px; background: #3c45c4; content: ''; }
+.hard-key .is-got::before { width: 7px; height: 7px; border-radius: 50%; background: #1d1d1f; }
+.hard-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2rem; margin-top: 1rem; }
+.hard-facts > div { display: flex; flex-direction: column-reverse; gap: .3rem; }
+.hard-facts dt { color: var(--quiet); }
+.hard-facts dd { margin: 0; font-size: clamp(1.7rem, 4vw, 3rem); letter-spacing: -.02em; }
+.hard-list { margin-top: clamp(3.5rem, 8vw, 6.5rem); }
+.hard-list h2, .hard-miss h2 { font-size: clamp(1.3rem, 2.4vw, 1.8rem); }
+.hard-list .hard-key { margin-top: .8rem; }
+.hard-list ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 2.6rem 2rem; margin-top: 2rem; list-style: none; }
+.hard-list h3 { margin-bottom: .6rem; font-size: 1rem; font-weight: var(--w); }
+.hard-miss { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 24rem); gap: 2rem clamp(2rem, 8vw, 7rem); align-items: center; margin-top: clamp(3.5rem, 8vw, 6.5rem); }
+.hard-miss p { max-width: 30rem; margin-top: .8rem; }
+.hard-from { margin-top: 3rem; color: var(--quiet); font-size: var(--small); }
+.hard-from a { color: var(--link); text-decoration: none; }
+@media (max-width: 700px) { .hard-facts { grid-template-columns: minmax(0, 1fr); gap: 1.3rem; } .hard-miss { grid-template-columns: minmax(0, 1fr); } }

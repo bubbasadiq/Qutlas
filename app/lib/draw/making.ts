@@ -93,7 +93,8 @@ function nudge(edits: Edits, item: ShapeItem, by: Vec, host?: Extract<Part, { ki
 
 export function snagsOf(drawing: Drawing, edits: Edits = {}): Snag[] {
   const out: Snag[] = [];
-  const add = (key: string, words: string, ids: string[], fix?: Snag['fix']) => { const same = out.find((one) => one.words === words && Boolean(one.fix) === Boolean(fix)); if (same) { if (!same.ids.includes(ids[0])) same.ids.push(...ids); if (fix && same.fix) { const before = same.fix.go; same.fix = { words: fix.words, go: (now) => fix.go(before(now)) }; } } else out.push({ key, words, ids: [...ids], ...(fix ? { fix } : {}) }); };
+  const std = edits.more?.std ?? {}; // bought in, so how it is made is not ours to check
+  const add = (key: string, words: string, ids: string[], fix?: Snag['fix']) => { if (ids.length && ids.every((id) => std[id])) return; const same = out.find((one) => one.words === words && Boolean(one.fix) === Boolean(fix)); if (same) { if (!same.ids.includes(ids[0])) same.ids.push(...ids); if (fix && same.fix) { const before = same.fix.go; same.fix = { words: fix.words, go: (now) => fix.go(before(now)) }; } } else out.push({ key, words, ids: [...ids], ...(fix ? { fix } : {}) }); };
   const cuts = (edits.items ?? []).filter((item): item is ShapeItem => item.type === 'shape' && Boolean(item.cut));
   const pieceOf = new Map(drawing.solids.flatMap((solid) => (solid.part && solid.piece ? [[solid.part, solid] as const] : [])));
 
@@ -140,7 +141,8 @@ export function snagsOf(drawing: Drawing, edits: Edits = {}): Snag[] {
       }
 
       // ---- each hole
-      const least = rules.hole(t);
+      const milled = Boolean(solidPiece) && isMetal(m); // drilled and bored, not burnt out of a plate
+      const least = milled ? Math.max(2, t / 10) : rules.hole(t);
       drilled.forEach((hole, i) => {
         const cut = found(hole.x, hole.y, hole.d);
         if (pattern && !cut) return;
@@ -152,7 +154,7 @@ export function snagsOf(drawing: Drawing, edits: Edits = {}): Snag[] {
         if (hole.kind === 'countersunk' && t < hole.d * 0.5) add(`sunk:${ids[0]}`, `${mm(t)}mm is too thin to sink a ${mm(hole.d)}mm screw head.`, ids, cut && { words: 'Make it a plain hole', go: (now) => setItem(now, cut.id, { hole: undefined } as Partial<Item>) });
         const { d, p } = nearest(loops, [hole.x, hole.y]);
         const gap = d - hole.d / 2;
-        const need = rules.edge(t);
+        const need = milled ? Math.max(3, hole.d * 0.15) : rules.edge(t);
         if (gap < need - 0.05 && d > 0.01) {
           const to = roomy(loops, [hole.x, hole.y], p, need + hole.d / 2 + 0.1);
           const step: P = to ? [to[0] - hole.x, to[1] - hole.y] : [0, 0];
@@ -161,7 +163,7 @@ export function snagsOf(drawing: Drawing, edits: Edits = {}): Snag[] {
         drilled.slice(i + 1).forEach((other) => {
           const far = Math.hypot(other.x - hole.x, other.y - hole.y);
           const room = far - (hole.d + other.d) / 2;
-          const wanted = rules.web(t);
+          const wanted = milled ? 3 : rules.web(t);
           if (room >= wanted - 0.05 || far < 0.01) return;
           const mate = found(other.x, other.y, other.d);
           const by = (wanted - room + 0.2) / far;

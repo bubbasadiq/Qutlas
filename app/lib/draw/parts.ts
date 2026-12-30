@@ -5,6 +5,7 @@ import type { Piece } from './job.ts';
 import { bodyOf } from './body.ts';
 import { draw, findModel, type Drawing } from './models.ts';
 import { jobRows } from './pack.ts';
+import { treatment } from './program.ts';
 import { cutBy } from './shop.ts';
 import { fromQuery } from './link.ts';
 import { isMetal, isTimber, type Stuff } from './stuff.ts';
@@ -39,6 +40,8 @@ export function plansOf(drawing: Drawing): Plan[] {
     const layer = Boolean(piece.flat) && part?.item?.type === 'form' && part.item.form === 'free';
     if (layer) layers += 1;
     const checks = layer && layers > 1 ? [] : run ? [{ key: 'length' as const, want: one(run), give: giveOf(piece.material as Stuff, run) }] : checksFor(piece, span, curve);
+    const hard = treatment(piece.size);
+    if (hard) checks.push({ key: 'hard', want: hard.mid, give: Math.round((hard.high - hard.low) / 2), say: hard.mid, of: hard.steel.id });
     return [{ name: piece.label, material: piece.material as Stuff, size: piece.size, n: piece.quantity, ...(piece.thickness ? { t: piece.thickness } : {}), steps, checks }];
   });
 }

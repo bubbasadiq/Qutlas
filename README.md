@@ -13,6 +13,9 @@ It is a Next.js site exported as plain files. There is no database and no server
 | Tool shop and cart | Shopify, through `app/lib/shopify.ts` |
 | Card payments, emails, attached files | the order server in `server/`, on Cloudflare. See `server/README.md` |
 | Draw it | `app/draw/` for the screen, `app/lib/draw/` for the sums |
+| Recipe book | `app/lib/draw/book/`: a chapter for each kind of thing, `names.ts` for what people call them. A new design needs a `recipe(...)` in a chapter and a line of names, and `tests/book.test.mjs` checks that it can be made |
+
+Programmed steel (`app/lib/draw/program.ts`): what a steel piece must do, the steel and heat that do it, and the hardness that should come out. The sum is published and used unchanged. `/materials/programmed` shows it beside published tests, and the part record keeps what the workshop measures.
 
 ## How Draw it works
 

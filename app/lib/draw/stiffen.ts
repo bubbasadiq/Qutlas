@@ -73,7 +73,8 @@ export function stiffen(model: Model, sizes: Sizes, edits: Edits, load: Load): {
             const m = (drawing.solids.find((solid) => solid.part === one.id)?.material ?? 'steel') as Stuff;
             const t = members(drawing) ? stuff[m].sheet.find((n) => n > one.t + 0.01) : thicker(stuff[m].sheet, one.t, result.use[one.id] ?? 1);
             if (!t) { if ('rails' in s && s.rails < 6 && !seen.has('rails')) { seen.add('rails'); s = settle(model, { ...s, rails: s.rails + 1 }); changed.add('rails'); moved = true; } continue; }
-            e = item ? setItem(e, own, { t } as Partial<Item>) : setMove(e, own, { t });
+            // One lying flat grows upwards, so it still sits on what is under it.
+            e = item ? setItem(e, own, { t, ...('view' in item && item.view === 'top' && 'z' in item ? { z: item.z + (t - one.t) / 2 } : {}) } as Partial<Item>) : setMove(e, own, { t });
           } else if (item?.type === 'form' && (item.form === 'fold' || item.form === 'tray')) {
             const m = (drawing.solids.find((solid) => solid.part === one.id)?.material ?? 'steel') as Stuff;
             const t = thicker(stuff[m].sheet, item.p.t, result.use[one.id] ?? 1);

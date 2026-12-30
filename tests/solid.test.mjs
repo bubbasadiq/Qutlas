@@ -136,7 +136,7 @@ test('round bars, bushes and cubes are read the way people say them, and centime
   const p = (words) => readRequest(words).spec.edits.items[0].p;
   assert.deepEqual([p('a solid steel cube 50mm')].map(({ w, h, deep }) => [w, h, deep]), [[50, 50, 50]]);
   for (const words of ['steel shaft 40mm diameter 300 long', 'steel bar 40mm round 300 long', 'round steel bar 40mm across 300 long']) assert.deepEqual([p(words).w, p(words).h, p(words).round], [40, 300, 1], words);
-  assert.equal(readRequest('aluminium bush 30mm across 40 long with 20mm hole').spec.edits.items[0].cuts[0].w, 20);
+  assert.equal(Number(readRequest('aluminium bush 30mm across 40 long with 20mm hole').spec.edits.more.vars.bore), 20);
   const { sizes } = readRequest('table 120x60x75').spec;
   assert.deepEqual([sizes.length, sizes.width, sizes.height], [1200, 600, 750]);
 });

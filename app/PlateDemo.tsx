@@ -21,7 +21,7 @@ const holeSizes = [5, 6, 8, 10, 12, 14, 16, 18, 20, 25, 30, 40, 50]; // mm
 const mm = (value: number) => `${value}mm`;
 const nearest = (list: number[], value: number) => list.reduce((best, item) => (Math.abs(item - value) < Math.abs(best - value) ? item : best));
 
-// Drawing units per millimetre. The plate keeps its scale while it is pulled, and is refitted once it outgrows the frame or gets too small to read.
+// Drawing units per millimetre. The plate keeps its scale until it outgrows the frame, or a size picked from the list makes it too small to read.
 const largestScale = (width: number, height: number) => Math.min(frame.width / width, frame.height / height);
 const fits = (scale: number, width: number, height: number) => scale <= largestScale(width, height) && scale >= largestScale(width, height) * 0.5;
 const fit = (width: number, height: number) => {
@@ -62,7 +62,7 @@ export default function PlateDemo() {
   const [holeSize, setHoleSize] = useState(14);
   const [scale, setScale] = useState(() => fit(400, 240));
   const handle = useRef<SVGGElement>(null);
-  const grab = useRef({ x: 0, y: 0, holes: 0 });
+  const grab = useRef({ x: 0, y: 0, holes: 0, scale: 1 });
   const [quantity, setQuantity] = useState(20);
   const [dragging, setDragging] = useState(false);
 
@@ -108,24 +108,21 @@ export default function PlateDemo() {
     const point = pointAt(event);
     if (!point) return;
     event.currentTarget.setPointerCapture(event.pointerId);
-    grab.current = { x: point.x - LEFT - w, y: point.y - TOP - h, holes };
+    grab.current = { x: point.x - LEFT - w, y: point.y - TOP - h, holes, scale };
     setDragging(true);
   };
   const drag = (event: PointerEvent<SVGGElement>) => {
     const point = dragging && pointAt(event);
     if (!point) return;
-    change({
-      holes: grab.current.holes, // pulling it small and back again keeps its holes
-      width: nearest(across.filter((size) => size * scale <= frame.width), (point.x - grab.current.x - LEFT) / scale),
-      height: nearest(down.filter((size) => size * scale <= frame.height), (point.y - grab.current.y - TOP) / scale),
-    }, false);
+    // Pulled past the edge, the plate goes on growing and the drawing steps back to keep it in sight. Let go, it stays as it is.
+    const from = grab.current.scale;
+    const pulled = (to: number, edge: number) => Math.max(0, to <= edge ? to : edge + (to - edge) * 5) / from;
+    const next = { width: nearest(across, pulled(point.x - grab.current.x - LEFT, frame.width)), height: nearest(down, pulled(point.y - grab.current.y - TOP, frame.height)) };
+    const most = largestScale(next.width, next.height);
+    setScale(Math.min(most, Math.max(from, most * 0.3))); // nor does it ever shrink out of sight
+    change({ holes: grab.current.holes, ...next }, false); // pulling it small and back again keeps its holes
   };
-  const letGo = () => {
-    setDragging(false);
-    // At the edge of the frame, step back so it can be pulled further.
-    const atEdge = (width * scale > frame.width - 20 && width < 2440) || (height * scale > frame.height - 20 && height < 1220);
-    if (atEdge || !fits(scale, width, height)) setScale(fit(width, height));
-  };
+  const letGo = () => setDragging(false);
 
   const send = () => {
     try {

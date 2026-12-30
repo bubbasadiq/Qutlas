@@ -104,8 +104,9 @@ function build({ form, m, section, roll, p, line, runs, turns, loops, cuts, ribs
   }
   if (form === 'spin') {
     const shape = (loops?.[0] ?? [[0, 0], [1, 0], [0.7, 1], [0.3, 1]] as Loop).map(([x, y]): [number, number] => [x * p.w, y * p.h]);
-    const made = spin(shape, p.deg);
-    return { bits: [{ made }], mm3: Math.abs(volumeOf(made)), words: `turned, ${mm(p.w)}mm across, ${mm(p.h)}mm tall`, checks: [] };
+    const bore = Math.min(p.bore ?? 0, p.w - 2);
+    const made = spin(shape, p.deg, bore);
+    return { bits: [{ made }], mm3: Math.abs(volumeOf(made)), words: `turned, ${mm(p.w)}mm across, ${mm(p.h)}mm tall${bore ? `, ${mm(bore)}mm bore` : ''}`, checks: [] };
   }
   // The next length sold that goes through what it holds and fills the nut.
   const lengths = [16, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 90, 100, 110, 120, 130, 140, 150, 160, 180, 200, 220, 240, 260, 280, 300];

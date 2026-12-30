@@ -14,6 +14,7 @@ import type { Fix } from './more.ts';
 import { fromEnds, partLines, solveJoints, type Joint } from './joints.ts';
 import type { Charge, Joined, Plan, Work } from './joinery.ts';
 import { sayLook, type More } from './more.ts';
+import { sayTold } from './program.ts';
 import { loopsOf, offset, type Node } from './outline.ts';
 import { kinds, plainTube, profileOf, reachIn, spun } from './section.ts';
 import { isMetal, isTimber, stuff, thickOf, type Group, type Made, type Stuff } from './stuff.ts';
@@ -456,9 +457,11 @@ export class Job {
   private showBoard(board: Extract<Part, { kind: 'board' }>, cuts: ShapeItem[]) {
     const { label, at, u, v, id: part } = board;
     const material = this.of(board.material, false, board.m);
-    const t = (board.m || board.item) && material !== board.material && !stuff[material].sheet.includes(board.t) ? thickOf(material, board.t) : board.t;
     const width = Math.hypot(...u);
     const height = Math.hypot(...v);
+    // Thicker than any sheet is a solid lump of metal, or a board seen on its edge, and stays as it was drawn.
+    const lump = board.t > Math.max(...stuff[material].sheet) && (isMetal(material) || Math.min(width, height) < board.t);
+    const t = (board.m || board.item) && material !== board.material && !stuff[material].sheet.includes(board.t) && !lump ? thickOf(material, board.t) : board.t;
     const U = scaled(u, 1 / width);
     const V = scaled(v, 1 / height);
     const across = cross(u, v);
@@ -608,6 +611,7 @@ export class Job {
     const ops = Object.entries(more.ops ?? {}).filter(([id]) => parts.some((part) => part.id === id));
     const tools = new Map<string, Solid[]>(ops.flatMap(([, one]) => one.with.map((id) => [id, []] as [string, Solid[]])));
     const work = ops.filter(([id]) => !tools.has(id));
+    const suited = (id: string) => { const words = [...new Set((more.fits?.[id] ?? []).flatMap((one) => parts.find((part) => part.id === one)?.label.toLowerCase() ?? []))]; return words.length ? `cut to suit the ${words.join(' and the ')}` : ''; };
     for (const part of [...parts.filter((one) => tools.has(one.id)), ...parts.filter((one) => !tools.has(one.id))]) {
       this.aside = tools.get(part.id) ?? null;
       const own = part.id.replace(/\/(back|side|shelf)$/, '');
@@ -616,8 +620,8 @@ export class Job {
       const op = work.find(([id]) => id === part.id)?.[1];
       const joint = this.plan?.work.get(part.id);
       const with_ = op ? op.with.map((id) => parts.find((one) => one.id === id)?.label.toLowerCase()).filter(Boolean).join(' and ') : '';
-      const said = [op && with_ ? { cut: `cut to the shape of ${with_}`, keep: `only what it shares with ${with_}`, add: `made as one with ${with_}` }[op.op] : '', sayLook(look), ...(joint ? [...tally(joint.words), joint.grown && part.kind !== 'board' && part.kind !== 'form' ? `cut ${Math.round((part.kind === 'tube' ? part.length : longOf(minus(part.to, part.from))) + joint.grown)}mm long to allow for the joints` : ''] : []), more.notes?.[part.id] ?? ''].filter(Boolean);
-      this.with = said.length ? { key: `|${op ? part.id : ''}${said.join('|')}`, words: said.map((one) => `, ${one}`).join(''), unpriced: Boolean(op || joint?.own || (look && look.f !== 'raw')) } : { key: '', words: '', unpriced: false };
+      const said = [op && with_ ? { cut: `cut to the shape of ${with_}`, keep: `only what it shares with ${with_}`, add: `made as one with ${with_}` }[op.op] : '', suited(part.id), sayTold(more.told?.[part.id] ?? more.told?.[own]), sayLook(look), ...(joint ? [...tally(joint.words), joint.grown && part.kind !== 'board' && part.kind !== 'form' ? `cut ${Math.round((part.kind === 'tube' ? part.length : longOf(minus(part.to, part.from))) + joint.grown)}mm long to allow for the joints` : ''] : []), more.notes?.[part.id] ?? ''].filter(Boolean);
+      this.with = said.length ? { key: `|${op ? part.id : ''}${said.join('|')}`, words: said.map((one) => `, ${one}`).join(''), unpriced: Boolean(op || joint?.own || more.told?.[part.id] || more.told?.[own] || (look && look.f !== 'raw')) } : { key: '', words: '', unpriced: false };
       if (part.kind === 'tube') this.showTube(part);
       else if (part.kind === 'slant') this.showSlant(part);
       else if (part.kind === 'form') this.showForm(part);
@@ -638,14 +642,32 @@ export class Job {
       const list = op.with.flatMap((one) => tools.get(one) ?? []);
       if (list.length) this.solids = this.solids.map((solid) => (solid.part === id ? { ...solid, [{ cut: 'less', keep: 'only', add: 'more' }[op.op]]: [...(op.op === 'cut' ? solid.less ?? [] : []), ...list] } : solid));
     }
+    const whole = new Map<string, Solid[]>(); if (more.fits) for (const solid of this.solids) if (solid.part) whole.set(solid.part, [...(whole.get(solid.part) ?? []), solid]);
+    for (const [id, others] of Object.entries(more.fits ?? {})) { const list = others.flatMap((one) => whole.get(one) ?? []); if (list.length) this.solids = this.solids.map((solid) => (solid.part === id ? { ...solid, less: [...(solid.less ?? []), ...list] } : solid)); }
     if (this.plan) {
       this.solids = this.solids.map((solid) => { const joint = solid.part === undefined ? undefined : this.plan!.work.get(solid.part); return joint && (joint.less.length || joint.more.length) ? { ...solid, ...(joint.less.length ? { less: [...(solid.less ?? []), ...joint.less] } : {}), ...(joint.more.length ? { more: [...(solid.more ?? []), ...joint.more] } : {}) } : solid; });
       for (const { label, size, n, kg, extra } of this.plan.buy) this.pieces.set(`buy|${label}|${size}`, { key: `buy|${label}|${size}`, label, material: 'steel', size: `${size}, bought in`, quantity: n * this.units, kg, bought: true, ...(extra ? { extra } : {}) });
     }
+    this.standard();
     const pieces = [...this.pieces.values()].map((piece) => (piece.line ? { ...piece, line: { ...piece.line, quantity: piece.quantity } } : piece));
     const corners = this.solids.flatMap(cornersOf);
-    const span = [0, 1, 2].map((i) => (corners.length ? round(Math.max(...corners.map((c) => c[i])) - Math.min(...corners.map((c) => c[i]))) : 0)) as Vec;
+    const span = [0, 1, 2].map((i) => (corners.length ? round(corners.reduce((most, c) => Math.max(most, c[i]), -Infinity) - corners.reduce((least, c) => Math.min(least, c[i]), Infinity)) : 0)) as Vec;
     return { solids: this.solids, pieces, checks: this.checks, engineer: this.engineer, span, parts, loose: items.length || gone.length || Object.keys(moved).length ? looseParts(this.solids) : [], missed: this.through.filter((item) => !this.struck.has(item.id)).map((item) => item.id), ...(this.plan ? { fixed: this.plan.fixed, joined: this.plan.joined, charge: { weld: this.plan.charge.weld * this.units, rivets: this.plan.charge.rivets * this.units, holes: this.plan.charge.holes * this.units, wood: this.plan.charge.wood * this.units, other: this.plan.charge.other } } : {}) };
+  }
+
+  // Whatever makes up one standard part, like the rings and balls of a bearing, is one line on the list, to buy.
+  private standard() {
+    const std = this.edits.more?.std;
+    if (!std) return;
+    const sets = new Map<string, Set<string>>();
+    for (const solid of this.solids) { const name = solid.part && std[solid.part]; if (name && solid.piece && this.pieces.has(solid.piece)) sets.set(name, (sets.get(name) ?? new Set()).add(solid.piece)); }
+    for (const [name, keys] of sets) {
+      const all = [...keys].map((key) => this.pieces.get(key)!);
+      const quantity = Math.min(...all.map((piece) => piece.quantity)); const key = `std|${name}`;
+      keys.forEach((one) => this.pieces.delete(one));
+      this.pieces.set(key, { key, label: name, material: all[0].material, size: 'Standard part', quantity, kg: all.reduce((sum, piece) => sum + piece.kg * piece.quantity, 0) / quantity, bought: true });
+      this.solids = this.solids.map((solid) => (solid.piece && keys.has(solid.piece) ? { ...solid, piece: key } : solid));
+    }
   }
 }
 

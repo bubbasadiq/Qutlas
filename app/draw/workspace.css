@@ -417,6 +417,17 @@ input.ws-title:focus { border-color: var(--ws-pick); outline: 0; box-shadow: ins
 @media (hover: hover) {
   .draw-starts button:hover > span { background: var(--grey-2); }
   .draw-starts .is-blank button:hover { background-color: var(--grey-2); } }
+.draw-book { margin-top: clamp(2rem, 4vw, 3.2rem); scroll-margin-top: 6rem; }
+.draw-book-top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.4rem; }
+.draw-book-top input { width: min(19rem, 55%); height: 2.8rem; padding: 0 1.1rem; border: 1px solid var(--field); border-radius: 99px; background: var(--white); }
+.draw-book-groups { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: 1.8rem; }
+.draw-book-groups button { min-height: 2.5rem; padding: 0 1rem; border: 0; border-radius: 99px; background: none; color: var(--quiet); white-space: nowrap; }
+.draw-book-groups button:hover { color: inherit; }
+.draw-book-groups button[aria-pressed="true"] { background: var(--grey); color: inherit; }
+.draw-starts.is-four { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: clamp(2.4rem, 5vw, 4rem); }
+.draw-starts.is-six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.draw-book-else { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.8rem; margin-top: 2rem; }
+.draw-with { accent-color: var(--navy); display: flex; align-items: center; gap: .6rem; min-height: 2.2rem; }
 .draw-3d, .draw-own { height: 100%; background: var(--grey); }
 .draw-own { display: grid; place-items: center; padding: 8%; }
 .draw-views { display: grid; grid-template: minmax(0, 1fr) minmax(0, 1fr) / 1.6fr 1fr; gap: 1.6rem; padding: 2rem; }
@@ -592,6 +603,8 @@ input.ws-title:focus { border-color: var(--ws-pick); outline: 0; box-shadow: ins
   .draw-starts { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 620px) {
   .draw-starts { grid-template-columns: 1fr 1fr; gap: 1.5rem .9rem; }
+  .draw-starts.is-four, .draw-starts.is-six { grid-template-columns: 1fr 1fr; }
+  .draw-book-groups { flex-wrap: nowrap; margin-inline: calc(50% - 50vw); padding-inline: calc(50vw - 50%); overflow-x: auto; scrollbar-width: none; }
   .draw-starts .is-blank { grid-area: auto / span 2; }
   .draw-starts .is-blank button { min-height: 13rem; }
   .draw-ask input { height: 3.6rem; padding-left: 1rem; font-size: 1.05rem; }
@@ -810,3 +823,15 @@ input.is-ruled { color: #2563b8; font-weight: var(--ws-w-bold); }
 .draw-bits > li > button[aria-pressed="true"] { background: var(--ws-chosen); }
 .draw-bits small { color: var(--ws-text-quiet); font-size: var(--ws-type-s); }
 .draw-bits .draw-rows { padding: 8px 0 12px; }
+
+/* What a steel piece is told to do. */
+.draw-does { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; padding: 3px; border-radius: 12px; background: var(--grey); }
+.draw-does button { min-height: 2.5rem; padding: 0 .4rem; border: 0; border-radius: 9px; background: none; color: var(--ws-text-quiet); }
+.draw-does button[aria-pressed="true"] { background: var(--ws-surface); box-shadow: 0 1px 2px #1d1d1f29; color: var(--ws-text); }
+.draw-does-said { display: grid; gap: .15rem; }
+.draw-does-said strong { font-size: 1.7rem; font-weight: var(--ws-w); letter-spacing: -.02em; }
+.draw-heat { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .9rem; }
+.draw-heat input { width: 100%; accent-color: var(--ws-pick); }
+.draw-does-link { color: var(--link); font-size: var(--small); text-align: center; text-decoration: none; }
+.draw-told { justify-self: start; }
+@media (max-width: 480px) { .draw-does { grid-template-columns: 1fr 1fr; } }

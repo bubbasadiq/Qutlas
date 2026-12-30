@@ -3,8 +3,8 @@ import type { Core } from './core.ts';
 import type { Material } from './job.ts';
 import type { Made } from './forms.ts';
 import type { Look } from './more.ts';
-import type { Loop } from './shapes.ts';
-import { cross, dot, plus, scaled, size, unitAt, type Vec } from './vec.ts';
+import { inLoop, type Loop } from './shapes.ts';
+import { cross, dot, minus, plus, scaled, size, unitAt, type Vec } from './vec.ts';
 
 export type Hole = { x: number; y: number; d: number; kind?: 'tapped' | 'countersunk'; fit?: string; joint?: true }; // joint: drilled for a bolt or rivet, and charged with the joining
 // Which way you look at something to work on it. Across and up are the directions on screen, into is away from you.
@@ -71,6 +71,18 @@ export function bitesOf(solid: Solid): Push[] {
   });
 }
 
+// Whether a place is on or in a piece, give or take 2mm: a hub against a flange, a wheel on its shaft.
+function touches(p: Vec, { made, at, u, v, w, face, inner }: Solid): boolean {
+  if (made) return false;
+  const d = minus(p, at);
+  const [a, b, c] = [u, v, w].map((side) => Math.hypot(...side));
+  const [x, y, z] = [dot(d, u) / a, dot(d, v) / b, dot(d, w) / c];
+  if (z < -2 || z > c + 2) return false;
+  if (!face) return x > -2 && x < a + 2 && y > -2 && y < b + 2;
+  const by = (loop: Loop) => loop.some(([p0, q0], i) => { const [p1, q1] = loop[(i + 1) % loop.length]; const [ex, ey] = [p1 - p0, q1 - q0]; const k = Math.max(0, Math.min(1, ((x - p0) * ex + (y - q0) * ey) / (ex * ex + ey * ey || 1))); return Math.hypot(x - p0 - ex * k, y - q0 - ey * k) < 2; });
+  return by(face) || Boolean(inner?.some(by)) || (inLoop([x, y], face) && !inner?.some((loop) => inLoop([x, y], loop)));
+}
+
 // Names of anything not touching the rest, so nothing is made that would fall out.
 export function looseParts(solids: Solid[]) {
   const boxes = solids.map(reachOf);
@@ -84,20 +96,23 @@ export function looseParts(solids: Solid[]) {
     const U = scaled(u, 1 / Math.hypot(...u));
     const V = scaled(v, 1 / Math.hypot(...v));
     const flat = [at, u, v, w].slice(1).every((side) => (side as Vec).filter((n) => Math.abs(n) > 0.01).length === 1);
-    if (solid.made) return cornersOf(solid);
+    if (solid.made) { // its corners, and points along any long straight side between them
+      const all = cornersIn(solid.made);
+      return [...all, ...solid.made.faces.flatMap((face) => face.flatMap((a, i) => { const b = face[(i + 1) % face.length]; if (a > b) return []; const run = minus(all[b], all[a]); const n = Math.ceil(Math.hypot(...run) / 40); return Array.from({ length: Math.max(0, n - 1) }, (_, k) => plus(all[a], scaled(run, (k + 1) / n))); }))];
+    }
     if (flat && (!solid.face || plain(solid))) return null;
-    if (solid.face && !long(solid)) return solid.face.flatMap(([x, y], i) => { const [a, b] = solid.face![(i + 1) % solid.face!.length]; const n = Math.max(1, Math.ceil(Math.hypot(a - x, b - y) / 8)); return Array.from({ length: n }, (_, k) => plus(plus(at, scaled(U, x + ((a - x) * k) / n)), scaled(V, y + ((b - y) * k) / n))).flatMap((p) => [p, plus(p, scaled(w, 0.5)), plus(p, w)]); });
+    if (solid.face && !long(solid)) return [solid.face, ...(solid.inner ?? [])].flatMap((loop) => loop.flatMap(([x, y], i) => { const [a, b] = loop[(i + 1) % loop.length]; const n = Math.max(1, Math.ceil(Math.hypot(a - x, b - y) / 8)); return Array.from({ length: n }, (_, k) => plus(plus(at, scaled(U, x + ((a - x) * k) / n)), scaled(V, y + ((b - y) * k) / n))).flatMap((p) => [p, plus(p, scaled(w, 0.5)), plus(p, w)]); }));
     const n = Math.ceil(Math.hypot(...w) / 8);
     return Array.from({ length: n + 1 }, (_, k) => plus(plus(plus(at, scaled(u, 0.5)), scaled(v, 0.5)), scaled(w, k / n)));
   });
   const reach = (i: number) => (solids[i].made ? 30 : solids[i].face && !long(solids[i]) ? slack : Math.max(Math.hypot(...solids[i].u), Math.hypot(...solids[i].v)) * 0.75);
   const hits = (i: number, j: number) => !edge[i] || edge[i]!.some((p) => p.every((n, k) => n >= boxes[j].lo[k] - reach(i) && n <= boxes[j].hi[k] + reach(i)));
   const both = (i: number, j: number) => { // two shapes: the edge of one has to come near the edge of the other
-    if (!edge[i] || !edge[j]) return hits(i, j) && hits(j, i);
+    if (!edge[i] || !edge[j]) return (hits(i, j) && hits(j, i)) || cornersOf(solids[i]).some((p) => touches(p, solids[j])) || cornersOf(solids[j]).some((p) => touches(p, solids[i]));
     const room = 8 + reach(i) + reach(j);
     const close = (from: number, to: number) => edge[from]!.filter((p) => p.every((n, k) => n >= boxes[to].lo[k] - room && n <= boxes[to].hi[k] + room));
     const [mine, theirs] = [close(i, j), close(j, i)];
-    return mine.some((p) => theirs.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < room));
+    return mine.some((p) => touches(p, solids[j])) || theirs.some((p) => touches(p, solids[i])) || mine.some((p) => theirs.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < room));
   };
   const group = solids.map((_, i) => i);
   const root = (i: number): number => { let at = i; while (group[at] !== at) at = group[at]; return at; };
