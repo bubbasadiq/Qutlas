@@ -1,3 +1,4 @@
+import { isFileId, pack, unpack, type Brought } from './brought.ts';
 import type { Flat } from './flat.ts';
 
 // Drawings kept on this device, one entry each, so two open tabs never overwrite one another's list.
@@ -40,11 +41,13 @@ export const me = () => { try { return window.localStorage.getItem(ME) ?? ''; } 
 export const iAm = (name: string) => { try { window.localStorage.setItem(ME, name); } catch { /* asked again next time */ } };
 
 // A drawing as a file, to keep, send or carry on a flash drive.
-export const toFile = (link: string, versions: Version[] = []) => JSON.stringify({ app: 'Qutlas drawing', format: 1, saved: new Date().toISOString(), link, versions }, null, 1);
-export function fromFile(text: string): { link: string; versions: Version[] } | null {
+// parts: the shapes of anything brought in, which are too big for the link.
+export const toFile = (link: string, versions: Version[] = [], parts: Record<string, Brought> = {}) => { const whole = { app: 'Qutlas drawing', format: 1, saved: new Date().toISOString(), link, versions }; return Object.keys(parts).length ? JSON.stringify({ ...whole, parts: Object.fromEntries(Object.entries(parts).map(([id, one]) => [id, pack(one)])) }) : JSON.stringify(whole, null, 1); };
+export function fromFile(text: string): { link: string; versions: Version[]; parts: Record<string, Brought> } | null {
   try {
     const raw = JSON.parse(text);
     if (raw?.app !== 'Qutlas drawing' || typeof raw.link !== 'string') return null;
-    return { link: raw.link, versions: (Array.isArray(raw.versions) ? raw.versions : []).filter((item: Version) => typeof item?.link === 'string' && typeof item.at === 'number' && typeof item.name === 'string').slice(-mostVersions) };
+    const parts = Object.fromEntries(Object.entries(raw.parts ?? {}).slice(0, 400).flatMap(([id, one]) => { const part = isFileId(id) && unpack(one); return part ? [[id, part]] : []; }));
+    return { link: raw.link, parts, versions: (Array.isArray(raw.versions) ? raw.versions : []).filter((item: Version) => typeof item?.link === 'string' && typeof item.at === 'number' && typeof item.name === 'string').slice(-mostVersions) };
   } catch { return null; }
 }

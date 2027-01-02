@@ -1,5 +1,6 @@
 // Real solids: joining pieces into one, cutting shapes through them, and finding pieces that run into each other.
 // The work is done by Manifold (Apache 2.0), which runs on the visitor's own device. It is only fetched when a drawing needs it.
+import type { Brought } from './brought.ts';
 import type { Manifold, ManifoldToplevel } from 'manifold-3d';
 import type { Drawing } from './job.ts';
 import { cellsIn, depthsIn, gapAt, gapsOf, mostCells } from './core.ts';
@@ -119,7 +120,7 @@ function meshFrom({ points, faces }: Made): Mesh {
 // Pieces and pairs worked out before, so changing one bar does not mean checking the whole gate again.
 const known = new Map<string, Manifold>();
 const pairs = new Map<string, number>();
-const nameFor = ({ core, at, u, v, w, hollow, face, inner, holes, bites, ease, made, less, more, only, coped }: Solid): string => JSON.stringify([core, coped, at, u, v, w, hollow, face, inner, holes, bites, ease, made?.points, ...[less, more, only].map((list) => list?.map(nameFor))]);
+const nameFor = ({ core, at, u, v, w, hollow, face, inner, holes, bites, ease, made, less, more, only, coped }: Solid): string => JSON.stringify([core, coped, at, u, v, w, hollow, face, inner, holes, bites, ease, made?.id ?? made?.points, ...[less, more, only].map((list) => list?.map(nameFor))]);
 function kept(solid: Solid, inside = false): Manifold { // inside: with its lattice
   const name = `${inside && solid.core ? 'in' : ''}${nameFor(solid)}`;
   const found = known.get(name);
@@ -250,6 +251,27 @@ export function checkFile(bytes: ArrayBuffer): Checked | null {
       if (one.status() !== 'NoError' || one.isEmpty()) return null;
       const { min, max } = one.boundingBox();
       return { mesh: meshOf(one), span: [max[0] - min[0], max[1] - min[1], max[2] - min[2]], cm3: one.volume() / 1000, gaps: mended.gaps, turned: mended.turned };
+    });
+  } catch { return null; }
+}
+
+// A part from a file, ready to work on: closed, about its own middle, with no more sides than a phone can turn round. Files stand on their z, the drawing on its y.
+export type Came = { part: Brought; at: Vec; gaps: number };
+export function bringFile(bytes: ArrayBuffer): Came | null {
+  if (!engine) return null;
+  const mended = mend(readStl(bytes));
+  if (!mended) return null;
+  try {
+    return using((keep) => {
+      const one = solidFrom(keep, mended);
+      if (one.status() !== 'NoError' || one.isEmpty()) return null;
+      const { min, max } = one.boundingBox();
+      const size = [0, 1, 2].map((i) => max[i] - min[i]);
+      const mid = [0, 1, 2].map((i) => (max[i] + min[i]) / 2);
+      const under = (most: number, least: number) => { let now = keep(one.simplify(least)); if (now.isEmpty()) now = one; for (let by = least; now.numTri() > most && by < Math.max(...size) / 20; by *= 2) { const next = keep(one.simplify(by)); if (next.isEmpty()) break; now = next; } return now; };
+      const skin = (whole: Manifold) => { const { points: p, triangles: t } = meshOf(whole); return { points: Array.from({ length: p.length }, (_, i) => { const k = [0, 2, 1][i % 3]; return p[i - (i % 3) + k] - mid[k]; }), faces: Array.from({ length: t.length / 3 }, (_, i) => [t[i * 3], t[i * 3 + 1], t[i * 3 + 2]]) }; };
+      const full = under(12000, Math.max(...size) / 1e5);
+      return { part: { ...skin(full), light: skin(under(2500, Math.max(...size) / 5000)), span: [size[0], size[2], size[1]], mm3: one.volume(), mm2: one.surfaceArea() }, at: [mid[0], mid[2], mid[1]], gaps: mended.gaps };
     });
   } catch { return null; }
 }

@@ -36,7 +36,11 @@ import Editor, { LookFrom, type Pad, type ToolName, type Touched, type Underlay 
 import { pngOf, skinned, stlOf } from './exports';
 import { kernelReady, loadKernel, type Cross, type Fit } from '../lib/draw/kernel';
 import { askKernel } from './ask-kernel';
-import CheckFile from './CheckFile';
+import { fetchParts, filesFor, isPart, keepParts, partsIn, putParts } from './brought-in';
+import { reachOf } from '../lib/draw/solid';
+import { broughtOf, filesIn, heldCount, heldFor, onHeld } from '../lib/draw/brought';
+import { clearPendingFiles, pendingWords, readPendingFiles, setPendingFiles } from '../lib/pending-files';
+import { isPicture } from '../lib/files';
 import { CutList, Sizes, ToFix, type Alert } from './Ready';
 import Strength, { loadWords, saysLoad, usualLoad } from './Strength';
 import { loadOf, type Load, type Result } from '../lib/draw/load';
@@ -180,7 +184,9 @@ export default function DrawStudio() {
   const [lost, setLost] = useState(first?.kind === 'unknown' ? brief : '');
   const [own, setOwn] = useState(false);
   const [wrong, setWrong] = useState('');
-  const [checking, setChecking] = useState<File | null>(null);
+  const [[left, words], setLeft] = useState<[File[], string]>([[], '']); // files that would not open
+  const [opening, setOpening] = useState('');
+  const [along, setAlong] = useState<{ id?: string; files: File[]; photo?: File }>({ files: [] }); // files that came with a drawing: what goes to the team, and the picture to draw over
   const stage = useRef<HTMLDivElement>(null);
   const { spec, notes, hint, asked } = state;
   const account = useAccount();
@@ -261,28 +267,53 @@ export default function DrawStudio() {
   // Works again later without the internet.
   useEffect(() => { if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.hostname === 'localhost') && document.querySelector('link[rel="manifest"]')) { navigator.serviceWorker.register('/draw-offline.js', { scope: '/draw/' }).catch(() => { /* online only */ }); void import('three').catch(() => {}); } }, []);
 
+  const latestEdits = useRef(spec?.edits);
+  useEffect(() => { latestEdits.current = spec?.edits; });
   const fresh = (next: Spec): Spec => ({ ...next, id: newKey(), notes: undefined, ok: undefined });
   const openSaved = (one: Saved) => { if (one.live && liveUrl) { land(whereOf(one, one.live.room)); show(); return; } const got = fromQuery(new URLSearchParams(one.link)); if (got) { land({ state: { ...empty, spec: { ...got, id: one.id } }, can: one.can === 'look' || one.can === 'note' ? one.can : 'change' }); show(); } };
   const openOnline = (one: Listed) => { const here = all().find((entry) => entry.live?.room === one.room); const spec = specOf(one.link); land(whereOf(here ?? (spec?.id && one.link ? { id: spec.id, link: one.link, at: one.at, can: one.can === 'change' ? undefined : one.can } : undefined), one.room)); show(); };
   const copySpec = (one: Spec) => { land({ state: { ...empty, spec: fresh(one) }, can: 'change' }); show(); };
   const openFile = async (file: File) => {
-    if (/\.(stl|step|stp)$/i.test(file.name)) { setWrong(''); setChecking(file); return; }
-    if (/\.(dxf|svg)$/i.test(file.name)) {
-      const words = file.size < 2e7 ? await file.text().catch(() => '') : '';
-      const found = shapesIn(file.name, words);
-      if (!found.length) { setWrong('We found no closed shapes in that file.'); return; }
-      land({ state: { ...empty, spec: { id: newKey(), model: 'own', sizes: startSizes(findModel('own')!), units: 1, name: file.name.replace(/\.\w+$/, '').slice(0, 60), edits: putDown({}, found).edits } }, can: 'change' });
-      show();
-      return;
-    }
-    const got = file.size < 5e6 ? fromFile(await file.text().catch(() => '')) : null;
+    if (!/\.(qutlas|json)$/i.test(file.name)) { await openFiles([file]); return; }
+    const got = file.size < 6e7 ? fromFile(await file.text().catch(() => '')) : null;
     const next = got && arrive(got.link);
-    if (!got || !next?.state.spec) { setWrong('We can open Qutlas drawings, DXF, SVG, STEP and STL files here.'); return; }
+    if (!got || !next?.state.spec) { setWrong('That does not open as a Qutlas drawing.'); return; }
     const id = next.state.spec.id!;
     if (!find(id) && got.versions.length) restore({ id, link: got.link, at: nowAt(), versions: got.versions });
+    keepParts(got.parts);
     land(next);
     show();
   };
+  // Everything that can be worked on goes on the canvas together, as pieces. A picture goes behind, to draw over. The rest goes along to the team.
+  const openFiles = async (files: File[], asked = '') => {
+    setWrong('');
+    setLeft([[], '']);
+    const saved = files.find((one) => /\.qutlas$/i.test(one.name));
+    if (saved) { await openFile(saved); return; }
+    setOpening(files[0].name);
+    let edits: Edits = {};
+    let past = 0;
+    const said: string[] = [];
+    for (const file of files.filter((one) => canOpen(one.name))) {
+      const came = await bringing(file, edits, past);
+      if (came.why) said.push(came.why); else { edits = came.edits; past = came.past; if (came.said) said.push(came.said); }
+    }
+    const photo = files.find((one) => isPicture(one.name));
+    setOpening('');
+    if (!edits.items?.length && !photo) { setWrong(said[0] ?? 'We can open Qutlas drawings, STEP, STL, DXF, SVG and photos here.'); setLeft([files.filter((one) => one.size <= 1e7), asked]); return; }
+    const first = files.find((one) => canOpen(one.name)) ?? photo!;
+    const id = newKey();
+    land({ state: { ...empty, hint: said.join(' '), asked, spec: { id, model: 'own', sizes: startSizes(findModel('own')!), units: 1, name: first.name.replace(/\.\w+$/, '').slice(0, 60), edits } }, can: 'change' });
+    setAlong({ id, files: files.filter((one) => !isPart(one.name)), photo });
+    show();
+  };
+  // What was picked on the homepage.
+  const arrived = useRef(openFiles);
+  useEffect(() => { arrived.current = openFiles; });
+  useEffect(() => { const files = readPendingFiles(); if (!files.length) return; const asked = pendingWords(); clearPendingFiles(); void arrived.current(files, asked); }, []);
+  // Parts it names whose shapes are kept on this device.
+  const shapes = filesIn(spec?.edits).join();
+  useEffect(() => { if (shapes) void fetchParts(latestEdits.current).then(() => { if (shapes.split(',').some((id) => !broughtOf(id))) setState((now) => ({ ...now, hint: 'Some parts show as boxes. Their shapes are in the Qutlas file, so ask for that.' })); }); }, [shapes]);
 
   const marked = (one: State): State => ({ ...one, mark: live?.with.mark() });
   const mark = () => { setPast((list) => [...list.slice(-80), marked(state)]); setAhead([]); };
@@ -327,7 +358,7 @@ export default function DrawStudio() {
   };
 
   return (
-    <div className="draw" onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }} onDrop={(event) => { const file = [...event.dataTransfer.files].find((one) => /\.(qutlas|stl|step|stp|dxf|svg)$/i.test(one.name)); if (file) { event.preventDefault(); void openFile(file); } }}>
+    <div className="draw" onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }} onDrop={(event) => { const file = [...event.dataTransfer.files].find((one) => canOpen(one.name) || /\.qutlas$/i.test(one.name) || isPicture(one.name)); if (file) { event.preventDefault(); void openFile(file); } }}>
       {!spec && <form className="draw-ask" onSubmit={(event: FormEvent) => { event.preventDefault(); say(text.trim()); }}>
         <label htmlFor="draw-words" className="sr-only">Describe what you need</label>
         <span className="draw-words"><input id="draw-words" autoFocus={early} value={text} onChange={(event) => setText(event.target.value)} placeholder="Table for 200kg" autoComplete="off" enterKeyHint="go" /><Speak onHeard={(said, done) => { setText(said); if (done) say(said.trim()); }} /></span>
@@ -336,16 +367,15 @@ export default function DrawStudio() {
 
       {lost && spec && <p className="draw-lost" role="status">We cannot draw that from words yet. <button type="button" className="text-button" onClick={() => blank(lost)}>Draw it yourself</button> or <Link href={`${routeBrief(lost)}?brief=${encodeURIComponent(lost)}`}>send it to our team</Link></p>}
 
-      {wrong && <p className="draw-lost" role="alert">{wrong}</p>}
-      {checking && <CheckFile file={checking} onClose={() => setChecking(null)} />}
+      {wrong && <p className="draw-lost" role="alert">{wrong}{left.length > 0 && <> <Link href={`/project${words ? `?brief=${encodeURIComponent(words)}` : ''}`} onClick={() => setPendingFiles(left, words)}>Send it to our team</Link></>}</p>}
 
       <div ref={stage} className="draw-stage-top">
-        {own ? <OwnShape onBack={() => setOwn(false)} /> : lost && !spec ? <Purpose words={lost} onPick={fromBook} onBlank={() => blank(lost)} onBack={() => { setLost(''); setText(''); }} /> : spec
-          ? <Net onBack={() => { if (past.length) undo(); else setState(empty); }}><Studio key={spec.id} live={live} room={where?.room} onShare={() => setKept(true)} onLeave={() => { change(empty); setText(''); setLost(''); setCan('change'); }} onCopy={() => copySpec(spec)} spec={spec} notes={notes} hint={hint} asked={asked} can={can} full={full}
+        {opening ? <div className="draw-studio"><div className="draw-nothing" role="status"><p>Opening {opening}</p></div></div> : own ? <OwnShape onBack={() => setOwn(false)} /> : lost && !spec ? <Purpose words={lost} onPick={fromBook} onBlank={() => blank(lost)} onBack={() => { setLost(''); setText(''); }} /> : spec
+          ? <Net onBack={() => { if (past.length) undo(); else setState(empty); }}><Studio key={spec.id} along={along.id === spec.id ? along : undefined} live={live} room={where?.room} onShare={() => setKept(true)} onLeave={() => { change(empty); setText(''); setLost(''); setCan('change'); }} onCopy={() => copySpec(spec)} spec={spec} notes={notes} hint={hint} asked={asked} can={can} full={full}
               setSpec={(next, remember, did, said) => change({ ...state, spec: next, hint: said ?? '' }, remember, did)} tell={(words) => setState((now) => ({ ...now, hint: now.hint === words ? `${words} ` : words }))} history={[...past, state, ...ahead].map(told)} step={past.length} jump={jump} onSay={say} onFile={openFile} mark={mark}
               undo={past.length ? undo : undefined} redo={ahead.length ? redo : undefined} /></Net>
           : where && !wrong ? <div className="draw-studio"><div className="draw-nothing" role="status">{nameless ? <Join onDone={(name) => { iAm(name); setNamed(true); }} /> : <p>Opening the drawing</p>}</div></div>
-          : <><Yours account={account} onOnline={openOnline} onOpen={openSaved} onCopy={(one) => { const got = fromQuery(new URLSearchParams(one.link)); if (got) copySpec(got); }} onFile={openFile} onSave={(one) => { const got = fromQuery(new URLSearchParams(one.link)); save(fileName(got), toFile(one.link, one.versions), 'application/json'); }} /><Book onPick={fromBook} usual={(find) => <Starts find={find} onBlank={() => { blank(); }} onPick={(model) => { setCan('change'); change({ ...empty, spec: { id: newKey(), model: model.id, sizes: startSizes(model), units: 1 } }); setKept(false); setText(''); setLost(''); show(); }} onKit={(kit) => { const made = kitEdits(kit); setCan('change'); change({ ...empty, spec: { id: newKey(), model: 'own', name: made.name, sizes: made.sizes, units: 1, edits: made.edits } }); setKept(false); setText(''); setLost(''); show(); }} onOwn={() => { setOwn(true); setLost(''); show(); }} />} /></>}
+          : <><Yours account={account} onOnline={openOnline} onOpen={openSaved} onCopy={(one) => { const got = fromQuery(new URLSearchParams(one.link)); if (got) copySpec(got); }} onFile={openFile} onSave={async (one) => { const got = fromQuery(new URLSearchParams(one.link)); await fetchParts(got?.edits); save(fileName(got), toFile(one.link, one.versions, heldFor(got?.edits)), 'application/json'); }} /><Book onPick={fromBook} usual={(find) => <Starts find={find} onBlank={() => { blank(); }} onPick={(model) => { setCan('change'); change({ ...empty, spec: { id: newKey(), model: model.id, sizes: startSizes(model), units: 1 } }); setKept(false); setText(''); setLost(''); show(); }} onKit={(kit) => { const made = kitEdits(kit); setCan('change'); change({ ...empty, spec: { id: newKey(), model: 'own', name: made.name, sizes: made.sizes, units: 1, edits: made.edits } }); setKept(false); setText(''); setLost(''); show(); }} onOwn={() => { setOwn(true); setLost(''); show(); }} />} /></>}
       </div>
     </div>
   );
@@ -384,6 +414,23 @@ function shapesIn(name: string, words: string): NewItem[] {
   const boxes = apartIn(all);
   return boxes.slice(0, 200).map((one): NewItem => ({ type: 'shape', shape: 'own', view: 'front', path: one.path, x: Math.round((one.x + one.w / 2) * 100) / 100, y: Math.round((one.y + one.h / 2) * 100) / 100, z: 2.5, w: one.w, h: one.h, t: 5 }));
 }
+const canOpen = (name: string) => isPart(name) || /\.(dxf|svg)$/i.test(name);
+// One file's pieces, added to a drawing. past: where the next one goes, clear of these.
+async function bringing(file: File, edits: Edits, past: number): Promise<{ edits: Edits; ids: string[]; past: number; said?: string; why?: string }> {
+  const none = (why: string) => ({ edits, ids: [], past, why });
+  const end = (ids: string[], next: Edits) => Math.max(past, ...(next.items ?? []).flatMap((one) => (ids.includes(one.id) && one.type !== 'bar' ? [one.x + one.w / 2 + 40] : [])));
+  if (isPart(file.name)) {
+    const came = await partsIn(file);
+    if (came.why) return none(came.why);
+    const made = putParts(edits, came, past);
+    if (!fits(made.edits)) return none('That is as many pieces as one drawing can hold.');
+    return { ...made, past: end(made.ids, made.edits), ...(came.gaps ? { said: `It had ${came.gaps} ${came.gaps === 1 ? 'gap' : 'gaps'}. We closed ${came.gaps === 1 ? 'it' : 'them'}.` } : {}) };
+  }
+  const found = shapesIn(file.name, file.size < 2e7 ? await file.text().catch(() => '') : '');
+  if (!found.length) return none('We found no closed shapes in that file.');
+  const made = putDown(edits, past ? found.map((one) => ({ ...one, x: one.x + past })) : found);
+  return { ...made, past: end(made.ids, made.edits) };
+}
 const MINE = 'qutlas-parts';
 type Mine = { name: string; items: NewItem[] };
 const minePut = (): Mine[] => { try { const list = JSON.parse(window.localStorage.getItem(MINE) ?? '[]'); return Array.isArray(list) ? list.filter((one) => typeof one?.name === 'string' && Array.isArray(one.items)) : []; } catch { return []; } };
@@ -391,7 +438,7 @@ const UNIT = 'qutlas-unit';
 const bytesOf = (url: string) => Uint8Array.from(atob(url.split(',')[1]), (letter) => letter.charCodeAt(0));
 
 type Side = 'sizes' | 'comments' | 'tools';
-function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, notes, hint, asked, can, full: noRoom, onLeave, onCopy, tell, history, step, jump, onSay, onFile }: { onLeave: () => void; onCopy: () => void; tell: (words: string) => void; history: string[]; step: number; jump: (to: number) => void; onSay: (words: string) => void; onFile: (file: File) => void; live: Live | null; room?: string; onShare: () => void; spec: Spec; setSpec: (spec: Spec, remember?: boolean, did?: string, said?: string) => void; mark: () => void; undo?: () => void; redo?: () => void; notes: string[]; hint: string; asked: string; can: Can; full: boolean }) {
+function Studio({ along, live, room, onShare, spec, setSpec: put, mark, undo, redo, notes, hint, asked, can, full: noRoom, onLeave, onCopy, tell, history, step, jump, onSay, onFile }: { along?: { files: File[]; photo?: File }; onLeave: () => void; onCopy: () => void; tell: (words: string) => void; history: string[]; step: number; jump: (to: number) => void; onSay: (words: string) => void; onFile: (file: File) => void; live: Live | null; room?: string; onShare: () => void; spec: Spec; setSpec: (spec: Spec, remember?: boolean, did?: string, said?: string) => void; mark: () => void; undo?: () => void; redo?: () => void; notes: string[]; hint: string; asked: string; can: Can; full: boolean }) {
   // Someone who may only comment, or only look, changes nothing else.
   const setSpec = (raw: Spec, remember?: boolean, did?: string) => {
     let next = raw;
@@ -402,11 +449,14 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   };
   const keepVersion = (id: string, name: string, link: string, sent?: string) => { live?.keep(name, link); return keepHere(id, name, link, sent); };
   const model = findModel(spec.model) ?? models[0];
-  const drawing = useMemo(() => draw(model, spec.sizes, spec.units, spec.holes, spec.edits), [model, spec]);
+  const held = useSyncExternalStore(onHeld, heldCount, () => 0);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- shapes that arrive later are drawn when they do
+  const drawing = useMemo(() => draw(model, spec.sizes, spec.units, spec.holes, spec.edits), [model, spec, held]);
   const own = model.id === 'own';
   const nothing = !drawing.solids.length;
+  const sendable = !nothing || Boolean(along?.photo); // a photo says enough to ask for a price
   const [turned, setTurned] = useState(false); // in Edit, turned round in 3D instead of flat
-  const [tab, setTab_] = useState<(typeof tabs)[number]>((own && !spec.edits?.more?.vars && !spec.edits?.items?.some((item) => item.type === 'form' && (item.form === 'block' || item.form === 'free' || item.form === 'flex'))) || can === 'note' ? 'Edit' : '3D');
+  const [tab, setTab_] = useState<(typeof tabs)[number]>((own && !spec.edits?.more?.vars && !spec.edits?.items?.some((item) => item.type === 'form' && (item.form === 'block' || item.form === 'free' || item.form === 'flex' || item.form === 'file'))) || can === 'note' ? 'Edit' : '3D');
   const setTab = (to: (typeof tabs)[number]) => { setTab_(to); setTurned(false); };
   const in3d = tab === '3D' || turned;
   const [tool, setTool_] = useState<ToolName>(can === 'note' ? 'comment' : can === 'look' ? 'select' : own && nothing ? 'draw' : 'select');
@@ -649,7 +699,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
   const linkOf = (one: Spec, more: Record<string, string> = {}) => `${window.location.origin}${window.location.pathname}#${toQuery(one)}${Object.entries(more).filter(([, value]) => value).map(([key, value]) => `&${key}=${encodeURIComponent(value)}`).join('')}`;
   const setNotes = (list: Note[]) => setSpec({ ...spec, notes: list.length ? list : undefined }, false);
   const approve = (who: string | null) => setSpec({ ...spec, ok: who ? { who, at: nowAt(), key: printOf(designOf(spec)) } : undefined }, false);
-  const saveFile = () => save(fileName(spec), toFile(toQuery(spec), find(spec.id)?.versions), 'application/json');
+  const saveFile = () => save(fileName(spec), toFile(toQuery(spec), find(spec.id)?.versions, heldFor(spec.edits)), 'application/json');
   const showIds = (ids: string[]) => { setSide('sizes'); setSheet(null); setPicked(ids); setTool('select'); setTab('Edit'); };
   // Touching one of a group takes all of it. Touching it again, inside the group, takes just that one.
   const pick = (ids: string[]) => { const all = together(spec.edits?.more, ids); const inside = ids.length === 1 && here.length > 1 && here.includes(ids[0]); setPicked(inside ? ids : all); if (all.length) setSide('sizes'); };
@@ -826,16 +876,23 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
     if (oneItem?.type === 'bar') setEdits(setItem(edits, oneItem.id, { length: Math.min(6000, n1(oneItem.length * sx)) }), true, 'Stretched it');
     else if (oneItem?.type === 'shape') setEdits(setItem(edits, oneItem.id, { w: n1(oneItem.w * sx), h: n1(oneItem.h * (oneItem.shape === 'circle' ? sx : sy)), t: oneItem.t > 12 || sz > 1.5 ? n1(oneItem.t * sz) : oneItem.t } as Partial<Item>), true, 'Stretched it');
     else if (oneItem?.type === 'form' && oneItem.form === 'block') setEdits(setForm(edits, oneItem.id, resized(oneItem, { w: n1(oneItem.p.w * sx), h: n1(oneItem.p.h * sy), deep: n1(oneItem.p.deep * sz) })), true, 'Stretched it');
+    else if (oneItem?.type === 'form' && oneItem.form === 'file') setEdits(setForm(edits, oneItem.id, { p: { ...oneItem.p, w: n1(oneItem.p.w * sx), h: n1(oneItem.p.h * sy), deep: n1(oneItem.p.deep * sz) } }), true, 'Stretched it');
     else if (oneItem?.type === 'form') setEdits(setForm(edits, oneItem.id, grown(oneItem, n1(oneItem.w * sx), n1(oneItem.h * sy))), true, 'Stretched it');
     else { const part = drawing.parts.find((one) => one.id === here[0]); if (part?.kind === 'tube') setEdits(setMove(edits, part.id, { run: n1(part.length * [sx, sy, sz][part.axis]) }), true, 'Stretched it'); else if (part?.kind === 'board') setEdits(setMove(edits, part.id, { w: n1(longOf(part.u) * [sx, sy, sz][part.u.findIndex((n) => Math.abs(n) > 0.5)]), h: n1(longOf(part.v) * [sx, sy, sz][part.v.findIndex((n) => Math.abs(n) > 0.5)]) }), true, 'Stretched it'); }
   };
   const bringIn = async (file_: File) => {
-    if (!/\.(dxf|svg)$/i.test(file_.name)) { onFile(file_); return; }
-    const found = shapesIn(file_.name, file_.size < 2e7 ? await file_.text().catch(() => '') : '');
-    if (!found.length) { tell('We found no closed shapes in that file.'); return; }
-    const made = putDown(spec.edits ?? {}, found);
+    if (!canOpen(file_.name)) { onFile(file_); return; }
+    if (isPart(file_.name)) tell(`Opening ${file_.name}`);
+    const now = latest.current;
+    const right = isPart(file_.name) && drawing.solids.length ? Math.max(...drawing.solids.map((one) => reachOf(one).hi[0])) + 40 : 0;
+    const made = await bringing(file_, now.edits ?? {}, right);
+    if (made.why) { tell(made.why); return; }
+    if (latest.current !== now) { tell('The drawing changed while that was opening. Bring it in again.'); return; }
     setEdits(made.edits, true, `Opened ${file_.name}`.slice(0, 60));
-    setTab('Edit'); setView('front'); setPicked(made.ids);
+    tell(made.said ?? '');
+    setPicked(made.ids);
+    if (isPart(file_.name)) { setTab('3D'); return; }
+    setTab('Edit'); setView('front');
     window.setTimeout(() => pad.current?.fit(), 80);
   };
   // eslint-disable-next-line react-hooks/refs -- the commands only touch refs once they are run
@@ -891,7 +948,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
             <button type="button" className="ws-icon" aria-pressed={right} aria-label="Sizes" data-tip={`${right ? 'Hide' : 'Show'} the sizes, G N`} onClick={() => toggle('right')}><Icon name={narrow ? 'sliders' : 'right'} /></button>
             {!nothing && narrow && fileMenu}
             {!nothing && can !== 'look' && !(live && can === 'note') && <button type="button" className="draw-share" onClick={() => { onShare(); setWindow('share'); }} aria-label={can === 'note' ? 'Send it back' : 'Share'}><span>{can === 'note' ? 'Send back' : 'Share'}</span></button>}
-            {!right && !narrow && !nothing && can === 'change' && <button type="button" className="primary-button draw-go ws-order" onClick={() => setTeam(true)}>Send for price</button>}
+            {!right && !narrow && sendable && can === 'change' && <button type="button" className="primary-button draw-go ws-order" onClick={() => setTeam(true)}>Send for price</button>}
           </div>
         </header>
 
@@ -937,7 +994,7 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
           {tab === 'Edit' && !turned && (flat
             ? <><FlatOr onFlat={() => {}} onTurn={turnRound} /><HoleEditor flat={flat} thickness={spec.sizes.thickness} size={spec.sizes.hole ?? 10} onChange={(holes) => setSpec({ ...spec, holes: holes.map((hole) => ({ ...hole, x: Math.round(hole.x), y: Math.round(hole.y) })) })} /></>
             : <Editor grid={layout.grid} onGrid={() => setLayout({ grid: !layout.grid })} onTurn={turnRound} pointed={pointed} onTools={narrow && can === 'change' ? () => { setSide('tools'); setSheet('right'); } : undefined} pad={pad} onJoin={() => openJoint()} onMenu={onTouch2} shaping={shaping} setShaping={(id) => { if (id) shape(id); else { setShaping(null); setNode(null); } }} node={node} setNode={setNode} canPaste={setCanPaste} live={live} drawing={seen} edits={spec.edits ?? {}} view={view} setView={setView} chosen={here} setChosen={pick} locked={locked} can={can} notes={written} openNote={openNote} onNote={(id) => { setOpenNote(id); talk(); }} pin={pin} onPin={(spot) => { setPin(spot); setOpenNote(null); talk(); }} onChange={setEdits} mark={mark} full={full} onFull={() => (full ? showAll() : setFull(true))} widest={widest}
-                tube={own ? spec.sizes.tube : Math.min(40, ...drawing.parts.flatMap((part) => (part.kind === 'tube' ? [part.size] : [])))} tool={tool} setTool={setTool} underlay={underlay} setUnderlay={setUnderlay} />)}
+                tube={own ? spec.sizes.tube : Math.min(40, ...drawing.parts.flatMap((part) => (part.kind === 'tube' ? [part.size] : [])))} tool={tool} setTool={setTool} underlay={underlay} setUnderlay={setUnderlay} photo={along?.photo} />)}
           {(tab === '3D' || tab === 'Edit') && !nothing && <Cube cube={cube} onTurn={(dx, dy) => { if (lift3()) view3.current?.orbit(dx, dy); }} onSide={toSide} />}
           {tab === 'Drawing' && !nothing && <div className="draw-views">{(['front', 'side', 'top'] as View[]).map((view) => <Sheet key={view} drawing={drawing} view={view} />)}{worked.flatMap(({ item, name: called }) => workedSides(item).map(({ on, name: where }) => <Worked key={`${item.id}${on}`} item={item} on={on} name={worked.length > 1 ? `${called}. ${where}` : where} />))}</div>}
           {tab === 'Cut list' && !nothing && (
@@ -970,18 +1027,18 @@ function Studio({ live, room, onShare, spec, setSpec: put, mark, undo, redo, not
           </div>
         </Panel>}
 
-        {!nothing && can === 'change' && <div className="draw-price">
+        {sendable && can === 'change' && <div className="draw-price">
             {!team && <div className="draw-pay"><button type="button" className="primary-button draw-go" onClick={() => setTeam(true)}>Send for price</button></div>}
         </div>}
       </div>
       <Tips />
 
-      {window_ === 'share' && <Share live={live} room={room} title={title} back={can === 'note'} linkFor={(allow, from) => linkOf(spec, { can: allow === 'change' ? '' : allow, from })} onSent={() => keepVersion(spec.id!, 'Shared', toQuery(spec))} onFile={saveFile} onClose={() => setWindow('')} />}
+      {window_ === 'share' && <Share parts={filesIn(spec.edits).length > 0} live={live} room={room} title={title} back={can === 'note'} linkFor={(allow, from) => linkOf(spec, { can: allow === 'change' ? '' : allow, from })} onSent={() => keepVersion(spec.id!, 'Shared', toQuery(spec))} onFile={saveFile} onClose={() => setWindow('')} />}
       {window_ === 'versions' && <Versions live={live} id={spec.id!} now={toQuery(spec)} can={can === 'change'} onUse={(link) => { const got = fromQuery(new URLSearchParams(link)); if (!got) return; keepVersion(spec.id!, 'Before going back', toQuery(spec)); setPicked([]); setSpec({ ...got, id: spec.id, notes: spec.notes, locked: spec.locked, ok: got.ok ?? spec.ok }); setWindow(''); }} onClose={() => setWindow('')} />}
       {window_ === 'stuff' && <Materials model={model} sizes={spec.sizes} edits={spec.edits ?? {}} groups={groups} onUse={use} onClose={() => setWindow('')} />}
       {window_ === 'program' && spec && <Program drawing={drawing} edits={spec.edits ?? {}} title={title} ids={here.length ? here : canProgram(drawing, spec.edits?.more)} change={(edits, did) => setEdits(edits, true, did)} onClose={() => setWindow('')} />}
       {window_ === 'keys' && <Shortcuts all={every} onClose={() => setWindow('')} />}
-      {team && <Dialog wide title="Send for price" onClose={() => setTeam(false)}><TeamForm link={linkOf({ ...spec, locked: undefined })} said={written.map((note) => `${note.done ? 'Settled. ' : ''}${note.who}: ${note.text}${(note.re ?? []).map((re) => ` / ${re.who}: ${re.text}`).join('')}`).join('\n')} signed={signed ? `${spec.ok!.who}, ${whenWas(spec.ok!.at)}` : ''} onSent={(reference) => keepVersion(spec.id!, `Sent ${reference}`, toQuery(spec), `Sent, ${reference}`)} model={model} name={name} drawing={drawing} load={spec.load} checks={checks} makeFiles={() => [new File([makePdf() as BlobPart], `${file}.pdf`, { type: 'application/pdf' })]} asked={asked} /></Dialog>}
+      {team && <Dialog wide title="Send for price" onClose={() => setTeam(false)}><TeamForm edits={spec.edits} along={along?.files} drawn={() => new File([toFile(toQuery(spec), [], heldFor(spec.edits))], fileName(spec))} link={linkOf({ ...spec, locked: undefined })} said={written.map((note) => `${note.done ? 'Settled. ' : ''}${note.who}: ${note.text}${(note.re ?? []).map((re) => ` / ${re.who}: ${re.text}`).join('')}`).join('\n')} signed={signed ? `${spec.ok!.who}, ${whenWas(spec.ok!.at)}` : ''} onSent={(reference) => keepVersion(spec.id!, `Sent ${reference}`, toQuery(spec), `Sent, ${reference}`)} model={model} name={name} drawing={drawing} load={spec.load} checks={checks} makeFiles={() => nothing ? [] : [new File([makePdf() as BlobPart], `${file}.pdf`, { type: 'application/pdf' })]} asked={asked} /></Dialog>}
       {window_ === 'history' && <History steps={history} now={step} onGo={(to) => { setWindow(''); setShaping(null); jump(to); }} onClose={() => setWindow('')} />}
       {window_ === 'names' && <Names edits={spec.edits ?? {}} sizes={spec.sizes} change={(edits, did) => setEdits(edits, true, did)} onClose={() => setWindow('')} />}
       {window_ === 'rules' && <Rules drawing={drawing} edits={spec.edits ?? {}} broken={broken} change={(edits, did) => setEdits(edits, true, did)} onClose={() => setWindow('')} />}
@@ -1008,10 +1065,12 @@ function linesIn(drawing: Drawing): CutLine[] {
 }
 
 // The drawing goes to the team with the request, so nobody has to describe it twice.
-function TeamForm({ checks, link, said, signed, onSent, model, name, drawing, load, makeFiles, asked }: { checks: string[]; link: string; said: string; signed: string; onSent: (reference: string) => void; model: Model; name: string; drawing: Drawing; load?: number; makeFiles: () => File[]; asked: string }) {
+function TeamForm({ edits, along, drawn, checks, link, said, signed, onSent, model, name, drawing, load, makeFiles, asked }: { edits?: Edits; along?: File[]; drawn: () => File; checks: string[]; link: string; said: string; signed: string; onSent: (reference: string) => void; model: Model; name: string; drawing: Drawing; load?: number; makeFiles: () => File[]; asked: string }) {
   const [extra, setExtra] = useState('');
+  const [came, setCame] = useState<File[]>([]); // what the parts in it were opened from
+  useEffect(() => { let gone = false; void filesFor(edits).then((all) => { if (!gone && all.length) setCame(all); }); return () => { gone = true; }; }, [edits]);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the files follow the drawing
-  const files = useMemo(() => makeFiles(), [drawing, name, load]);
+  const files = useMemo(() => [...makeFiles(), ...(filesIn(edits).some((id) => broughtOf(id)) ? [drawn()] : []), ...came, ...(along ?? [])].slice(0, 8), [drawing, name, load, came, along]);
   const route = { name: `${model.id === 'own' ? 'Own design' : model.name} to make`, prefix: 'QD', button: 'Send for price', done: 'We have your drawing.', next: 'We check it can be made, then reply within one working day with a price and a date.' };
   return (
     <section className="draw-team">

@@ -12,7 +12,7 @@ import SignIn from './SignIn';
 export type { Can };
 const allowed: [Can, string][] = [['note', 'Comment'], ['change', 'Change it'], ['look', 'Only look']];
 
-export default function Share({ live, room, title, linkFor, back, onSent, onFile, onClose }: { live: Live | null; room?: string; title: string; linkFor: (can: Can, from: string) => string; back: boolean; onSent: () => void; onFile: () => void; onClose: () => void }) {
+export default function Share({ live, room, title, linkFor, back, parts, onSent, onFile, onClose }: { parts: boolean; live: Live | null; room?: string; title: string; linkFor: (can: Can, from: string) => string; back: boolean; onSent: () => void; onFile: () => void; onClose: () => void }) {
   const account = useAccount();
   const { links, mine, on } = useSeen(live);
   const [together, setTogether] = useState(Boolean(liveUrl) && !back);
@@ -43,7 +43,8 @@ export default function Share({ live, room, title, linkFor, back, onSent, onFile
         </div>
         <p role="status">{said || (back ? 'When they open it, your changes and comments join theirs.' : together ? 'Anyone with the link is on this same drawing.' : can === 'look' ? 'They see it, and nothing they press changes yours.' : 'They get their own copy. When they send it back, open the link and it joins yours.')}</p>
         {together && mine && <p><button type="button" className="text-button is-bad" onClick={stop}>Stop these links</button></p>}
-        {long && <p className="draw-notes is-alert"><span>This drawing is large, and some chat apps cut long links.</span> <button type="button" className="text-button" onClick={() => { done(); onFile(); }}>Send a file instead</button></p>}
+        {parts && <p className="draw-notes is-alert"><span>A link cannot carry the parts from your file. They show as boxes.</span> <button type="button" className="text-button" onClick={() => { done(); onFile(); }}>Send a file instead</button></p>}
+        {!parts && long && <p className="draw-notes is-alert"><span>This drawing is large, and some chat apps cut long links.</span> <button type="button" className="text-button" onClick={() => { done(); onFile(); }}>Send a file instead</button></p>}
       </>}
     </Dialog>
   );

@@ -1,4 +1,5 @@
 // What a formed piece is: bent bar, rolled or folded sheet, a taper, a turned part or something bought in. Its solids, about its own middle, and what to say on the cut list.
+import { broughtOf, sized } from './brought.ts';
 import { blockParts, type Bit as Cut6 } from './block.ts';
 import { along, bits, blend, coneFlat, flatRoll, folded, formNames, handlePath, rolled, round, spin, skinOf, wound, volumeOf, type FormName, type Made, type Params, type Side } from './forms.ts';
 import { endsOf, flexed, flexing, madeFrom, withCuts, type Flexing } from './flex.ts';
@@ -10,7 +11,7 @@ import { areaOf, boxOf, type Loop } from './shapes.ts';
 import type { Stuff } from './stuff.ts';
 import type { Vec } from './vec.ts';
 
-export type FormShape = { form: FormName; m?: Stuff; section?: string; roll?: number; p: Params; line?: [number, number][]; runs?: number[]; turns?: number[]; loops?: Loop[]; cuts?: Cut6[]; ribs?: Rib[]; pulls?: Pull[]; t: number };
+export type FormShape = { form: FormName; file?: string; m?: Stuff; section?: string; roll?: number; p: Params; line?: [number, number][]; runs?: number[]; turns?: number[]; loops?: Loop[]; cuts?: Cut6[]; ribs?: Rib[]; pulls?: Pull[]; t: number };
 // Either a skin, or an outline pushed along: U and V are the way its two directions run, W the push.
 type Bit = { made: Made } | { loops: Loop[]; at: Vec; U: Vec; V: Vec; W: Vec };
 export type FlatOf = { width: number; height: number; loops?: Loop[]; bends: [number, number, number, number][]; angles?: number[]; slits?: [number, number, number, number][]; sides?: Side[]; faces?: Face[] }; // sides: along a sheet folded one way. faces: every flat part of one folded more than one way
@@ -31,17 +32,29 @@ export const isFold = (turn = 0) => Math.abs(turn) > 0;
 const known = new Map<string, Body>();
 export function bodyOf(item: FormShape): Body {
   const { form, section, roll, p, line, runs, turns, loops, cuts, ribs, pulls, t } = item;
-  const name = JSON.stringify([form, section, roll, p, line, runs, turns, loops, cuts, ribs, pulls, form === 'spin' || form === 'free' || form === 'flex' ? 0 : t, form === 'flex' ? item.m : 0]);
+  const whole = form === 'file' ? broughtOf(item.file) : undefined;
+  const name = JSON.stringify([item.file, Boolean(whole), form, section, roll, p, line, runs, turns, loops, cuts, ribs, pulls, form === 'spin' || form === 'free' || form === 'flex' ? 0 : t, form === 'flex' ? item.m : 0]);
   const found = known.get(name);
   if (found) return found;
-  const made = build(item);
-  const all = made.bits.flatMap(pointsOf);
+  const made = form === 'file' ? broughtIn(item) : build(item);
+  const all = form === 'file' ? [0, 1].map((k) => [p.w, p.h, p.deep].map((n) => (k - 0.5) * n) as Vec) : made.bits.flatMap(pointsOf);
   const lo = [0, 1, 2].map((i) => Math.min(...all.map((one) => one[i])));
   const hi = [0, 1, 2].map((i) => Math.max(...all.map((one) => one[i])));
   const body: Body = { ...made, middle: lo.map((n, i) => (n + hi[i]) / 2) as Vec, span: lo.map((n, i) => Math.round((hi[i] - n) * 10) / 10) as Vec, name: formNames[form] };
   if (known.size > 300) known.clear();
   known.set(name, body);
   return body;
+}
+
+// A part from a file, at the size it is now. Where its shape is not here, the box it fills.
+function broughtIn({ file, p }: FormShape): Omit<Body, 'middle' | 'span' | 'name'> {
+  const one = broughtOf(file);
+  const size: Vec = [p.w, p.h, p.deep];
+  const words = `${size.map(mm).join(' x ')}mm, as in your file`;
+  if (!one) return { bits: [{ loops: [[[-p.w / 2, -p.h / 2], [p.w / 2, -p.h / 2], [p.w / 2, p.h / 2], [-p.w / 2, p.h / 2]]], at: [0, 0, -p.deep / 2], U: X, V: Y, W: [0, 0, p.deep] }], mm3: p.w * p.h * p.deep, words, checks: ['its shape is on the device that opened it. Ask for the Qutlas file to see it here.'] };
+  const by = size.map((n, i) => (n / one.span[i]) * (i === 0 && p.flip ? -1 : 1)) as Vec;
+  const grow = Math.abs(by[0] * by[1] * by[2]);
+  return { bits: [{ made: { ...sized(one, by), id: `${file} ${by.map((n) => n.toFixed(5)).join()}`, light: sized(one.light, by) } }], mm3: one.mm3 * grow, mm2: one.mm2 * grow ** (2 / 3), words, checks: [] };
 }
 
 function build({ form, m, section, roll, p, line, runs, turns, loops, cuts, ribs, pulls }: FormShape): Omit<Body, 'middle' | 'span' | 'name'> {

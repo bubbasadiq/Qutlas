@@ -51,7 +51,7 @@ export const mostHoles = 400;
 export type BarItem = Placed & { type: 'bar'; m?: Stuff; length: number; size: number; section?: string; roll?: number; join?: boolean; shelf?: 'wood' | 'steel' }; // section: what it is when it is not one of the plain square tubes. roll: quarter turns about its own run
 export type ShapeItem = Placed & { type: 'shape'; m?: Stuff; fill?: Fill; shape: ShapeName; w: number; h: number; t: number; band?: number; corner?: number; ease?: number; flip?: boolean; wood?: boolean; cut?: boolean; text?: string; loops?: Loop[]; path?: Node[][]; shell?: number; on?: string; hole?: 'tapped' | 'countersunk'; thru?: 'all' | 'far'; fit?: string }; // thru: in a tray, which walls it goes through. Without it, the one nearest you
 // // path: an outline whose corners and edges can be worked on. shell: hollowed out, leaving walls this thick. on: drawn on the face of this piece, x and y from its corner. band: only the outline, this wide. cut: taken out instead of added
-export type FormItem = Placed & { type: 'form'; m?: Stuff; form: FormName; section?: string; roll?: number; p: Params; line?: [number, number][]; runs?: number[]; turns?: number[]; loops?: Loop[]; cuts?: Cut6[]; ribs?: Rib[]; pulls?: Pull[]; core?: Core; w: number; h: number; t: number; cut?: undefined }; // ribs: the sections of a freeform piece. cuts: what is worked into a block. w, h and t are the box round it
+export type FormItem = Placed & { type: 'form'; m?: Stuff; form: FormName; file?: string; section?: string; roll?: number; p: Params; line?: [number, number][]; runs?: number[]; turns?: number[]; loops?: Loop[]; cuts?: Cut6[]; ribs?: Rib[]; pulls?: Pull[]; core?: Core; w: number; h: number; t: number; cut?: undefined }; // ribs: the sections of a freeform piece. cuts: what is worked into a block. w, h and t are the box round it
 export type Item = BarItem | ShapeItem | FormItem;
 // A change to a piece the drawing made: where it went, how long, how thick.
 export type Move = { d?: Vec; run?: number; size?: number; w?: number; h?: number; t?: number; corner?: number; ease?: number; m?: Stuff; fill?: Fill };
@@ -236,7 +236,7 @@ export class Job {
     const item = part.item as FormItem;
     const body = bodyOf(item);
     const metal = isMetal(this.of('steel', false, item.m)) ? this.of('steel', false, item.m) : item.form === 'spin' ? item.m! : 'steel';
-    const material: Stuff = body.profile ? (body.profile.kind === 'timber' ? (item.m && isTimber(item.m) ? item.m : 'hardwood') : metal) : bought.includes(item.form) ? 'steel' : item.form === 'flex' ? madeFrom(item.m) : (item.form === 'blend' || item.form === 'block' || item.form === 'free') && item.m ? item.m : metal;
+    const material: Stuff = body.profile ? (body.profile.kind === 'timber' ? (item.m && isTimber(item.m) ? item.m : 'hardwood') : metal) : bought.includes(item.form) ? 'steel' : item.form === 'flex' ? madeFrom(item.m) : (item.form === 'blend' || item.form === 'block' || item.form === 'free' || item.form === 'file') && item.m ? item.m : metal;
     const { label } = part;
     const place = (p: Vec) => worldAt(item, p[0] - body.middle[0], p[1] - body.middle[1], p[2] - body.middle[2]);
     const o = worldAt(item, 0, 0);
@@ -262,14 +262,16 @@ export class Job {
     } else if (body.profile) {
       const long = Math.round(body.length!);
       key = this.add(`${material}|${item.form}|${JSON.stringify([item.section, item.p, item.line])}${drilled?.key ?? ''}`, { label, material, kg, ...(material === 'steel' && body.profile.priced && !drilled ? { bar: { sectionId: item.section!, length: long } } : {}), size: `${material === 'steel' ? '' : `${stuff[material].name}, `}${body.profile.name}, ${long}mm long before bending${body.words ? `, ${body.words}` : ''}${drilled?.words ?? ''}` });
-    } else key = this.add(`${material}|${item.form}|${JSON.stringify([item.p, item.loops, item.cuts, item.ribs, item.pulls, core])}${drilled?.key ?? ''}`, { label, material, kg, ...(bought.includes(item.form) ? { bought: true } : {}), size: `${stuff[material].name}${body.thick ? `, ${body.thick}mm` : ''}, ${body.words}${inside}${drilled?.words ?? ''}${bought.includes(item.form) ? ', bought in' : ''}` });
+    } else key = this.add(`${material}|${item.form}|${JSON.stringify([item.p, item.loops, item.cuts, item.ribs, item.pulls, core, item.file])}${drilled?.key ?? ''}`, { label, material, kg, ...(bought.includes(item.form) ? { bought: true } : {}), size: `${stuff[material].name}${body.thick ? `, ${body.thick}mm` : ''}, ${body.words}${inside}${drilled?.words ?? ''}${bought.includes(item.form) ? ', bought in' : ''}` });
     if (item.form === 'block') { this.show({ ...this.blockSolid(body, { label, material, part: part.id, bites }, place, way, item.p.r), ...(core ? { core } : {}) }, key); return; }
     const one: Solid[] = [];
     for (const bit of body.bits) {
       if ('made' in bit) {
         const points = bit.made.points.flatMap((_, i, all) => (i % 3 ? [] : place([all[i], all[i + 1], all[i + 2]])));
-        const box = [0, 1, 2].map((k) => { const all = points.filter((_, i) => i % 3 === k); return [Math.min(...all), Math.max(...all)]; });
-        this.show({ label, material, at: box.map((one) => one[0]) as Vec, u: [box[0][1] - box[0][0], 0, 0], v: [0, box[1][1] - box[1][0], 0], w: [0, 0, box[2][1] - box[2][0]], made: { points, faces: bit.made.faces, rings: bit.made.rings }, part: part.id, bites, ...(core ? { core } : {}), ...(body.flex ? { slit: true } : {}) }, key);
+        const box = [0, 1, 2].map((k) => { let [lo, hi] = [Infinity, -Infinity]; for (let i = k; i < points.length; i += 3) { lo = Math.min(lo, points[i]); hi = Math.max(hi, points[i]); } return [lo, hi]; });
+        const { light } = bit.made;
+        const own = bit.made.id && { id: `${bit.made.id} ${[[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]].map((p) => place(p as Vec).map((n) => Math.round(n * 1e5)).join()).join(' ')}`, ...(light ? { light: { points: light.points.flatMap((_, i, all) => (i % 3 ? [] : place([all[i], all[i + 1], all[i + 2]]))), faces: light.faces } } : {}) };
+        this.show({ label, material, at: box.map((one) => one[0]) as Vec, u: [box[0][1] - box[0][0], 0, 0], v: [0, box[1][1] - box[1][0], 0], w: [0, 0, box[2][1] - box[2][0]], made: { points, faces: bit.made.faces, rings: bit.made.rings, ...own }, part: part.id, bites, ...(core ? { core } : {}), ...(body.flex ? { slit: true } : {}) }, key);
         continue;
       }
       const edge = boxOf([bit.loops[0]]);

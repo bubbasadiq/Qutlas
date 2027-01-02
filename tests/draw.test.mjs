@@ -14,7 +14,7 @@ import { approved, designOf, fits, fromQuery, toQuery } from '../app/lib/draw/li
 import { barPlans, sheetPlans } from '../app/lib/draw/nest.ts';
 import { stepFile } from '../app/lib/draw/step.ts';
 import { plainLoop, stretches } from '../app/lib/draw/arcs.ts';
-import { carved, checkFile, fitOf, joined, loadKernel } from '../app/lib/draw/kernel.ts';
+import { bringFile, carved, checkFile, fitOf, joined, loadKernel } from '../app/lib/draw/kernel.ts';
 import { mend } from '../app/lib/draw/mend.ts';
 import { holds, strongEnough } from '../app/lib/draw/strength.ts';
 import { choices } from '../app/lib/draw/stuff.ts';
@@ -646,4 +646,48 @@ test('a bracket or a stand asked to hold a weight is drawn holding it', () => {
     assert.ok(holds(findModel(spec.model), spec.sizes).kg >= spec.load, words);
   }
   assert.equal(readRequest('bracket 50mm wide for 80kg').spec.sizes.width, 50, 'a width that was asked for is kept');
+});
+
+test('a 3D file becomes a piece that can be worked on like any other', async () => {
+  assert.ok(await loadKernel());
+  const { broughtOf, heldFor, hold, nameOfSkin } = await import('../app/lib/draw/brought.ts');
+  const { grown } = await import('../app/lib/draw/craft.ts');
+  // An L, 60 wide, 20 deep and 40 tall on its z, with a 20 thick foot: 32 cm3, well away from nothing.
+  const l = [[0, 0], [60, 0], [60, 20], [20, 20], [20, 40], [0, 40]];
+  const at = ([x, z], y) => [x + 500, y + 300, z + 100];
+  const sides = [];
+  l.forEach((p, i) => { const q = l[(i + 1) % 6]; sides.push([at(p, 0), at(q, 0), at(q, 20)], [at(p, 0), at(q, 20), at(p, 20)]); });
+  for (const y of [0, 20]) for (const [a, b, c] of [[0, 1, 2], [0, 2, 3], [0, 3, 4], [0, 4, 5]]) sides.push(y ? [at(l[a], y), at(l[c], y), at(l[b], y)] : [at(l[a], y), at(l[b], y), at(l[c], y)]);
+  const words = `solid l\n${sides.map((side) => `facet normal 0 0 0\nouter loop\n${side.map((p) => `vertex ${p.join(' ')}`).join('\n')}\nendloop\nendfacet`).join('\n')}\nendsolid`;
+  const came = bringFile(new TextEncoder().encode(words).buffer);
+  assert.deepEqual(came.part.span.map(Math.round), [60, 40, 20]); // it stands up, its height is the height
+  near(came.part.mm3, 32000, 1e-5, 'volume');
+  const file = nameOfSkin(came.part);
+  const item = { type: 'form', form: 'file', file, view: 'front', x: 30, y: 20, z: 10, w: 60, h: 40, t: 20, p: { w: 60, h: 40, deep: 20, flip: 0 } };
+  const made = putDown({}, [item, { type: 'shape', shape: 'circle', view: 'front', cut: true, x: 10, y: 30, z: 10, w: 8, h: 8, t: 5 }]);
+  const own = findModel('own');
+  const drawn = (edits) => draw(own, startSizes(own), 1, undefined, edits);
+  // Without its shape it is a box of the same size that says so.
+  const bare = drawn(made.edits);
+  assert.ok(bare.checks.some((one) => one.includes('Ask for the Qutlas file')));
+  hold({ [file]: came.part });
+  const now = drawn(made.edits);
+  assert.ok(!now.checks.some((one) => one.includes('Ask for the Qutlas file')));
+  const cm3 = (drawing) => { const { points: p, triangles: t } = joined(drawing); let sum = 0; for (let i = 0; i < t.length; i += 3) { const [a, b, c] = [0, 1, 2].map((k) => [...p.slice(t[i + k] * 3, t[i + k] * 3 + 3)]); sum += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6; } return Math.abs(sum) / 1000; };
+  near(cm3(now), 32 - Math.PI * 16 * 20 / 1000, 0.002, 'a hole through it');
+  // Stretched, turned over, and opened again from its link.
+  const [piece] = made.edits.items;
+  near(cm3(drawn({ items: [grown(piece, 120, 40)] })), 64, 1e-4, 'twice as wide');
+  near(cm3(drawn({ items: [{ ...piece, p: { ...piece.p, flip: 1 } }] })), 32, 1e-4, 'in a mirror');
+  const back = fromQuery(new URLSearchParams(toQuery({ model: 'own', sizes: startSizes(own), units: 1, edits: made.edits })));
+  assert.equal(back.edits.items[0].file, file);
+  for (const wrong of [{ file: '../x' }, { file: undefined }, { p: { w: 60, h: 40, deep: 0, flip: 0 } }]) assert.equal(fromQuery(new URLSearchParams(toQuery({ model: 'own', sizes: startSizes(own), units: 1, edits: { items: [{ ...piece, ...wrong }] } }))).edits?.items?.length ?? 0, 0);
+  // A saved file carries the shape.
+  const saved = fromFile(toFile('part=own', [], heldFor(made.edits)));
+  assert.equal(saved.parts[file].faces.length, broughtOf(file).faces.length);
+  near(saved.parts[file].mm3, 32000, 1e-4, 'kept volume');
+  // Two alike are one line, two of it.
+  const two = drawn(putDown({}, [item, { ...item, x: 200 }]).edits);
+  assert.equal(two.pieces.length, 1);
+  assert.equal(two.pieces[0].quantity, 2);
 });

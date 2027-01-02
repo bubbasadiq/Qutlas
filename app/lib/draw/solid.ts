@@ -31,7 +31,8 @@ export function cornersOf({ at, u, v, w, face, made, whole, more }: Solid): Vec[
 }
 
 // The box round a part, square to the drawing.
-export const reachOf = (solid: Solid) => { const all = cornersOf(solid); return { lo: [0, 1, 2].map((i) => Math.min(...all.map((p) => p[i]))), hi: [0, 1, 2].map((i) => Math.max(...all.map((p) => p[i]))) }; };
+export function boxRound(all: Vec[]) { const lo: Vec = [Infinity, Infinity, Infinity]; const hi: Vec = [-Infinity, -Infinity, -Infinity]; for (const p of all) for (const i of [0, 1, 2]) { if (p[i] < lo[i]) lo[i] = p[i]; if (p[i] > hi[i]) hi[i] = p[i]; } return { lo, hi }; }
+export const reachOf = (solid: Solid) => boxRound(cornersOf(solid));
 
 // An outline and its openings, pushed `deep` along W. U, V and W are square to each other and right handed.
 // Here depth comes towards you, as every 3D program has it. In the drawing it goes away.

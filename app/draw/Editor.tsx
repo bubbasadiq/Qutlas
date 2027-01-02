@@ -78,12 +78,12 @@ function shadow(solid: Solid, view: View): Loop[] {
   return [[...half(points), ...half([...points].reverse())]];
 }
 
-export default function Editor({ drawing, edits, view, setView, chosen, setChosen, onChange, mark, full, onFull, widest, tube, tool, setTool, underlay, setUnderlay, locked, can, notes, openNote, onNote, pin, onPin, live, pad, onMenu, onJoin, onTools, pointed, shaping, setShaping, node, setNode, canPaste, grid: grid_, onGrid, onTurn }: {
+export default function Editor({ drawing, edits, view, setView, chosen, setChosen, onChange, mark, full, onFull, widest, tube, tool, setTool, underlay, setUnderlay, photo, locked, can, notes, openNote, onNote, pin, onPin, live, pad, onMenu, onJoin, onTools, pointed, shaping, setShaping, node, setNode, canPaste, grid: grid_, onGrid, onTurn }: {
   grid: boolean; onGrid: () => void; onTurn: () => void;
   pad: React.RefObject<Pad | null>; onMenu: (touched: Touched) => void; onJoin: () => void; onTools?: () => void; pointed: string | null; shaping: string | null; setShaping: (id: string | null) => void; node: Spot | null; setNode: (node: Spot | null) => void; canPaste: (can: boolean) => void;
   live: Live | null; drawing: Drawing; edits: Edits; view: View; setView: (view: View) => void; chosen: string[]; setChosen: (ids: string[]) => void;
   onChange: (edits: Edits, remember?: boolean) => void; mark: () => void; full: boolean; onFull: () => void; widest: { d: number; x: number; y: number } | null;
-  tube: number; tool: ToolName; setTool: (tool: ToolName) => void; locked: string[]; can: Can; notes: Note[]; openNote: string | null; onNote: (id: string) => void; pin: Pin | null; onPin: (spot: Pin) => void; underlay: Underlay | null; setUnderlay: (underlay: Underlay | null) => void;
+  photo?: File; tube: number; tool: ToolName; setTool: (tool: ToolName) => void; locked: string[]; can: Can; notes: Note[]; openNote: string | null; onNote: (id: string) => void; pin: Pin | null; onPin: (spot: Pin) => void; underlay: Underlay | null; setUnderlay: (underlay: Underlay | null) => void;
 }) {
   const svg = useRef<SVGSVGElement>(null);
   const [area, setArea] = useState<[number, number]>([0, 0]);
@@ -716,7 +716,7 @@ export default function Editor({ drawing, edits, view, setView, chosen, setChose
             <Tool label="Select and move, V" words="Select" icon="select" on={tool === 'select' && !open} onClick={() => choose('select')} />
             <Tool label="Draw by hand, P" words="Draw" icon="draw" on={tool === 'draw' && !open} onClick={() => choose('draw')} />
             <Tool label="Add a shape, letters or a logo, A" words="Add" icon="shape" on={Boolean(open)} onClick={() => setOpen(open ? '' : 'shapes')} />
-            <Under say={setNotice} underlay={underlay} setUnderlay={(next) => { setUnderlay(next); setRuled(null); setOpen(''); }} at={look} area={area} />
+            <Under first={photo} say={setNotice} underlay={underlay} setUnderlay={(next) => { setUnderlay(next); setRuled(null); setOpen(''); }} at={look} area={area} />
             <i aria-hidden="true" />
           </>}
           <Tool label="Measure, M" words="Measure" icon="measure" on={tool === 'measure' && !open} onClick={() => choose(tool === 'measure' && can !== 'change' ? 'select' : 'measure')} />
@@ -768,12 +768,15 @@ function KnownSize({ onSize }: { onSize: (mm: number) => void }) {
 }
 
 // A photo or scan of a sketch, laid under the drawing to follow.
-function Under({ say, underlay, setUnderlay, at, area }: { say: (words: string) => void; underlay: Underlay | null; setUnderlay: (underlay: Underlay | null) => void; at: Look | null; area: [number, number] }) {
+function Under({ first, say, underlay, setUnderlay, at, area }: { first?: File; say: (words: string) => void; underlay: Underlay | null; setUnderlay: (underlay: Underlay | null) => void; at: Look | null; area: [number, number] }) {
   const input = useRef<HTMLInputElement>(null);
   const pick = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = '';
-    if (!file || !at) return;
+    if (file) await lay(file);
+  };
+  const lay = async (file: File) => {
+    if (!at) return;
     try {
       const bitmap = await createImageBitmap(file);
       const scale = Math.min(1, 2000 / Math.max(bitmap.width, bitmap.height));
@@ -786,6 +789,11 @@ function Under({ say, underlay, setUnderlay, at, area }: { say: (words: string) 
       say('');
     } catch { say('That picture would not open. Use a PNG or JPG.'); }
   };
+  // A picture that came with the drawing goes down by itself, once there is somewhere to put it.
+  const laid = useRef(false);
+  const ready = Boolean(at && area[0]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once
+  useEffect(() => { if (first && ready && !laid.current && !underlay) { laid.current = true; void lay(first); } }, [first, ready]);
   return <><input ref={input} type="file" hidden accept="image/*" onChange={pick} /><Tool label={underlay ? 'Take the picture away' : 'Draw over a photo of a sketch'} words={underlay ? 'Clear' : 'Trace'} icon={underlay ? 'remove' : 'trace'} on={Boolean(underlay)} onClick={() => (underlay ? setUnderlay(null) : input.current?.click())} /></>;
 }
 
