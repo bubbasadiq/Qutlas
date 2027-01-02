@@ -188,7 +188,7 @@ function Act({ icon, words, bad, main, on, onClick }: { icon: IconName; words: s
 }
 
 // The few things people do most, beside the drawing on a phone.
-export function Quick({ drawing, edits, ids, view, onChange, setChosen, onJoin }: { drawing: Drawing; edits: Edits; ids: string[]; view: View; onChange: (edits: Edits) => void; setChosen: (ids: string[]) => void; onJoin: () => void }) {
+export function Quick({ drawing, edits, ids, view, onChange, setChosen, onJoin, onAsk }: { drawing: Drawing; edits: Edits; ids: string[]; view: View; onChange: (edits: Edits) => void; setChosen: (ids: string[]) => void; onJoin: () => void; onAsk?: (id: string) => void }) {
   const id = ids.length === 1 ? ids[0] : null;
   const item = id ? itemOf(edits, id) : undefined;
   const part = drawing.parts.find((one) => one.id === id);
@@ -200,10 +200,10 @@ export function Quick({ drawing, edits, ids, view, onChange, setChosen, onJoin }
         : id && item?.type === 'shape' ? <Num key={id} label="Width" value={item.w} least={10} most={2440} onChange={(w) => onChange(setItem(edits, id, (item.shape === 'own' || item.shape === 'circle' ? { w, h: Math.round((w * item.h) / item.w) } : { w }) as Partial<Item>))} />
           : <strong>{id ? part?.label : `${ids.length} pieces`}</strong>}
       {ids.length > 1 && <button type="button" aria-label="Join them" onClick={onJoin}><Icon name="join" /></button>}
-      <button type="button" aria-label="Copy it" onClick={() => take(repeat(edits, drawing, ids, view, 1, 40, view === 'top' ? 40 : 0))}><Icon name="copy" /></button>
+      <button type="button" aria-label="Copy it" onClick={() => (onAsk ? onAsk('double') : take(repeat(edits, drawing, ids, view, 1, 40, view === 'top' ? 40 : 0)))}><Icon name="copy" /></button>
       <button type="button" aria-label="Mirror it" onClick={() => take(mirror(edits, drawing, ids, view))}><Icon name="mirror" /></button>
-      <button type="button" aria-label="Bring to front" onClick={() => onChange(layer(edits, drawing, ids, view, 'front'))}><Icon name="toFront" /></button>
-      <button type="button" aria-label="Send to back" onClick={() => onChange(layer(edits, drawing, ids, view, 'back'))}><Icon name="toBack" /></button>
+      <button type="button" aria-label="Bring to front" onClick={() => (onAsk ? onAsk('to-front') : onChange(layer(edits, drawing, ids, view, 'front')))}><Icon name="toFront" /></button>
+      <button type="button" aria-label="Send to back" onClick={() => (onAsk ? onAsk('to-back') : onChange(layer(edits, drawing, ids, view, 'back')))}><Icon name="toBack" /></button>
       <button type="button" className="is-bad" aria-label="Remove it" onClick={() => { onChange(remove(edits, ids)); setChosen([]); }}><Icon name="remove" /></button>
     </div>
   );
