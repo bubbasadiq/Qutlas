@@ -536,3 +536,18 @@ button.record-line:hover { background: linear-gradient(90deg, transparent, var(-
 .hard-from { margin-top: 3rem; color: var(--quiet); font-size: var(--small); }
 .hard-from a { color: var(--link); text-decoration: none; }
 @media (max-width: 700px) { .hard-facts { grid-template-columns: minmax(0, 1fr); gap: 1.3rem; } .hard-miss { grid-template-columns: minmax(0, 1fr); } }
+
+/* The quick-release mount */
+.mount-view { position: relative; overflow: hidden; margin-top: calc(var(--space) * -.25); border-radius: var(--radius-big); background: var(--grey); text-align: center; }
+.mount-canvas { aspect-ratio: 2000 / 1120; cursor: grab; }
+.mount-canvas:active { cursor: grabbing; }
+.mount-canvas canvas { display: block; }
+.mount-view img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.mount-view button { position: absolute; bottom: 1.5rem; left: 50%; translate: -50% 0; background: var(--white); }
+.mount-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(2rem, 5vw, 5rem); margin-top: clamp(3rem, 6vw, 5rem); }
+.mount-facts h2 { font-size: var(--lead); }
+.mount-facts p { margin-top: .6rem; color: var(--quiet); }
+.mount-check { margin-top: 3rem; }
+@media (max-width: 760px) { .mount-view { margin-top: 0; } .mount-canvas { aspect-ratio: 1; } .mount-facts { grid-template-columns: minmax(0, 1fr); } }
+.mount-ask { margin-top: var(--space); scroll-margin-top: 5rem; }
+.mount-ask h2 { margin-bottom: 2rem; }

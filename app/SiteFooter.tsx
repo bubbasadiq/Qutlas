@@ -21,6 +21,7 @@ export default function SiteFooter({ brands }: { brands: NavBrand[] }) {
           <Link href="/materials/granite">Granite</Link>
           <Link href="/materials/passports">Material passports</Link>
           <Link href="/materials/programmed">Programmed steel</Link>
+          <Link href="/quick-release-mount">Quick-release mount</Link>
           <Link href="/project">Not sure yet</Link>
         </nav>
         <nav className="footer-column" aria-label="Buy">
