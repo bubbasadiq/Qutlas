@@ -20,7 +20,7 @@ export function stepsFor(piece: Piece, item?: FormItem): string[] {
   const m = piece.material as Stuff;
   const { flat } = piece;
   const out: string[] = [];
-  if (flat) { if (isTimber(m) && Math.min(flat.width, flat.height) > 250) out.push('Glue up boards'); out.push(item?.form === 'flex' ? (flat.slits ? 'Laser cut' : 'Rout with a 3mm cutter') : cutBy(m, piece.thickness)); } else if (item?.form === 'spin') out.push(isMetal(m) ? 'Turn on a lathe' : 'Turn'); else if (item?.form === 'free') out.push(piece.thickness ? '3D print, or shape and weld' : 'Mill or 3D print'); else if (item?.form === 'blend') out.push(piece.thickness ? 'Develop, cut, roll and weld' : 'Mill'); else out.push('Saw to length');
+  if (flat) { if (isTimber(m) && Math.min(flat.width, flat.height) > 250) out.push('Glue up boards'); out.push(item?.form === 'flex' ? (flat.slits ? 'Laser cut' : 'Rout with a 3mm cutter') : cutBy(m, piece.thickness)); } else if (item?.form === 'spin') out.push(isMetal(m) ? 'Turn on a lathe' : 'Turn'); else if (item?.form === 'free' || item?.form === 'file') out.push(piece.thickness ? '3D print, or shape and weld' : 'Mill or 3D print'); else if (item?.form === 'blend') out.push(piece.thickness ? 'Develop, cut, roll and weld' : 'Mill'); else out.push('Saw to length');
   const core = item && coreOf(item);
   if (core) out.splice(0, out.length, '3D print with the skin and lattice in the 3MF file', ...(core.drain ? ['Empty it through the openings underneath'] : []));
   else if (m === 'printed') out.splice(0, out.length, '3D print');

@@ -1,5 +1,7 @@
 // Asks the kernel in the background. Where that cannot run, the same sums are done on the page.
 import { loadKernel } from '../lib/draw/kernel';
+import { heldFor } from '../lib/draw/brought';
+import type { Edits } from '../lib/draw/models';
 import { needsKernel, work, type Answer, type Asked, type Work } from './work';
 
 let worker: Worker | null = null;
@@ -18,7 +20,7 @@ function open(): Worker {
 
 export async function askKernel<W extends Work>(what: W, asked: Asked<W>): Promise<Answer<W> | null> {
   if (!broken) try {
-    return await new Promise<Answer<W>>((done, failed) => { const id = count += 1; const background = open(); waiting.set(id, { done: done as (answer: unknown) => void, failed }); background.postMessage({ id, what, asked, from: file() }); });
+    return await new Promise<Answer<W>>((done, failed) => { const id = count += 1; const background = open(); waiting.set(id, { done: done as (answer: unknown) => void, failed }); background.postMessage({ id, what, asked, from: file(), held: heldFor((asked as { edits?: Edits })?.edits) }); });
   } catch { /* on the page instead */ }
   return !needsKernel(what) || (await loadKernel()) ? (work[what] as (one: Asked<W>) => Answer<W>)(asked) : null;
 }

@@ -8,7 +8,7 @@ import { guideFor, parseLines } from '../../app/lib/steel-order.ts';
 type Value = string | number | ArrayBuffer | null;
 export type Shelf = { all: (query: string, ...values: Value[]) => Record<string, Value>[]; atomic: <T>(work: () => T) => T; id: string };
 
-const allowed = new Set(['pdf', 'jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'dxf', 'dwg', 'step', 'stp', 'csv', 'xlsx']);
+const allowed = new Set(['pdf', 'jpg', 'jpeg', 'png', 'webp', 'heic', 'heif', 'dxf', 'dwg', 'step', 'stp', 'csv', 'xlsx', 'stl', 'svg', 'qutlas']);
 const mostFiles = 8;
 const mostBytes = 20 * 1024 * 1024;
 const piece = 1000000; // the store takes files in pieces

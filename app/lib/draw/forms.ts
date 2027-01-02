@@ -4,9 +4,9 @@ import earcut from 'earcut';
 import type { Loop } from './shapes.ts';
 import { cross, dot, minus, plus, scaled, size, type Vec } from './vec.ts';
 
-export type Made = { points: number[]; faces: number[][]; rings?: [number, number] }; // rings: how many corners each ring along it has, and how many rings, when it is one shape carried along a line // a closed skin: corners, and each side as the numbers of its corners, anticlockwise from outside
-export type FormName = 'free' | 'block' | 'path' | 'ring' | 'spiral' | 'roll' | 'flex' | 'fold' | 'tray' | 'blend' | 'spin' | 'bolt' | 'hinge' | 'castor' | 'foot' | 'handle' | 'lock';
-export const formNames: Record<FormName, string> = { free: 'Freeform', block: 'Block', path: 'Bent bar', ring: 'Ring', spiral: 'Spiral', roll: 'Rolled sheet', flex: 'Curved board', fold: 'Folded sheet', tray: 'Tray', blend: 'Taper', spin: 'Turned part', bolt: 'Bolt', hinge: 'Hinge', castor: 'Wheel', foot: 'Foot', handle: 'Handle', lock: 'Lock' };
+export type Made = { points: number[]; faces: number[][]; rings?: [number, number]; id?: string; light?: { points: number[]; faces: number[][] } }; // id: says which shape this is and how it stands, so a big one is not read through to tell. light: the same with fewer sides // rings: how many corners each ring along it has, and how many rings, when it is one shape carried along a line // a closed skin: corners, and each side as the numbers of its corners, anticlockwise from outside
+export type FormName = 'free' | 'block' | 'path' | 'ring' | 'spiral' | 'roll' | 'flex' | 'fold' | 'tray' | 'blend' | 'spin' | 'bolt' | 'hinge' | 'castor' | 'foot' | 'handle' | 'lock' | 'file';
+export const formNames: Record<FormName, string> = { free: 'Freeform', block: 'Block', path: 'Bent bar', ring: 'Ring', spiral: 'Spiral', roll: 'Rolled sheet', flex: 'Curved board', fold: 'Folded sheet', tray: 'Tray', blend: 'Taper', spin: 'Turned part', bolt: 'Bolt', hinge: 'Hinge', castor: 'Wheel', foot: 'Foot', handle: 'Handle', lock: 'Lock', file: 'Your part' };
 export const bought: FormName[] = ['bolt', 'hinge', 'castor', 'foot', 'handle', 'lock'];
 export type Params = Record<string, number>;
 export const formStart: Record<FormName, Params> = {
@@ -15,6 +15,7 @@ export const formStart: Record<FormName, Params> = {
   path: { r: 100 }, ring: { d: 600, deg: 360 }, spiral: { d: 200, rise: 100, turns: 3 }, roll: { d: 100, deg: 360, long: 300, t: 2 }, flex: { d: 200, deg: 90, long: 300, a: 100, b: 100, t: 6 }, // a, b: the flat before the curve and after it
   fold: { long: 600, t: 2 }, tray: { w: 300, deep: 200, front: 60, back: 60, left: 60, right: 60, lip: 0, t: 1.5 }, blend: { w: 200, h: 200, w2: 100, h2: 100, long: 200, t: 2, a: 1, b: 0 },
   spin: { deg: 360, w: 100, h: 200 }, bolt: { d: 10, long: 40 }, hinge: { h: 75, w: 50 }, castor: { d: 75 }, foot: { d: 40, h: 30 }, handle: { long: 150, out: 40, d: 12 }, lock: { w: 60, h: 90 },
+  file: { w: 100, h: 100, deep: 100, flip: 0 }, // flip: turned over in a mirror, left for right
 };
 
 const clean = (n: number) => Math.round(n * 1e6) / 1e6;

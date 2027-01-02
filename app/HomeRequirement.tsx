@@ -2,7 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { ChangeEvent, useRef, useState } from 'react';
-import { acceptAttribute } from './lib/files';
+import { acceptAttribute, opensInDraw } from './lib/files';
 import { setPendingFiles } from './lib/pending-files';
 import { routeBrief } from './lib/route-brief';
 import { PaperIcon } from './request/parts';
@@ -17,10 +17,12 @@ export default function HomeRequirement() {
   const input = useRef<HTMLInputElement>(null);
 
   const go = () => {
-    setPendingFiles(files);
     const brief = text.trim();
-    // Anything to be made starts as a drawing. A file means there is one already, and work on something they have is for the team.
-    const page = !files.length && brief && !service.test(brief) ? '/draw' : routeBrief(brief);
+    setPendingFiles(files, brief);
+    // Anything to be made starts as a drawing, and a file we can open starts as that one. Work on something they have is for the team.
+    const draws = !service.test(brief);
+    if (draws && files.some((file) => opensInDraw(file.name))) { router.push('/draw'); return; }
+    const page = draws && !files.length && brief ? '/draw' : routeBrief(brief);
     router.push(`${page}${brief ? `?brief=${encodeURIComponent(brief)}` : ''}`);
   };
 

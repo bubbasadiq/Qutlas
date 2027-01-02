@@ -671,7 +671,6 @@ input.is-ruled { color: #2563b8; font-weight: var(--ws-w-bold); }
 .draw-swings input { width: 100%; }
 @media (max-width: 40rem) {
   .draw-inline { grid-template-columns: 1fr; } }
-.draw-file-3d { position: relative; display: grid; height: 15rem; overflow: hidden; border-radius: 10px; background: var(--grey); }
 .draw-weights { display: block; max-height: 15rem; overflow-y: auto; }
 .draw-weights tbody { display: table; width: 100%; }
 .draw-swings input { accent-color: var(--navy); }

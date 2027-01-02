@@ -120,6 +120,7 @@ function reflected(item: Item, view: View, way: 'across' | 'up', line: number): 
   const turn = item.turn ?? 0;
   if (item.type === 'bar') return { ...rest, ...at, turn: r2(-turn) } as NewItem;
   if (item.type === 'shape') return { ...rest, ...at, turn: r2(way === 'across' ? -turn : 180 - turn), flip: !item.flip || undefined } as NewItem;
+  if (item.form === 'file') return { ...rest, ...at, turn: r2(way === 'across' ? -turn : 180 - turn), p: { ...item.p, flip: item.p.flip ? 0 : 1 } } as NewItem;
   if (item.form === 'path') { const out = setLine({ items: [item] }, item.id, item.line!.map(([x, y]): P => (way === 'across' ? [-x, y] : [x, -y]))).items![0] as FormItem; return { ...rest, line: out.line, w: out.w, h: out.h, ...at, turn: r2(-turn) } as NewItem; }
   if (item.form === 'free') {
     const over = (p: Vec) => p.map((n, k) => (k === (way === 'across' ? 0 : 1) ? -n : n)) as Vec;

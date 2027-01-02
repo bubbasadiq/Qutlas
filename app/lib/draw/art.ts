@@ -7,6 +7,7 @@ import { areaOf, hullOf } from './shapes.ts';
 import { carved, kernelReady } from './kernel.ts';
 import { finishes, type Finish, type Look } from './more.ts';
 import { isMetal, stuff } from './stuff.ts';
+import { boxRound } from './solid.ts';
 import { cross, dot, minus } from './vec.ts';
 
 export type { View };
@@ -40,8 +41,11 @@ const cameras: Record<View | 'picture', Camera> = {
 
 // The sides of a part that can be seen from the camera.
 // The skin of a piece that is not simply pushed, or has had others taken out of it, once the kernel is here to do that.
+const lights = new WeakMap<Solid, Solid>();
+const lightOf = (solid: Solid): Solid => { const { made } = solid; if (!made?.light) return solid; if (!lights.has(solid)) lights.set(solid, { ...solid, made: { ...made.light, id: `light ${made.id}` } }); return lights.get(solid)!; };
 const worked = new WeakMap<Solid, { points: number[]; faces: number[][] } | null>();
-function skinIn(solid: Solid) {
+function skinIn(given: Solid) {
+  const solid = lightOf(given);
   if (!solid.less?.length && !solid.only?.length && !solid.more?.length) return solid.made ?? null;
   if (!kernelReady()) return solid.made ?? null;
   if (!worked.has(solid)) { const mesh = carved(solid); worked.set(solid, mesh && { points: Array.from(mesh.points, (n, i) => (i % 3 === 2 ? -n : n)), faces: Array.from({ length: mesh.triangles.length / 3 }, (_, i) => [mesh.triangles[i * 3], mesh.triangles[i * 3 + 2], mesh.triangles[i * 3 + 1]]) }); }
@@ -295,7 +299,7 @@ function paint(drawing: Drawing, view: View | 'picture', place: (p: Vec) => Poin
 }
 
 const flatten = ({ right, up }: Camera) => (p: Vec): Point => [dot(right, p), -dot(up, p)];
-const boundsOf = (drawing: Drawing) => { const all = drawing.solids.flatMap(cornersOf); if (!all.length) return { min: [0, 0, 0] as Vec, max: [0, 0, 0] as Vec }; return { min: [0, 1, 2].map((i) => Math.min(...all.map((c) => c[i]))) as Vec, max: [0, 1, 2].map((i) => Math.max(...all.map((c) => c[i]))) as Vec }; };
+const boundsOf = (drawing: Drawing) => { const all = drawing.solids.flatMap(cornersOf); if (!all.length) return { min: [0, 0, 0] as Vec, max: [0, 0, 0] as Vec }; const { lo, hi } = boxRound(all); return { min: lo, max: hi }; };
 
 const say = (value: number) => String(Math.round(value));
 

@@ -59,7 +59,7 @@ export default function Inspect({ block, model, drawing, edits, ids, view, deep,
   const solid = drawing.solids.find((one) => one.part === id);
   const madeOf = solid && solid.material !== 'panel' ? solid.material : kind;
   const rest = edits.made?.[kind] ?? kind;
-  const options = part && !(item?.type === 'form' && item.form === 'flex') ? choices(part.kind === 'board' && kind === 'steel' ? 'plate' : model, kind).filter((one) => part.kind === 'board' || stuff[one].bars).concat(item?.type === 'form' && (item.form === 'block' || item.form === 'free') ? ['printed'] : []) : [];
+  const options = part && !(item?.type === 'form' && item.form === 'flex') ? choices(part.kind === 'board' && kind === 'steel' ? 'plate' : model, kind).filter((one) => part.kind === 'board' || stuff[one].bars).concat(item?.type === 'form' && (item.form === 'block' || item.form === 'free' || item.form === 'file') ? ['printed'] : []) : [];
   const own = part ? item?.m ?? edits.moved?.[part.id]?.m : undefined;
   const keep = (change: { m?: Stuff; fill?: Fill; t?: number; ease?: number }) => { if (item) set(change as Partial<ShapeItem>); else if (id) onChange(setMove(edits, id, change)); };
   const swap = (to: string) => { const next = to as Stuff | ''; const t = part?.kind === 'board' ? part.t : 0; keep({ m: next || undefined, ...(t && !stuff[next || kind].sheet.includes(t) ? { t: thickOf(next || kind, t) } : {}) }); };
@@ -230,6 +230,7 @@ const sizesOf: Partial<Record<FormItem['form'], [string, string, number, number,
   blend: [['w', 'Bottom width', 1, 3000], ['h', 'Bottom depth', 1, 3000], ['w2', 'Top width', 1, 3000], ['h2', 'Top depth', 1, 3000], ['long', 'Height', 5, 3000]], spin: [['w', 'Across', 2, 2000], ['h', 'Height', 2, 3000], ['deg', 'Part of a circle', 10, 360, '°']],
   tray: [['w', 'Width', 30, 2400], ['deep', 'Depth', 30, 1200], ['front', 'Front up', 0, 600], ['back', 'Back up', 0, 600], ['left', 'Left up', 0, 600], ['right', 'Right up', 0, 600], ['lip', 'Lip turned in', 0, 200]],
   bolt: [['long', 'Holds', 1, 500]], hinge: [['h', 'Height', 20, 300], ['w', 'Leaf', 10, 200]], castor: [['d', 'Across', 25, 300]], foot: [['d', 'Across', 10, 200], ['h', 'Height', 5, 200]], handle: [['long', 'Length', 40, 1000], ['out', 'Stands out', 15, 200], ['d', 'Bar', 6, 32]], lock: [['w', 'Width', 20, 150], ['h', 'Height', 30, 200]],
+  file: [['w', 'Width', 0.1, 20000], ['h', 'Height', 0.1, 20000], ['deep', 'Depth', 0.1, 20000]],
 };
 // What a curved board is cut from, and how far those cuts will let it go.
 function Curving({ item, onChange }: { item: FormItem; onChange: (change: Partial<FormItem>) => void }) {
